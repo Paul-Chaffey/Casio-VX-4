@@ -1,0 +1,7 @@
+"Reference","Qty","Value","Footprint","Description"
+"D1","1","GREEN","LED_SMD:LED_0805_2012Metric_Pad1.15x1.40mm_HandSolder","activity calc->PC"
+"D2","1","BLUE","LED_SMD:LED_0805_2012Metric_Pad1.15x1.40mm_HandSolder","activity PC->calc"
+"J1","1","Casio 30-pin","Connector_PinHeader_1.27mm:PinHeader_2x15_P1.27mm_Horizontal","2x15 right-angle 1.27mm pin header (cut from 2x40 strip)"
+"J2","1","TTL-232R-5V","Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical","1x6 2.54mm pin header, mates with FTDI TTL-232R-5V cable"
+"R1-R4","4","220","Resistor_SMD:R_0805_2012Metric_Pad1.20x1.40mm_HandSolder","series, Casio CTS,series, Casio RTS,series, Casio RxD,series, Casio TxD"
+"R5,R6","2","2.2k","Resistor_SMD:R_0805_2012Metric_Pad1.20x1.40mm_HandSolder","LED, PC->calc,LED, calc->PC"

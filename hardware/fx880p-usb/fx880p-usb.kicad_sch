@@ -1,0 +1,1492 @@
+(kicad_sch (version 20231120) (generator "generate_sch") (generator_version "8.0")
+  (uuid "6d116fe7-dfa5-5aab-b852-18325b0f5803")
+  (paper "A4")
+  (title_block
+    (title "FX-880P USB adapter")
+    (date "2026-09-18")
+    (rev "A")
+    (comment 1 "30-pin Casio expansion port to FTDI TTL-232R-5V, 5 V TTL, no level shifting")
+  )
+  (lib_symbols
+(symbol "Device:R"
+		(pin_numbers
+			(hide yes)
+		)
+		(pin_names
+			(offset 0)
+		)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(duplicate_pin_numbers_are_jumpers no)
+		(property "Reference" "R"
+			(at 2.032 0 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "R"
+			(at 0 0 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at -1.778 0 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Resistor"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "ki_keywords" "R res resistor"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "ki_fp_filters" "R_*"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(symbol "R_0_1"
+			(rectangle
+				(start -1.016 -2.54)
+				(end 1.016 2.54)
+				(stroke
+					(width 0.254)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+		)
+		(symbol "R_1_1"
+			(pin passive line
+				(at 0 3.81 270)
+				(length 1.27)
+				(name ""
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at 0 -3.81 90)
+				(length 1.27)
+				(name ""
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(embedded_fonts no)
+	)
+(symbol "Device:LED"
+		(pin_numbers
+			(hide yes)
+		)
+		(pin_names
+			(offset 1.016)
+			(hide yes)
+		)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(duplicate_pin_numbers_are_jumpers no)
+		(property "Reference" "D"
+			(at 0 2.54 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "LED"
+			(at 0 -2.54 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Light emitting diode"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Sim.Pins" "1=K 2=A"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "ki_keywords" "LED diode"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "ki_fp_filters" "LED* LED_SMD:* LED_THT:*"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(symbol "LED_0_1"
+			(polyline
+				(pts
+					(xy -3.048 -0.762) (xy -4.572 -2.286) (xy -3.81 -2.286) (xy -4.572 -2.286) (xy -4.572 -1.524)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(polyline
+				(pts
+					(xy -1.778 -0.762) (xy -3.302 -2.286) (xy -2.54 -2.286) (xy -3.302 -2.286) (xy -3.302 -1.524)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(polyline
+				(pts
+					(xy -1.27 0) (xy 1.27 0)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(polyline
+				(pts
+					(xy -1.27 -1.27) (xy -1.27 1.27)
+				)
+				(stroke
+					(width 0.254)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(polyline
+				(pts
+					(xy 1.27 -1.27) (xy 1.27 1.27) (xy -1.27 0) (xy 1.27 -1.27)
+				)
+				(stroke
+					(width 0.254)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+		)
+		(symbol "LED_1_1"
+			(pin passive line
+				(at -3.81 0 0)
+				(length 2.54)
+				(name "K"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at 3.81 0 180)
+				(length 2.54)
+				(name "A"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "2"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(embedded_fonts no)
+	)
+(symbol "power:GND"
+		(power global)
+		(pin_numbers
+			(hide yes)
+		)
+		(pin_names
+			(offset 0)
+			(hide yes)
+		)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(duplicate_pin_numbers_are_jumpers no)
+		(property "Reference" "#PWR"
+			(at 0 -6.35 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "GND"
+			(at 0 -3.81 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "ki_keywords" "global power"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(symbol "GND_0_1"
+			(polyline
+				(pts
+					(xy 0 0) (xy 0 -1.27) (xy 1.27 -1.27) (xy 0 -2.54) (xy -1.27 -1.27) (xy 0 -1.27)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+		)
+		(symbol "GND_1_1"
+			(pin power_in line
+				(at 0 0 270)
+				(length 0)
+				(name ""
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(embedded_fonts no)
+	)
+(symbol "power:+5V"
+		(power global)
+		(pin_numbers
+			(hide yes)
+		)
+		(pin_names
+			(offset 0)
+			(hide yes)
+		)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(duplicate_pin_numbers_are_jumpers no)
+		(property "Reference" "#PWR"
+			(at 0 -3.81 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "+5V"
+			(at 0 3.556 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Power symbol creates a global label with name \"+5V\""
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "ki_keywords" "global power"
+			(at 0 0 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(symbol "+5V_0_1"
+			(polyline
+				(pts
+					(xy -0.762 1.27) (xy 0 2.54)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(polyline
+				(pts
+					(xy 0 2.54) (xy 0.762 1.27)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+			(polyline
+				(pts
+					(xy 0 0) (xy 0 2.54)
+				)
+				(stroke
+					(width 0)
+					(type default)
+				)
+				(fill
+					(type none)
+				)
+			)
+		)
+		(symbol "+5V_1_1"
+			(pin power_in line
+				(at 0 0 90)
+				(length 0)
+				(name ""
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1.27 1.27)
+						)
+					)
+				)
+			)
+		)
+		(embedded_fonts no)
+	)
+  (symbol "fx880p:Casio_FX-880P_Port"
+    (pin_names (offset 1.016))
+    (exclude_from_sim no) (in_bom yes) (on_board yes)
+    (property "Reference" "J"
+      (at -7.62 41.91 0)
+      (effects (font (size 1.27 1.27)) (justify left))
+    )
+    (property "Value" "Casio 30-pin"
+      (at -7.62 -41.91 0)
+      (effects (font (size 1.27 1.27)) (justify left))
+    )
+    (property "Footprint" ""
+      (at 0 0 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Datasheet" "http://www.thimet.de/CalcCollection/Calculators/Casio-fx-880P/Casio-Calculator-Pinout.html"
+      (at 0 0 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Description" "Casio FX-850P/FX-880P 30-pin expansion port (2x15, 1.27mm)"
+      (at 0 0 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "ki_keywords" "casio fx-880p fx-850p"
+      (at 0 0 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "ki_fp_filters" "PinHeader_2x15_P1.27mm*"
+      (at 0 0 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (symbol "Casio_FX-880P_Port_0_1"
+      (rectangle (start -7.62 39.37) (end 7.62 -39.37)
+        (stroke (width 0.254) (type default)) (fill (type background)))
+    )
+    (symbol "Casio_FX-880P_Port_1_1"
+      (pin power_out line
+        (at 10.16 36.83 180)
+        (length 2.54)
+        (name "Vcc" (effects (font (size 1.27 1.27))))
+        (number "1" (effects (font (size 1.27 1.27))))
+      )
+      (pin input line
+        (at 10.16 34.29 180)
+        (length 2.54)
+        (name "DSR" (effects (font (size 1.27 1.27))))
+        (number "2" (effects (font (size 1.27 1.27))))
+      )
+      (pin input line
+        (at 10.16 31.75 180)
+        (length 2.54)
+        (name "CD" (effects (font (size 1.27 1.27))))
+        (number "3" (effects (font (size 1.27 1.27))))
+      )
+      (pin input line
+        (at 10.16 29.21 180)
+        (length 2.54)
+        (name "CTS" (effects (font (size 1.27 1.27))))
+        (number "4" (effects (font (size 1.27 1.27))))
+      )
+      (pin no_connect line
+        (at 10.16 26.67 180)
+        (length 2.54)
+        (name "NC" (effects (font (size 1.27 1.27))))
+        (number "5" (effects (font (size 1.27 1.27))))
+      )
+      (pin input line
+        (at 10.16 24.13 180)
+        (length 2.54)
+        (name "Busy" (effects (font (size 1.27 1.27))))
+        (number "6" (effects (font (size 1.27 1.27))))
+      )
+      (pin no_connect line
+        (at 10.16 21.59 180)
+        (length 2.54)
+        (name "NC" (effects (font (size 1.27 1.27))))
+        (number "7" (effects (font (size 1.27 1.27))))
+      )
+      (pin no_connect line
+        (at 10.16 19.05 180)
+        (length 2.54)
+        (name "NC" (effects (font (size 1.27 1.27))))
+        (number "8" (effects (font (size 1.27 1.27))))
+      )
+      (pin input line
+        (at 10.16 16.51 180)
+        (length 2.54)
+        (name "RxD" (effects (font (size 1.27 1.27))))
+        (number "9" (effects (font (size 1.27 1.27))))
+      )
+      (pin output line
+        (at 10.16 13.97 180)
+        (length 2.54)
+        (name "Init" (effects (font (size 1.27 1.27))))
+        (number "10" (effects (font (size 1.27 1.27))))
+      )
+      (pin output line
+        (at 10.16 11.43 180)
+        (length 2.54)
+        (name "Strobe" (effects (font (size 1.27 1.27))))
+        (number "11" (effects (font (size 1.27 1.27))))
+      )
+      (pin output line
+        (at 10.16 8.89 180)
+        (length 2.54)
+        (name "DTR" (effects (font (size 1.27 1.27))))
+        (number "12" (effects (font (size 1.27 1.27))))
+      )
+      (pin output line
+        (at 10.16 6.35 180)
+        (length 2.54)
+        (name "RTS" (effects (font (size 1.27 1.27))))
+        (number "13" (effects (font (size 1.27 1.27))))
+      )
+      (pin output line
+        (at 10.16 3.81 180)
+        (length 2.54)
+        (name "TxD" (effects (font (size 1.27 1.27))))
+        (number "14" (effects (font (size 1.27 1.27))))
+      )
+      (pin output line
+        (at 10.16 1.27 180)
+        (length 2.54)
+        (name "Reset" (effects (font (size 1.27 1.27))))
+        (number "15" (effects (font (size 1.27 1.27))))
+      )
+      (pin bidirectional line
+        (at 10.16 -1.27 180)
+        (length 2.54)
+        (name "Data4" (effects (font (size 1.27 1.27))))
+        (number "16" (effects (font (size 1.27 1.27))))
+      )
+      (pin bidirectional line
+        (at 10.16 -3.81 180)
+        (length 2.54)
+        (name "Data5" (effects (font (size 1.27 1.27))))
+        (number "17" (effects (font (size 1.27 1.27))))
+      )
+      (pin bidirectional line
+        (at 10.16 -6.35 180)
+        (length 2.54)
+        (name "Data3" (effects (font (size 1.27 1.27))))
+        (number "18" (effects (font (size 1.27 1.27))))
+      )
+      (pin bidirectional line
+        (at 10.16 -8.89 180)
+        (length 2.54)
+        (name "Data6" (effects (font (size 1.27 1.27))))
+        (number "19" (effects (font (size 1.27 1.27))))
+      )
+      (pin bidirectional line
+        (at 10.16 -11.43 180)
+        (length 2.54)
+        (name "Data2" (effects (font (size 1.27 1.27))))
+        (number "20" (effects (font (size 1.27 1.27))))
+      )
+      (pin bidirectional line
+        (at 10.16 -13.97 180)
+        (length 2.54)
+        (name "Data7" (effects (font (size 1.27 1.27))))
+        (number "21" (effects (font (size 1.27 1.27))))
+      )
+      (pin bidirectional line
+        (at 10.16 -16.51 180)
+        (length 2.54)
+        (name "Data1" (effects (font (size 1.27 1.27))))
+        (number "22" (effects (font (size 1.27 1.27))))
+      )
+      (pin bidirectional line
+        (at 10.16 -19.05 180)
+        (length 2.54)
+        (name "Data8" (effects (font (size 1.27 1.27))))
+        (number "23" (effects (font (size 1.27 1.27))))
+      )
+      (pin output line
+        (at 10.16 -21.59 180)
+        (length 2.54)
+        (name "A0" (effects (font (size 1.27 1.27))))
+        (number "24" (effects (font (size 1.27 1.27))))
+      )
+      (pin output line
+        (at 10.16 -24.13 180)
+        (length 2.54)
+        (name "A1" (effects (font (size 1.27 1.27))))
+        (number "25" (effects (font (size 1.27 1.27))))
+      )
+      (pin output line
+        (at 10.16 -26.67 180)
+        (length 2.54)
+        (name "A2" (effects (font (size 1.27 1.27))))
+        (number "26" (effects (font (size 1.27 1.27))))
+      )
+      (pin output line
+        (at 10.16 -29.21 180)
+        (length 2.54)
+        (name "OE" (effects (font (size 1.27 1.27))))
+        (number "27" (effects (font (size 1.27 1.27))))
+      )
+      (pin output line
+        (at 10.16 -31.75 180)
+        (length 2.54)
+        (name "WE" (effects (font (size 1.27 1.27))))
+        (number "28" (effects (font (size 1.27 1.27))))
+      )
+      (pin output line
+        (at 10.16 -34.29 180)
+        (length 2.54)
+        (name "CS" (effects (font (size 1.27 1.27))))
+        (number "29" (effects (font (size 1.27 1.27))))
+      )
+      (pin power_in line
+        (at 10.16 -36.83 180)
+        (length 2.54)
+        (name "GND" (effects (font (size 1.27 1.27))))
+        (number "30" (effects (font (size 1.27 1.27))))
+      )
+    )
+  )
+  (symbol "fx880p:FTDI_TTL-232R"
+    (pin_names (offset 1.016))
+    (exclude_from_sim no) (in_bom yes) (on_board yes)
+    (property "Reference" "J"
+      (at -7.62 11.43 0)
+      (effects (font (size 1.27 1.27)) (justify left))
+    )
+    (property "Value" "TTL-232R-5V"
+      (at -7.62 -11.43 0)
+      (effects (font (size 1.27 1.27)) (justify left))
+    )
+    (property "Footprint" ""
+      (at 0 0 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Datasheet" "https://ftdichip.com/wp-content/uploads/2020/08/DS_TTL-232R_CABLES.pdf"
+      (at 0 0 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Description" "FTDI TTL-232R-5V USB-serial cable, 6-way 2.54mm socket"
+      (at 0 0 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "ki_keywords" "ftdi usb serial ttl"
+      (at 0 0 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "ki_fp_filters" "PinHeader_1x06_P2.54mm*"
+      (at 0 0 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (symbol "FTDI_TTL-232R_0_1"
+      (rectangle (start -7.62 8.89) (end 7.62 -8.89)
+        (stroke (width 0.254) (type default)) (fill (type background)))
+    )
+    (symbol "FTDI_TTL-232R_1_1"
+      (pin power_out line
+        (at -10.16 -6.35 0)
+        (length 2.54)
+        (name "GND/black" (effects (font (size 1.27 1.27))))
+        (number "1" (effects (font (size 1.27 1.27))))
+      )
+      (pin input line
+        (at -10.16 3.81 0)
+        (length 2.54)
+        (name "CTS/brown" (effects (font (size 1.27 1.27))))
+        (number "2" (effects (font (size 1.27 1.27))))
+      )
+      (pin power_out line
+        (at -10.16 6.35 0)
+        (length 2.54)
+        (name "VCC/red" (effects (font (size 1.27 1.27))))
+        (number "3" (effects (font (size 1.27 1.27))))
+      )
+      (pin output line
+        (at -10.16 1.27 0)
+        (length 2.54)
+        (name "TXD/orange" (effects (font (size 1.27 1.27))))
+        (number "4" (effects (font (size 1.27 1.27))))
+      )
+      (pin input line
+        (at -10.16 -1.27 0)
+        (length 2.54)
+        (name "RXD/yellow" (effects (font (size 1.27 1.27))))
+        (number "5" (effects (font (size 1.27 1.27))))
+      )
+      (pin output line
+        (at -10.16 -3.81 0)
+        (length 2.54)
+        (name "RTS/green" (effects (font (size 1.27 1.27))))
+        (number "6" (effects (font (size 1.27 1.27))))
+      )
+    )
+  )
+  )
+  (no_connect (at 71.12 64.77) (uuid "5f82c3b7-ec0c-5c8b-9c59-39d183e448ac"))
+  (no_connect (at 71.12 67.31) (uuid "6c662797-8f53-51f7-870c-7b1c94770898"))
+  (no_connect (at 71.12 69.85) (uuid "617ea880-5b80-5be7-9152-691393ebe2b5"))
+  (no_connect (at 71.12 74.93) (uuid "13d3d3f2-2e4d-5eec-9882-de3a4d6d6346"))
+  (no_connect (at 71.12 77.47) (uuid "a7d69470-481e-5083-9cad-dd7c10417d5c"))
+  (no_connect (at 71.12 80.01) (uuid "9587aaae-bd5d-549c-88a8-7af0bb7416da"))
+  (no_connect (at 71.12 82.55) (uuid "580a7a4b-93db-54f6-92ec-5c1b4f7b1506"))
+  (no_connect (at 71.12 87.63) (uuid "16287c2a-92dd-55fe-8f40-caa6ec56472c"))
+  (no_connect (at 71.12 90.17) (uuid "d07c8216-3ab3-5f7e-87e6-37a303147e4b"))
+  (no_connect (at 71.12 92.71) (uuid "ba9369c2-8842-587c-b829-6e7561dea469"))
+  (no_connect (at 71.12 100.33) (uuid "33f7ea09-3f70-5a79-b3bf-30fc982cb816"))
+  (no_connect (at 71.12 102.87) (uuid "28b4ceb0-0f5e-56aa-9d5d-fd3e294b627a"))
+  (no_connect (at 71.12 105.41) (uuid "c7e950f5-dca8-5bcd-a755-49af0cc64d11"))
+  (no_connect (at 71.12 107.95) (uuid "53a0c245-1160-548b-a27f-fd4b4ed76eaa"))
+  (no_connect (at 71.12 110.49) (uuid "d942635e-a88c-5d14-b8a6-3c9cdaabb2a3"))
+  (no_connect (at 71.12 113.03) (uuid "d0e7e868-277b-5bb0-af2e-041e36fa0ae8"))
+  (no_connect (at 71.12 115.57) (uuid "ef8afc46-9bf5-5a1e-959d-7257f5d70c6e"))
+  (no_connect (at 71.12 118.11) (uuid "990143b9-b5ac-5ea8-b007-848171a60359"))
+  (no_connect (at 71.12 120.65) (uuid "fb07a885-4427-5f99-8a94-c10fde259d93"))
+  (no_connect (at 71.12 123.19) (uuid "ca30107b-488d-5cf6-baf8-29d67adf24b4"))
+  (no_connect (at 71.12 125.73) (uuid "93fbabce-abbe-538f-8d6b-6b9cfcfbf3ed"))
+  (no_connect (at 71.12 128.27) (uuid "0c9646f2-dcdd-56b1-a7cb-a81be224bdf5"))
+  (no_connect (at 71.12 130.81) (uuid "69cde691-5dde-51c2-abd9-aac23d8219d3"))
+  (no_connect (at 71.12 133.35) (uuid "b0f95bb0-cc46-573b-82e0-26f2b0975d12"))
+  (no_connect (at 71.12 135.89) (uuid "dd49b63b-2f39-5330-88e6-aa3d0e17d4d3"))
+  (label "CASIO_CTS" (at 72.39 72.39 0) (fields_autoplaced yes)
+    (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid "9f7144f6-56f1-50cf-9bea-a149aa3a1084")
+  )
+  (label "CASIO_RXD" (at 72.39 85.09 0) (fields_autoplaced yes)
+    (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid "9379abff-fea1-59bf-a056-5982eef2f1ba")
+  )
+  (label "CASIO_RTS" (at 72.39 95.25 0) (fields_autoplaced yes)
+    (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid "bd4eca4d-5935-53bf-877d-edaad9376a33")
+  )
+  (label "CASIO_TXD" (at 77.47 101.6 0) (fields_autoplaced yes)
+    (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid "4adc0867-6af5-52eb-8982-09c23d2212b5")
+  )
+  (label "FTDI_RTS" (at 106.68 92.71 0) (fields_autoplaced yes)
+    (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid "8fe6b7d4-bb19-5871-8618-760f6726b339")
+  )
+  (label "FTDI_RXD" (at 106.68 90.17 0) (fields_autoplaced yes)
+    (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid "c9b996a1-aaec-5f5f-93c7-7a7b19e5dfe8")
+  )
+  (label "FTDI_TXD" (at 106.68 87.63 0) (fields_autoplaced yes)
+    (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid "2905f9c2-ed4e-59de-9dcf-d7cb54ca5398")
+  )
+  (label "FTDI_CTS" (at 106.68 85.09 0) (fields_autoplaced yes)
+    (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid "0392853e-bf0d-5340-8803-afac7b9c8e9b")
+  )
+  (label "FTDI_RXD" (at 82.55 111.76 0) (fields_autoplaced yes)
+    (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid "c9b996a1-aaec-5f5f-93c7-7a7b19e5dfe8")
+  )
+  (label "FTDI_TXD" (at 82.55 121.92 0) (fields_autoplaced yes)
+    (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid "2905f9c2-ed4e-59de-9dcf-d7cb54ca5398")
+  )
+  (wire (pts (xy 71.12 72.39) (xy 82.55 72.39))
+    (stroke (width 0) (type default)) (uuid "a1e04452-26d7-5332-be34-630aec85bb84")
+  )
+  (wire (pts (xy 90.17 72.39) (xy 101.6 72.39))
+    (stroke (width 0) (type default)) (uuid "d46c7e9e-6394-5a20-9521-9f9a3f74663a")
+  )
+  (wire (pts (xy 101.6 72.39) (xy 101.6 92.71))
+    (stroke (width 0) (type default)) (uuid "0aaf3268-2865-5ec3-9c2c-a5d021ef62a3")
+  )
+  (wire (pts (xy 101.6 92.71) (xy 116.84 92.71))
+    (stroke (width 0) (type default)) (uuid "594ac18a-37f5-587a-a1ce-cd57d121c135")
+  )
+  (wire (pts (xy 71.12 85.09) (xy 82.55 85.09))
+    (stroke (width 0) (type default)) (uuid "4b64b245-7881-58ef-b716-3c5dd1deaefa")
+  )
+  (wire (pts (xy 90.17 85.09) (xy 96.52 85.09))
+    (stroke (width 0) (type default)) (uuid "f22a7c66-21ee-5ccd-bdc1-850642fdcdf3")
+  )
+  (wire (pts (xy 96.52 85.09) (xy 96.52 87.63))
+    (stroke (width 0) (type default)) (uuid "f7f8f923-31bc-5f7a-9db5-70bdbee703d0")
+  )
+  (wire (pts (xy 96.52 87.63) (xy 116.84 87.63))
+    (stroke (width 0) (type default)) (uuid "57973761-e56f-5756-966f-074c75dfe1ac")
+  )
+  (wire (pts (xy 71.12 95.25) (xy 82.55 95.25))
+    (stroke (width 0) (type default)) (uuid "0e145afe-26a6-5a29-84bc-21655306c4ff")
+  )
+  (wire (pts (xy 90.17 95.25) (xy 99.06 95.25))
+    (stroke (width 0) (type default)) (uuid "f8fc921c-7eec-55f6-9614-dd2cfed9a709")
+  )
+  (wire (pts (xy 99.06 95.25) (xy 99.06 85.09))
+    (stroke (width 0) (type default)) (uuid "e7766312-eeec-5b15-b5f6-eeaac375a538")
+  )
+  (wire (pts (xy 99.06 85.09) (xy 116.84 85.09))
+    (stroke (width 0) (type default)) (uuid "f1ef289c-b31f-519a-9365-0f68435719bd")
+  )
+  (wire (pts (xy 71.12 97.79) (xy 76.2 97.79))
+    (stroke (width 0) (type default)) (uuid "65c3689f-165c-51eb-979a-e24e5c1a912c")
+  )
+  (wire (pts (xy 76.2 97.79) (xy 76.2 101.6))
+    (stroke (width 0) (type default)) (uuid "1f757551-0e75-516b-9f49-be795ac49f68")
+  )
+  (wire (pts (xy 76.2 101.6) (xy 82.55 101.6))
+    (stroke (width 0) (type default)) (uuid "ff366d5c-e30b-5d50-a8df-232e0f85c0e6")
+  )
+  (wire (pts (xy 90.17 101.6) (xy 104.14 101.6))
+    (stroke (width 0) (type default)) (uuid "a0e14f06-8a17-5e98-ba19-199f8d2e6a31")
+  )
+  (wire (pts (xy 104.14 101.6) (xy 104.14 90.17))
+    (stroke (width 0) (type default)) (uuid "c487af82-5556-59d7-a38b-7c4b4edb7dae")
+  )
+  (wire (pts (xy 104.14 90.17) (xy 116.84 90.17))
+    (stroke (width 0) (type default)) (uuid "b306e5d4-1296-54f0-8019-021706b08dbf")
+  )
+  (wire (pts (xy 82.55 111.76) (xy 92.71 111.76))
+    (stroke (width 0) (type default)) (uuid "ebde41cd-2c2d-5f70-93d0-84e4ed66b821")
+  )
+  (wire (pts (xy 100.33 111.76) (xy 101.6 111.76))
+    (stroke (width 0) (type default)) (uuid "ad8a560d-d221-5a20-b9df-ff0509f01ece")
+  )
+  (wire (pts (xy 109.22 111.76) (xy 111.76 111.76))
+    (stroke (width 0) (type default)) (uuid "3e738163-f92a-5b94-94fe-c9cd98bdb794")
+  )
+  (wire (pts (xy 111.76 111.76) (xy 111.76 109.22))
+    (stroke (width 0) (type default)) (uuid "7defd0d3-f6fb-56b8-a59c-70c2098037de")
+  )
+  (wire (pts (xy 82.55 121.92) (xy 92.71 121.92))
+    (stroke (width 0) (type default)) (uuid "77734383-95fd-57a7-a07f-3377b91b773d")
+  )
+  (wire (pts (xy 100.33 121.92) (xy 101.6 121.92))
+    (stroke (width 0) (type default)) (uuid "fe34006a-9359-553c-ba4f-225006a5f6b4")
+  )
+  (wire (pts (xy 109.22 121.92) (xy 111.76 121.92))
+    (stroke (width 0) (type default)) (uuid "e4a42af4-e5a2-54cd-b711-668ae2a73e1f")
+  )
+  (wire (pts (xy 111.76 121.92) (xy 111.76 119.38))
+    (stroke (width 0) (type default)) (uuid "18dfe7e1-b8eb-50af-ac58-37ea23e5662f")
+  )
+  (wire (pts (xy 71.12 138.43) (xy 73.66 138.43))
+    (stroke (width 0) (type default)) (uuid "b11fce61-6a25-570d-804e-7e21563ab5ca")
+  )
+  (wire (pts (xy 73.66 138.43) (xy 73.66 140.97))
+    (stroke (width 0) (type default)) (uuid "9b94ad7e-2395-541a-b898-f7477c8e1cb8")
+  )
+  (wire (pts (xy 116.84 95.25) (xy 116.84 97.79))
+    (stroke (width 0) (type default)) (uuid "6d964f3b-3736-527c-b590-33e34ddbc4e9")
+  )
+  (wire (pts (xy 116.84 82.55) (xy 116.84 78.74))
+    (stroke (width 0) (type default)) (uuid "3cdf751f-6010-57ec-b52e-531437d8bd87")
+  )
+  (text "Casio FX-880P / FX-850P  <->  FTDI TTL-232R-5V adapter" (exclude_from_sim no) (at 60.96 38.1 0)
+    (effects (font (size 2.0 2.0)) (justify left bottom)) (uuid "cfca6772-57ea-5061-8aa7-0d089bb7a769")
+  )
+  (text "All signals are 5 V TTL. Casio names are DTE-side: TxD/RTS out, RxD/CTS in. Cross-connect to the FTDI cable: TxD->RXD, RxD->TXD, RTS->CTS, CTS->RTS." (exclude_from_sim no) (at 60.96 41.91 0)
+    (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid "389c6999-2e08-5ea7-847d-81ccc866bcb1")
+  )
+  (text "R1-R4: 220R series protection. R5/R6 + D1/D2: activity LEDs, powered from the cable's 5 V (Casio Vcc, pin 1, is deliberately left open)." (exclude_from_sim no) (at 60.96 44.45 0)
+    (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid "9054c75a-d773-54c9-a260-061303979203")
+  )
+  (text "Calculator: SAVE \"COM0:6,N,8,1,N,N,N,N,N\" / LOAD \"COM0:6,N,8,1,N,N,N,N,N\"  (6 = 4800 baud)" (exclude_from_sim no) (at 60.96 46.99 0)
+    (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid "a936f13e-0620-57c7-a725-dc9fb1cec379")
+  )
+  (text "J2 pin numbers = FTDI cable socket pins; wire colours per FTDI datasheet." (exclude_from_sim no) (at 119.38 104.14 0)
+    (effects (font (size 1.0 1.0)) (justify left bottom)) (uuid "b8b4e12e-d994-5fe1-9762-aa70e8c6abf9")
+  )
+  (symbol (lib_id "fx880p:Casio_FX-880P_Port") (at 60.96 101.6 0) (unit 1)
+    (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no)
+    (uuid "45850195-e27d-5ae9-a16d-2076a6c8a172")
+    (property "Reference" "J1"
+      (at 53.34 59.69 0)
+      (effects (font (size 1.27 1.27)) (justify left))
+    )
+    (property "Value" "Casio 30-pin"
+      (at 53.34 143.51 0)
+      (effects (font (size 1.27 1.27)) (justify left))
+    )
+    (property "Footprint" "Connector_PinHeader_1.27mm:PinHeader_2x15_P1.27mm_Horizontal"
+      (at 60.96 101.6 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Datasheet" "~"
+      (at 60.96 101.6 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Description" "2x15 right-angle 1.27mm pin header (cut from 2x40 strip)"
+      (at 60.96 101.6 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (pin "1" (uuid "29e1da33-96be-5378-9fa0-17051d152718"))
+    (pin "2" (uuid "abcf67e9-f43d-52b6-be92-2ca742d1a89e"))
+    (pin "3" (uuid "e10539ef-2db5-54a0-bf99-2c7ccf2cb2a3"))
+    (pin "4" (uuid "2c866403-8400-5ee6-8312-4a295644ee85"))
+    (pin "5" (uuid "52101a90-b367-5937-a9a5-56fe5ee5204b"))
+    (pin "6" (uuid "80266918-d70c-5b1e-9a36-d28e67d9b635"))
+    (pin "7" (uuid "3209e9d5-1f8f-521d-ae8c-bfcdba2af5c0"))
+    (pin "8" (uuid "a9853a1c-c580-5c71-8806-f66d2968760d"))
+    (pin "9" (uuid "126f1570-a5bb-591a-8cbf-b79e8b4b91ba"))
+    (pin "10" (uuid "fee5b7eb-995e-5965-83ec-25f273a86ce1"))
+    (pin "11" (uuid "4f51b204-f76c-54de-90ab-6a1298f20c15"))
+    (pin "12" (uuid "f3076828-dc35-53e2-a565-2a7777eb8146"))
+    (pin "13" (uuid "f663aac0-1b2f-571f-bc15-9b20c11cd68a"))
+    (pin "14" (uuid "bf6e47e6-2b71-55a8-bfc7-9516b1034614"))
+    (pin "15" (uuid "8b043056-803c-5b29-9728-9e52d8627b5d"))
+    (pin "16" (uuid "8369fc67-26dd-532e-ba62-ed571aa9971b"))
+    (pin "17" (uuid "369a395a-f0e2-54fd-962f-5cf04aa63215"))
+    (pin "18" (uuid "64fbb904-efad-51ad-b057-cc595bebd97c"))
+    (pin "19" (uuid "71ec9515-b28c-5f33-b94e-163e4ded5544"))
+    (pin "20" (uuid "8c553a4d-4a4f-5483-9046-23ca8a036e1c"))
+    (pin "21" (uuid "76d9aa00-9f39-5e06-86cb-dc41fe96e742"))
+    (pin "22" (uuid "799b527e-7143-54eb-8843-159468efa73c"))
+    (pin "23" (uuid "4c2e3214-a04b-5ddd-ba2a-5b5ca898fbd2"))
+    (pin "24" (uuid "f4d4d313-ec95-5a36-a591-a2b6e773156e"))
+    (pin "25" (uuid "5a77d269-dd4f-5120-abd1-57785bfcd792"))
+    (pin "26" (uuid "a0782a85-698d-59ca-803e-3d891be4bda7"))
+    (pin "27" (uuid "3665f69a-b281-56c5-b095-2a98e9dc8447"))
+    (pin "28" (uuid "2c01d856-dffc-5e24-bc9d-5347f5405872"))
+    (pin "29" (uuid "158258dd-135f-5e78-a963-360253a58768"))
+    (pin "30" (uuid "e77e026d-973b-5ec5-a3b5-d4905bb56e44"))
+    (instances (project "fx880p-usb" (path "/6d116fe7-dfa5-5aab-b852-18325b0f5803" (reference "J1") (unit 1))))
+  )
+  (symbol (lib_id "fx880p:FTDI_TTL-232R") (at 127.0 88.9 0) (unit 1)
+    (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no)
+    (uuid "5c2f12dc-13ee-5abb-89d3-d6d2a0b1d3f6")
+    (property "Reference" "J2"
+      (at 119.38 78.74 0)
+      (effects (font (size 1.27 1.27)) (justify left))
+    )
+    (property "Value" "TTL-232R-5V"
+      (at 119.38 99.06 0)
+      (effects (font (size 1.27 1.27)) (justify left))
+    )
+    (property "Footprint" "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical"
+      (at 127.0 88.9 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Datasheet" "~"
+      (at 127.0 88.9 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Description" "1x6 2.54mm pin header, mates with FTDI TTL-232R-5V cable"
+      (at 127.0 88.9 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (pin "1" (uuid "316fa452-a042-5548-9416-cc20715fbcf5"))
+    (pin "2" (uuid "c41229d7-eef2-50e5-9f8b-db4e567f7e34"))
+    (pin "3" (uuid "29c00161-6cbd-5ec6-a5e5-18e0c7d324be"))
+    (pin "4" (uuid "3d42154f-f948-5548-bc9e-5c2b3abb8d75"))
+    (pin "5" (uuid "de0c3ec0-185a-5242-a7dd-79a8875410f7"))
+    (pin "6" (uuid "276fa0e1-8f6d-5630-a275-5618ad1c9436"))
+    (instances (project "fx880p-usb" (path "/6d116fe7-dfa5-5aab-b852-18325b0f5803" (reference "J2") (unit 1))))
+  )
+  (symbol (lib_id "Device:R") (at 86.36 72.39 90) (unit 1)
+    (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no)
+    (uuid "7f57805b-b630-5f11-898f-e0308c4e8ca9")
+    (property "Reference" "R4"
+      (at 86.36 70.1 90)
+      (effects (font (size 1.27 1.27)))
+    )
+    (property "Value" "220"
+      (at 86.36 74.68 90)
+      (effects (font (size 1.27 1.27)))
+    )
+    (property "Footprint" "Resistor_SMD:R_0805_2012Metric_Pad1.20x1.40mm_HandSolder"
+      (at 86.36 72.39 90)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Datasheet" "~"
+      (at 86.36 72.39 90)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Description" "series, Casio CTS"
+      (at 86.36 72.39 90)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (pin "1" (uuid "16bfca40-e915-59e0-b9fc-fd8d8b14c2ed"))
+    (pin "2" (uuid "1a318d5e-4518-5d19-bed1-90c87447c7df"))
+    (instances (project "fx880p-usb" (path "/6d116fe7-dfa5-5aab-b852-18325b0f5803" (reference "R4") (unit 1))))
+  )
+  (symbol (lib_id "Device:R") (at 86.36 85.09 90) (unit 1)
+    (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no)
+    (uuid "e7cc0e2c-e083-55e0-bfb9-2a29c70136f2")
+    (property "Reference" "R2"
+      (at 86.36 82.8 90)
+      (effects (font (size 1.27 1.27)))
+    )
+    (property "Value" "220"
+      (at 86.36 87.38 90)
+      (effects (font (size 1.27 1.27)))
+    )
+    (property "Footprint" "Resistor_SMD:R_0805_2012Metric_Pad1.20x1.40mm_HandSolder"
+      (at 86.36 85.09 90)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Datasheet" "~"
+      (at 86.36 85.09 90)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Description" "series, Casio RxD"
+      (at 86.36 85.09 90)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (pin "1" (uuid "ba131577-a884-53a6-9025-8cb9cb0716c2"))
+    (pin "2" (uuid "4d342031-26db-5cb4-9c37-1a67838281ed"))
+    (instances (project "fx880p-usb" (path "/6d116fe7-dfa5-5aab-b852-18325b0f5803" (reference "R2") (unit 1))))
+  )
+  (symbol (lib_id "Device:R") (at 86.36 95.25 90) (unit 1)
+    (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no)
+    (uuid "4160b140-9bcf-5e3c-bf4c-29617bf2c204")
+    (property "Reference" "R3"
+      (at 84.46 92.71 90)
+      (effects (font (size 1.27 1.27)))
+    )
+    (property "Value" "220"
+      (at 88.56 92.71 90)
+      (effects (font (size 1.27 1.27)))
+    )
+    (property "Footprint" "Resistor_SMD:R_0805_2012Metric_Pad1.20x1.40mm_HandSolder"
+      (at 86.36 95.25 90)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Datasheet" "~"
+      (at 86.36 95.25 90)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Description" "series, Casio RTS"
+      (at 86.36 95.25 90)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (pin "1" (uuid "93cb0dce-6991-5c1e-a290-646bac11993b"))
+    (pin "2" (uuid "52d8b363-becb-53df-ad6c-cfef597fcfaa"))
+    (instances (project "fx880p-usb" (path "/6d116fe7-dfa5-5aab-b852-18325b0f5803" (reference "R3") (unit 1))))
+  )
+  (symbol (lib_id "Device:R") (at 86.36 101.6 90) (unit 1)
+    (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no)
+    (uuid "62ba8c94-ddfb-54fd-905e-2bac87cca267")
+    (property "Reference" "R1"
+      (at 84.46 104.14 90)
+      (effects (font (size 1.27 1.27)))
+    )
+    (property "Value" "220"
+      (at 88.56 104.14 90)
+      (effects (font (size 1.27 1.27)))
+    )
+    (property "Footprint" "Resistor_SMD:R_0805_2012Metric_Pad1.20x1.40mm_HandSolder"
+      (at 86.36 101.6 90)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Datasheet" "~"
+      (at 86.36 101.6 90)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Description" "series, Casio TxD"
+      (at 86.36 101.6 90)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (pin "1" (uuid "037a4ffe-2c53-55e7-805c-f3265d417152"))
+    (pin "2" (uuid "5dc140db-cf0c-5795-b5bc-2e1fdb257d58"))
+    (instances (project "fx880p-usb" (path "/6d116fe7-dfa5-5aab-b852-18325b0f5803" (reference "R1") (unit 1))))
+  )
+  (symbol (lib_id "Device:R") (at 96.52 111.76 90) (unit 1)
+    (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no)
+    (uuid "bb78a607-0c0d-5089-892f-e945e23e99a8")
+    (property "Reference" "R5"
+      (at 96.52 109.47 90)
+      (effects (font (size 1.27 1.27)))
+    )
+    (property "Value" "2.2k"
+      (at 96.52 114.05 90)
+      (effects (font (size 1.27 1.27)))
+    )
+    (property "Footprint" "Resistor_SMD:R_0805_2012Metric_Pad1.20x1.40mm_HandSolder"
+      (at 96.52 111.76 90)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Datasheet" "~"
+      (at 96.52 111.76 90)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Description" "LED, calc->PC"
+      (at 96.52 111.76 90)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (pin "1" (uuid "43eefcff-6935-58bb-802d-7d2410ddd10d"))
+    (pin "2" (uuid "636711f4-2cb5-5ebd-ae04-ea4a5ba78984"))
+    (instances (project "fx880p-usb" (path "/6d116fe7-dfa5-5aab-b852-18325b0f5803" (reference "R5") (unit 1))))
+  )
+  (symbol (lib_id "Device:LED") (at 105.41 111.76 0) (unit 1)
+    (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no)
+    (uuid "fc3668f1-01f9-5a46-8e88-a9e40e1ceae9")
+    (property "Reference" "D1"
+      (at 105.41 109.22 0)
+      (effects (font (size 1.27 1.27)))
+    )
+    (property "Value" "GREEN"
+      (at 105.41 114.3 0)
+      (effects (font (size 1.27 1.27)))
+    )
+    (property "Footprint" "LED_SMD:LED_0805_2012Metric_Pad1.15x1.40mm_HandSolder"
+      (at 105.41 111.76 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Datasheet" "~"
+      (at 105.41 111.76 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Description" "activity calc->PC"
+      (at 105.41 111.76 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (pin "1" (uuid "5f591003-bb9b-5a75-a89b-5c43a4866bf1"))
+    (pin "2" (uuid "2c977e80-6a52-55b5-b961-0819c5996d52"))
+    (instances (project "fx880p-usb" (path "/6d116fe7-dfa5-5aab-b852-18325b0f5803" (reference "D1") (unit 1))))
+  )
+  (symbol (lib_id "Device:R") (at 96.52 121.92 90) (unit 1)
+    (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no)
+    (uuid "dd26509e-b5e0-50b8-b5de-e3650361bf13")
+    (property "Reference" "R6"
+      (at 96.52 119.63 90)
+      (effects (font (size 1.27 1.27)))
+    )
+    (property "Value" "2.2k"
+      (at 96.52 124.21 90)
+      (effects (font (size 1.27 1.27)))
+    )
+    (property "Footprint" "Resistor_SMD:R_0805_2012Metric_Pad1.20x1.40mm_HandSolder"
+      (at 96.52 121.92 90)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Datasheet" "~"
+      (at 96.52 121.92 90)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Description" "LED, PC->calc"
+      (at 96.52 121.92 90)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (pin "1" (uuid "8513fe20-9da3-56d5-a06b-5eaa8f09cc9f"))
+    (pin "2" (uuid "72f2ddb3-414d-5b04-9625-286de4e1c574"))
+    (instances (project "fx880p-usb" (path "/6d116fe7-dfa5-5aab-b852-18325b0f5803" (reference "R6") (unit 1))))
+  )
+  (symbol (lib_id "Device:LED") (at 105.41 121.92 0) (unit 1)
+    (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no)
+    (uuid "90aacac8-0505-559f-8619-67ad73988551")
+    (property "Reference" "D2"
+      (at 105.41 119.38 0)
+      (effects (font (size 1.27 1.27)))
+    )
+    (property "Value" "BLUE"
+      (at 105.41 124.46 0)
+      (effects (font (size 1.27 1.27)))
+    )
+    (property "Footprint" "LED_SMD:LED_0805_2012Metric_Pad1.15x1.40mm_HandSolder"
+      (at 105.41 121.92 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Datasheet" "~"
+      (at 105.41 121.92 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Description" "activity PC->calc"
+      (at 105.41 121.92 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (pin "1" (uuid "ceb44123-5700-58e0-83a0-95c9dac33cae"))
+    (pin "2" (uuid "c606d82a-f7ff-5fac-a80b-10b62b4a6a4e"))
+    (instances (project "fx880p-usb" (path "/6d116fe7-dfa5-5aab-b852-18325b0f5803" (reference "D2") (unit 1))))
+  )
+  (symbol (lib_id "power:GND") (at 73.66 140.97 0) (unit 1)
+    (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no)
+    (uuid "27ff9938-d020-50d2-ab55-11dd2759695f")
+    (property "Reference" "#PWR01"
+      (at 73.66 140.97 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Value" "GND"
+      (at 73.66 143.51 0)
+      (effects (font (size 1.27 1.27)))
+    )
+    (property "Footprint" ""
+      (at 73.66 140.97 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Datasheet" "~"
+      (at 73.66 140.97 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Description" ""
+      (at 73.66 140.97 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (pin "1" (uuid "3364beb1-4ba8-5395-9e81-1ee76a735015"))
+    (instances (project "fx880p-usb" (path "/6d116fe7-dfa5-5aab-b852-18325b0f5803" (reference "#PWR01") (unit 1))))
+  )
+  (symbol (lib_id "power:GND") (at 116.84 97.79 0) (unit 1)
+    (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no)
+    (uuid "61df6302-eb99-5500-984c-bc4fb7d7f9cb")
+    (property "Reference" "#PWR02"
+      (at 116.84 97.79 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Value" "GND"
+      (at 116.84 100.33 0)
+      (effects (font (size 1.27 1.27)))
+    )
+    (property "Footprint" ""
+      (at 116.84 97.79 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Datasheet" "~"
+      (at 116.84 97.79 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Description" ""
+      (at 116.84 97.79 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (pin "1" (uuid "f4578d77-22a0-519e-878b-4a5ab6c32c43"))
+    (instances (project "fx880p-usb" (path "/6d116fe7-dfa5-5aab-b852-18325b0f5803" (reference "#PWR02") (unit 1))))
+  )
+  (symbol (lib_id "power:+5V") (at 116.84 78.74 0) (unit 1)
+    (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no)
+    (uuid "67965616-e897-54f0-8ab3-a767ce065760")
+    (property "Reference" "#PWR03"
+      (at 116.84 78.74 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Value" "+5V"
+      (at 116.84 75.18 0)
+      (effects (font (size 1.27 1.27)))
+    )
+    (property "Footprint" ""
+      (at 116.84 78.74 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Datasheet" "~"
+      (at 116.84 78.74 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Description" ""
+      (at 116.84 78.74 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (pin "1" (uuid "e20056aa-0007-5ebf-a82b-f616a27293b7"))
+    (instances (project "fx880p-usb" (path "/6d116fe7-dfa5-5aab-b852-18325b0f5803" (reference "#PWR03") (unit 1))))
+  )
+  (symbol (lib_id "power:+5V") (at 111.76 109.22 0) (unit 1)
+    (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no)
+    (uuid "61591653-bcf0-5911-b49a-8c904e680816")
+    (property "Reference" "#PWR04"
+      (at 111.76 109.22 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Value" "+5V"
+      (at 111.76 105.66 0)
+      (effects (font (size 1.27 1.27)))
+    )
+    (property "Footprint" ""
+      (at 111.76 109.22 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Datasheet" "~"
+      (at 111.76 109.22 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Description" ""
+      (at 111.76 109.22 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (pin "1" (uuid "6e4943e1-ad65-5968-bf5f-8504ddaf65d1"))
+    (instances (project "fx880p-usb" (path "/6d116fe7-dfa5-5aab-b852-18325b0f5803" (reference "#PWR04") (unit 1))))
+  )
+  (symbol (lib_id "power:+5V") (at 111.76 119.38 0) (unit 1)
+    (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no)
+    (uuid "4a3b11cd-a438-5893-81e7-b792dd3cb718")
+    (property "Reference" "#PWR05"
+      (at 111.76 119.38 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Value" "+5V"
+      (at 111.76 115.82 0)
+      (effects (font (size 1.27 1.27)))
+    )
+    (property "Footprint" ""
+      (at 111.76 119.38 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Datasheet" "~"
+      (at 111.76 119.38 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (property "Description" ""
+      (at 111.76 119.38 0)
+      (effects (font (size 1.27 1.27)) (hide yes))
+    )
+    (pin "1" (uuid "0c8c2912-fe11-588b-91e2-99e9e2aafc4c"))
+    (instances (project "fx880p-usb" (path "/6d116fe7-dfa5-5aab-b852-18325b0f5803" (reference "#PWR05") (unit 1))))
+  )
+  (sheet_instances (path "/" (page "1")))
+)
