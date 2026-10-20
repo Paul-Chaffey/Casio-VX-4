@@ -5,4 +5,4 @@ __pycache__/
 *.lck
 *-backups/
 fp-info-cache
-hardware/fx880p-usb/outputs/gerbers/
+hardware/vx4-usb/outputs/gerbers/

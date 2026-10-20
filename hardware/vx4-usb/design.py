@@ -39,10 +39,10 @@ FTDI_PINS = {
 
 # Components: ref -> dict(lib symbol, value, footprint)
 PARTS = {
-    "J1": dict(sym="fx880p:Casio_FX-880P_Port", value="Casio 30-pin",
+    "J1": dict(sym="vx4:Casio_FX-880P_Port", value="Casio 30-pin",
                fp="Connector_PinHeader_1.27mm:PinHeader_2x15_P1.27mm_Horizontal",
                desc="2x15 right-angle 1.27mm pin header (cut from 2x40 strip)"),
-    "J2": dict(sym="fx880p:FTDI_TTL-232R", value="TTL-232R-5V",
+    "J2": dict(sym="vx4:FTDI_TTL-232R", value="TTL-232R-5V",
                fp="Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical",
                desc="1x6 2.54mm pin header, mates with FTDI TTL-232R-5V cable"),
     "R1": dict(sym="Device:R", value="220", fp="Resistor_SMD:R_0805_2012Metric_Pad1.20x1.40mm_HandSolder", desc="series, Casio TxD"),

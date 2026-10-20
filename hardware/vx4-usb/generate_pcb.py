@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate fx880p-usb.kicad_pcb with the pcbnew Python API.
+"""Generate vx4-usb.kicad_pcb with the pcbnew Python API.
 
 Board geometry follows the casio2ftdi reference (LennartHennigs), which is
 known to fit the FX-880P: 1.2 mm board, 30-pin right-angle 1.27 mm header
@@ -243,7 +243,7 @@ def main():
             t.SetMirrored(True)
         board.Add(t)
 
-    out = os.path.join(HERE, "fx880p-usb.kicad_pcb")
+    out = os.path.join(HERE, "vx4-usb.kicad_pcb")
     pcbnew.SaveBoard(out, board)
     print("wrote", out)
     return board, fps

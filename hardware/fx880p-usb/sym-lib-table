@@ -1,4 +1,0 @@
-(sym_lib_table
-  (version 7)
-  (lib (name "fx880p")(type "KiCad")(uri "${KIPRJMOD}/fx880p.kicad_sym")(options "")(descr "FX-880P adapter symbols"))
-)

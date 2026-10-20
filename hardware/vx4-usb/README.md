@@ -1,4 +1,4 @@
-# fx880p-usb — Casio FX-880P/FX-850P to FTDI TTL-232R-5V adapter
+# vx4-usb — Casio FX-880P/FX-850P to FTDI TTL-232R-5V adapter
 
 A small PCB that plugs into the 30-pin expansion port of a Casio FX-880P /
 FX-850P and presents a 6-pin header for an FTDI **TTL-232R-5V** USB cable.
@@ -9,11 +9,11 @@ protection resistors and two activity LEDs.
 
 | File | What |
 |---|---|
-| `fx880p-usb.kicad_pro/.kicad_sch/.kicad_pcb` | KiCad 10 project (opens in KiCad 8/9 too) |
-| `fx880p.kicad_sym`, `sym-lib-table` | project symbol library (Casio port, FTDI header) |
-| `outputs/fx880p-usb-gerbers.zip` | Gerber X2 + Excellon drill, ready for JLCPCB/PCBWay/Aisler |
-| `outputs/fx880p-usb-bom.csv`, `-pos.csv` | BOM and pick-and-place |
-| `outputs/fx880p-usb-schematic.pdf`, `-layout.pdf` | printable schematic and layout |
+| `vx4-usb.kicad_pro/.kicad_sch/.kicad_pcb` | KiCad 10 project (opens in KiCad 8/9 too) |
+| `vx4.kicad_sym`, `sym-lib-table` | project symbol library (Casio port, FTDI header) |
+| `outputs/vx4-usb-gerbers.zip` | Gerber X2 + Excellon drill, ready for JLCPCB/PCBWay/Aisler |
+| `outputs/vx4-usb-bom.csv`, `-pos.csv` | BOM and pick-and-place |
+| `outputs/vx4-usb-schematic.pdf`, `-layout.pdf` | printable schematic and layout |
 | `design.py`, `generate_sch.py`, `generate_pcb.py` | generators — the KiCad files are produced from these |
 
 Status: **rev A, DRC/ERC clean, not yet built.** See *Mechanical caveat* below.
@@ -99,7 +99,7 @@ See [`../../docs/interface-research.md`](../../docs/interface-research.md)
 for Linux setup and calculator commands. Short version: the FTDI cable shows
 up as `/dev/ttyUSB0`, 4800 8N1, and the calculator does
 `SAVE "COM0:6,N,8,1,N,N,N,N,N"` / `LOAD "COM0:6,N,8,1,N,N,N,N,N"`.
-`../../fx880p_transfer.py` handles the per-line delay the calculator needs.
+`../../vx4_transfer.py` handles the per-line delay the calculator needs.
 
 ## Regenerating the KiCad files
 
@@ -108,10 +108,10 @@ circuit go into `design.py` (parts, nets), `generate_sch.py` (schematic
 placement) or `generate_pcb.py` (layout, routing):
 
 ```sh
-python3 generate_sch.py      # -> fx880p-usb.kicad_sch, fx880p.kicad_sym
-python3 generate_pcb.py      # -> fx880p-usb.kicad_pcb  (needs KiCad's pcbnew module)
-kicad-cli sch erc fx880p-usb.kicad_sch
-kicad-cli pcb drc --schematic-parity fx880p-usb.kicad_pcb
+python3 generate_sch.py      # -> vx4-usb.kicad_sch, vx4.kicad_sym
+python3 generate_pcb.py      # -> vx4-usb.kicad_pcb  (needs KiCad's pcbnew module)
+kicad-cli sch erc vx4-usb.kicad_sch
+kicad-cli pcb drc --schematic-parity vx4-usb.kicad_pcb
 ```
 
 Symbol/footprint UUID paths are deterministic and shared between the two

@@ -24,7 +24,7 @@ three pins. Ready-made cables cost €30–55; a DIY one costs ~€10.
 This is what the Manis Blog "v2.0" design and the
 [casio2ftdi](https://github.com/LennartHennigs/casio2ftdi) project do: a
 stock FTDI cable soldered to a 1.27 mm header. The KiCad project in
-`hardware/fx880p-usb/` is a cleaned-up version of the same idea.
+`hardware/vx4-usb/` is a cleaned-up version of the same idea.
 
 ### Parts
 
@@ -93,7 +93,7 @@ sudo usermod -aG uucp $USER   # then log out and back in
 
 Terminal settings: **4800 or 2400 baud, 8N1, no flow control**. Any of
 `minicom`, `picocom -b 4800 /dev/ttyUSB0`, `screen /dev/ttyUSB0 4800` or
-pyserial works. `fx880p_transfer.py` in this repo wraps the send/receive
+pyserial works. `vx4_transfer.py` in this repo wraps the send/receive
 sequence and adds the per-line delay described below.
 
 ## Calculator side
@@ -120,9 +120,31 @@ CR/LF terminated. `S0`–`S9` selects the program area before `LOAD`.
 When sending a program *to* the calculator, it needs ~100–200 ms after each
 line to tokenize it. A plain `cat file > /dev/ttyUSB0` drops lines. Use
 minicom's ASCII-upload "newline delay", CoolTerm's line delay, or the
-`--line-delay` option of `fx880p_transfer.py` (default 0.15 s).
+`--line-delay` option of `vx4_transfer.py` (default 0.15 s).
 Reported by [n1ugk.com](https://n1ugk.com/2025/05/casio-fx-880p-personal-computer/)
 and [richardlewis.org](https://richardlewis.org/blog/2020/8/24/casio-fx-880p-reading-and-writing-programs).
+
+## Tested on a Casio VX-4 (October 2026)
+
+Both directions confirmed working on a VX-4 with a generic CH340 USB-TTL
+adapter (`usb-1a86_USB_Serial`, `/dev/ttyUSB0`, in-kernel `ch341` driver).
+
+- **Settings:** `COM0:6,N,8,1,N,N,N,N,N` (4800 8N1, no handshake), exactly as
+  for the FX-880P.
+- **TX/RX had to be swapped** from the adapter's labels before `SAVE` produced
+  anything. With them crossed the calculator completes the `SAVE` without
+  error, yet the PC receives zero bytes.
+- **`LOAD` needed a connector rewire** before it worked. Until then the
+  calculator sat waiting regardless of pacing (tried down to 20 ms/character
+  plus 1 s/line), so a `LOAD` that never finishes points to the
+  adapter-TXD → pin 9 wire, not timing.
+- Loads were done with `vx4_transfer.py send --line-delay 0.3`; the 0.15 s
+  default has not been tried on the working wiring yet.
+- A `BF` error on `SAVE` came from a mistyped `COM0:` string.
+- Linux access: on a `dialout`-group distro the port was usable without
+  joining the group, as the logged-in user gets an ACL on `/dev/ttyUSB0`.
+
+Test program: [`programs/datetime.bas`](../programs/datetime.bas).
 
 ## Sources
 
