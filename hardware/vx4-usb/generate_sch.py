@@ -411,9 +411,19 @@ if __name__ == "__main__":
     problems = check_wires_hit_pins()
     if problems:
         raise SystemExit(f"wiring problems: {problems}")
-    open(os.path.join(HERE, f"{PROJECT}.kicad_sch"), "w").write(build_schematic())
-    open(os.path.join(HERE, "vx4.kicad_sym"), "w").write(build_library())
-    open(os.path.join(HERE, "sym-lib-table"), "w").write(
-        '(sym_lib_table\n  (version 7)\n'
-        '  (lib (name "vx4")(type "KiCad")(uri "${KIPRJMOD}/vx4.kicad_sym")(options "")(descr "Casio VX-4 adapter symbols"))\n)\n')
-    print("wrote", f"{PROJECT}.kicad_sch", "vx4.kicad_sym", "sym-lib-table")
+    # Build everything before touching the disk, then replace each file
+    # atomically, so a failure (e.g. KiCad libraries missing) leaves the
+    # existing files intact instead of truncated.
+    outputs = {
+        f"{PROJECT}.kicad_sch": build_schematic(),
+        "vx4.kicad_sym": build_library(),
+        "sym-lib-table":
+            '(sym_lib_table\n  (version 7)\n'
+            '  (lib (name "vx4")(type "KiCad")(uri "${KIPRJMOD}/vx4.kicad_sym")(options "")(descr "Casio VX-4 adapter symbols"))\n)\n',
+    }
+    for name, text in outputs.items():
+        path = os.path.join(HERE, name)
+        with open(path + ".tmp", "w") as fh:
+            fh.write(text)
+        os.replace(path + ".tmp", path)
+    print("wrote", *outputs)
