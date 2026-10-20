@@ -2,7 +2,7 @@
   (uuid "6d116fe7-dfa5-5aab-b852-18325b0f5803")
   (paper "A4")
   (title_block
-    (title "FX-880P USB adapter")
+    (title "Casio VX-4 USB adapter")
     (date "2026-09-18")
     (rev "A")
     (comment 1 "30-pin Casio expansion port to FTDI TTL-232R-5V, 5 V TTL, no level shifting")
@@ -603,7 +603,7 @@
 		)
 		(embedded_fonts no)
 	)
-  (symbol "vx4:Casio_FX-880P_Port"
+  (symbol "vx4:Casio_VX-4_Port"
     (pin_names (offset 1.016))
     (exclude_from_sim no) (in_bom yes) (on_board yes)
     (property "Reference" "J"
@@ -622,11 +622,11 @@
       (at 0 0 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "Description" "Casio FX-850P/FX-880P 30-pin expansion port (2x15, 1.27mm)"
+    (property "Description" "Casio VX-4 (FX-880P/FX-850P compatible) 30-pin expansion port (2x15, 1.27mm)"
       (at 0 0 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "ki_keywords" "casio fx-880p fx-850p"
+    (property "ki_keywords" "casio vx-4 fx-880p fx-850p"
       (at 0 0 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -634,11 +634,11 @@
       (at 0 0 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (symbol "Casio_FX-880P_Port_0_1"
+    (symbol "Casio_VX-4_Port_0_1"
       (rectangle (start -7.62 39.37) (end 7.62 -39.37)
         (stroke (width 0.254) (type default)) (fill (type background)))
     )
-    (symbol "Casio_FX-880P_Port_1_1"
+    (symbol "Casio_VX-4_Port_1_1"
       (pin power_out line
         (at 10.16 36.83 180)
         (length 2.54)
@@ -1041,7 +1041,7 @@
   (wire (pts (xy 116.84 82.55) (xy 116.84 78.74))
     (stroke (width 0) (type default)) (uuid "3cdf751f-6010-57ec-b52e-531437d8bd87")
   )
-  (text "Casio FX-880P / FX-850P  <->  FTDI TTL-232R-5V adapter" (exclude_from_sim no) (at 60.96 38.1 0)
+  (text "Casio VX-4  <->  FTDI TTL-232R-5V adapter" (exclude_from_sim no) (at 60.96 38.1 0)
     (effects (font (size 2.0 2.0)) (justify left bottom)) (uuid "cfca6772-57ea-5061-8aa7-0d089bb7a769")
   )
   (text "All signals are 5 V TTL. Casio names are DTE-side: TxD/RTS out, RxD/CTS in. Cross-connect to the FTDI cable: TxD->RXD, RxD->TXD, RTS->CTS, CTS->RTS." (exclude_from_sim no) (at 60.96 41.91 0)
@@ -1056,7 +1056,7 @@
   (text "J2 pin numbers = FTDI cable socket pins; wire colours per FTDI datasheet." (exclude_from_sim no) (at 119.38 104.14 0)
     (effects (font (size 1.0 1.0)) (justify left bottom)) (uuid "b8b4e12e-d994-5fe1-9762-aa70e8c6abf9")
   )
-  (symbol (lib_id "vx4:Casio_FX-880P_Port") (at 60.96 101.6 0) (unit 1)
+  (symbol (lib_id "vx4:Casio_VX-4_Port") (at 60.96 101.6 0) (unit 1)
     (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no)
     (uuid "45850195-e27d-5ae9-a16d-2076a6c8a172")
     (property "Reference" "J1"

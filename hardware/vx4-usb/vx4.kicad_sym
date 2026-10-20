@@ -1,5 +1,5 @@
 (kicad_symbol_lib (version 20231120) (generator "generate_sch")
-  (symbol "Casio_FX-880P_Port"
+  (symbol "Casio_VX-4_Port"
     (pin_names (offset 1.016))
     (exclude_from_sim no) (in_bom yes) (on_board yes)
     (property "Reference" "J"
@@ -18,11 +18,11 @@
       (at 0 0 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "Description" "Casio FX-850P/FX-880P 30-pin expansion port (2x15, 1.27mm)"
+    (property "Description" "Casio VX-4 (FX-880P/FX-850P compatible) 30-pin expansion port (2x15, 1.27mm)"
       (at 0 0 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (property "ki_keywords" "casio fx-880p fx-850p"
+    (property "ki_keywords" "casio vx-4 fx-880p fx-850p"
       (at 0 0 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
@@ -30,11 +30,11 @@
       (at 0 0 0)
       (effects (font (size 1.27 1.27)) (hide yes))
     )
-    (symbol "Casio_FX-880P_Port_0_1"
+    (symbol "Casio_VX-4_Port_0_1"
       (rectangle (start -7.62 39.37) (end 7.62 -39.37)
         (stroke (width 0.254) (type default)) (fill (type background)))
     )
-    (symbol "Casio_FX-880P_Port_1_1"
+    (symbol "Casio_VX-4_Port_1_1"
       (pin power_out line
         (at 10.16 36.83 180)
         (length 2.54)

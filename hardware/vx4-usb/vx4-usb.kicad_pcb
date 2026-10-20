@@ -8,9 +8,9 @@
 	)
 	(paper "A4")
 	(title_block
-		(title "FX-880P USB adapter")
+		(title "Casio VX-4 USB adapter")
 		(rev "A")
-		(comment 1 "Casio FX-850P/FX-880P 30-pin port to FTDI TTL-232R-5V. 1.2 mm board thickness!")
+		(comment 1 "Casio VX-4 30-pin port to FTDI TTL-232R-5V. 1.2 mm board thickness!")
 	)
 	(layers
 		(0 "F.Cu" signal)
@@ -3686,7 +3686,7 @@
 			)
 		)
 	)
-	(gr_text "FX-880P <> FTDI TTL-232R-5V   rev A"
+	(gr_text "VX-4 <> FTDI TTL-232R-5V   rev A"
 		(at 120 102 0)
 		(layer "B.SilkS")
 		(uuid "6f7ba851-f06c-4966-a5ee-3460b7e85a4e")

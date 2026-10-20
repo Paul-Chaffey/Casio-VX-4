@@ -1,7 +1,8 @@
-# Casio FX-880P ↔ Linux interface
+# Casio VX-4 ↔ Linux interface
 
 Notes, a transfer script and a KiCad adapter board for connecting a Casio
-FX-880P (and the near-identical FX-850P) pocket computer to a Linux PC.
+VX-4 pocket computer to a Linux PC. The VX-4 shares the 30-pin port and
+`COM0:` protocol of the FX-880P / FX-850P, so the same hardware works for those.
 
 Contents:
 

@@ -1,7 +1,8 @@
-# vx4-usb — Casio FX-880P/FX-850P to FTDI TTL-232R-5V adapter
+# vx4-usb — Casio VX-4 to FTDI TTL-232R-5V adapter
 
-A small PCB that plugs into the 30-pin expansion port of a Casio FX-880P /
-FX-850P and presents a 6-pin header for an FTDI **TTL-232R-5V** USB cable.
+A small PCB that plugs into the 30-pin expansion port of a Casio VX-4
+(or the compatible FX-880P / FX-850P) and presents a 6-pin header for an
+FTDI **TTL-232R-5V** USB cable.
 No level shifting is needed: the port is 5 V TTL. The board adds series
 protection resistors and two activity LEDs.
 
@@ -17,6 +18,8 @@ protection resistors and two activity LEDs.
 | `design.py`, `generate_sch.py`, `generate_pcb.py` | generators — the KiCad files are produced from these |
 
 Status: **rev A, DRC/ERC clean, not yet built.** See *Mechanical caveat* below.
+The files in `outputs/` predate the VX-4 rename (the back silkscreen there
+still reads "FX-880P"); regenerate them before ordering.
 
 ## Circuit
 

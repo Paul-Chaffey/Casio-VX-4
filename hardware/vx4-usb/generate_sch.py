@@ -70,7 +70,7 @@ def prop(name, value, x, y, hide=False, justify=None, angle=0):
 
 def casio_port_symbol(qualified=True):
     """2x15 Casio expansion port drawn as one column of 30 pins on the right."""
-    name = "vx4:Casio_FX-880P_Port" if qualified else "Casio_FX-880P_Port"
+    name = "vx4:Casio_VX-4_Port" if qualified else "Casio_VX-4_Port"
     pins = []
     for n in range(1, 31):
         pname, etype = D.CASIO_PINS[n]
@@ -83,8 +83,8 @@ def casio_port_symbol(qualified=True):
 {prop("Value", "Casio 30-pin", -7.62, -41.91, justify="left")}
 {prop("Footprint", "", 0, 0, hide=True)}
 {prop("Datasheet", "http://www.thimet.de/CalcCollection/Calculators/Casio-fx-880P/Casio-Calculator-Pinout.html", 0, 0, hide=True)}
-{prop("Description", "Casio FX-850P/FX-880P 30-pin expansion port (2x15, 1.27mm)", 0, 0, hide=True)}
-{prop("ki_keywords", "casio fx-880p fx-850p", 0, 0, hide=True)}
+{prop("Description", "Casio VX-4 (FX-880P/FX-850P compatible) 30-pin expansion port (2x15, 1.27mm)", 0, 0, hide=True)}
+{prop("ki_keywords", "casio vx-4 fx-880p fx-850p", 0, 0, hide=True)}
 {prop("ki_fp_filters", "PinHeader_2x15_P1.27mm*", 0, 0, hide=True)}
     (symbol "{name.split(':')[-1]}_0_1"
       (rectangle (start -7.62 39.37) (end 7.62 -39.37)
@@ -136,7 +136,7 @@ LIB_PINS = {
     "Device:LED": {"1": (-3.81, 0), "2": (3.81, 0)},
     "power:GND": {"1": (0, 0)},
     "power:+5V": {"1": (0, 0)},
-    "vx4:Casio_FX-880P_Port": {str(n): (10.16, round((15.5 - n) * 2.54, 2)) for n in range(1, 31)},
+    "vx4:Casio_VX-4_Port": {str(n): (10.16, round((15.5 - n) * 2.54, 2)) for n in range(1, 31)},
     "vx4:FTDI_TTL-232R": {str(n): (-10.16, FTDI_PIN_Y[n]) for n in range(1, 7)},
 }
 
@@ -168,7 +168,7 @@ def r(v):
 
 # ref -> (lib_id, (x, y), rotation)
 PLACE = {
-    "J1": ("vx4:Casio_FX-880P_Port", (60.96, 101.6), 0),
+    "J1": ("vx4:Casio_VX-4_Port", (60.96, 101.6), 0),
     "J2": ("vx4:FTDI_TTL-232R", (127.0, 88.9), 0),
     "R4": ("Device:R", (86.36, 72.39), 90),   # CTS row  (J1.4)
     "R2": ("Device:R", (86.36, 85.09), 90),   # RxD row  (J1.9)
@@ -231,7 +231,7 @@ LABELS = [
 ]
 
 NOTES = [
-    ((60.96, 38.1), "Casio FX-880P / FX-850P  <->  FTDI TTL-232R-5V adapter", 2.0),
+    ((60.96, 38.1), "Casio VX-4  <->  FTDI TTL-232R-5V adapter", 2.0),
     ((60.96, 41.91), "All signals are 5 V TTL. Casio names are DTE-side: TxD/RTS out, RxD/CTS in. "
                      "Cross-connect to the FTDI cable: TxD->RXD, RxD->TXD, RTS->CTS, CTS->RTS.", 1.27),
     ((60.96, 44.45), "R1-R4: 220R series protection. R5/R6 + D1/D2: activity LEDs, powered from the "
@@ -339,7 +339,7 @@ def build_schematic():
     used = {pad for pins in D.NETS.values() for ref, pad in pins if ref == "J1"}
     for n in range(1, 31):
         if str(n) not in used:
-            x, y = pin_pos(PLACE["J1"][1], PLACE["J1"][2], LIB_PINS["vx4:Casio_FX-880P_Port"][str(n)])
+            x, y = pin_pos(PLACE["J1"][1], PLACE["J1"][2], LIB_PINS["vx4:Casio_VX-4_Port"][str(n)])
             out.append(f'  (no_connect (at {r(x)} {r(y)}) (uuid "{D.uid(f"nc-{n}")}"))')
 
     for net, (x, y) in LABELS:
@@ -415,5 +415,5 @@ if __name__ == "__main__":
     open(os.path.join(HERE, "vx4.kicad_sym"), "w").write(build_library())
     open(os.path.join(HERE, "sym-lib-table"), "w").write(
         '(sym_lib_table\n  (version 7)\n'
-        '  (lib (name "vx4")(type "KiCad")(uri "${KIPRJMOD}/vx4.kicad_sym")(options "")(descr "FX-880P adapter symbols"))\n)\n')
+        '  (lib (name "vx4")(type "KiCad")(uri "${KIPRJMOD}/vx4.kicad_sym")(options "")(descr "Casio VX-4 adapter symbols"))\n)\n')
     print("wrote", f"{PROJECT}.kicad_sch", "vx4.kicad_sym", "sym-lib-table")

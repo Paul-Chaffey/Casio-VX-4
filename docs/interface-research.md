@@ -1,10 +1,12 @@
-# Connecting a Casio FX-880P to a Linux PC
+# Connecting a Casio VX-4 to a Linux PC
 
-*Research notes, September 2026.*
+*Research notes, September 2026. Most sources cover the FX-880P / FX-850P,
+which share the VX-4's 30-pin port and `COM0:` protocol; VX-4 test results
+are at the end.*
 
 ## Summary
 
-The FX-880P's 30-pin expansion port already carries a **5 V TTL-level UART**
+The VX-4's (and FX-880P's) 30-pin expansion port already carries a **5 V TTL-level UART**
 (TxD, RxD, GND, plus RTS/CTS). No level shifting is needed for a USB-TTL
 adapter; only a real RS-232 port (±12 V) needs a MAX232 in between. An
 interface is therefore nothing more than a USB-TTL serial adapter wired to
