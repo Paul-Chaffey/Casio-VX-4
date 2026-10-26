@@ -1,9 +1,10 @@
-# vx4-usb — Casio VX-4 / FX-880P / FX-850P to FTDI TTL-232R-5V adapter + bus breakout
+# vx4-usb — Casio VX-4 to FTDI TTL-232R-5V adapter + bus breakout
 
 A small PCB that plugs into the 30-pin expansion port of a Casio VX-4
-(FX-870P) / FX-880P / FX-850P and presents a 6-pin header for an FTDI
-**TTL-232R-5V** USB cable. No level shifting is needed: the port is 5 V TTL.
-The board adds series protection resistors and two activity LEDs.
+(or the compatible FX-880P / FX-850P) and presents a 6-pin header for an
+FTDI **TTL-232R-5V** USB cable.
+No level shifting is needed: the port is 5 V TTL. The board adds series
+protection resistors and two activity LEDs.
 
 Rev B adds **J3**, a 2×10 2.54 mm header carrying the rest of the port: the
 CPU's data bus D1–D8, address lines A0–A2, ~OE, ~WE, ~CS, the printer lines

@@ -71,7 +71,7 @@ SILK = [
     ("D2 PC>CALC", 133.4, 94.55, 0.8, "B", "C"),
     ("1", 129.9, FAR_ROW, 0.8, "F", "C"),
     ("30", 109.15, NEAR_ROW, 0.8, "F", "C"),
-    ("VX-4 / FX-880P <> FTDI + bus   rev " + D.BOARD_REV, 119.0, 108.0, 0.8, "B", "C"),
+    ("VX-4 <> FTDI + bus   rev " + D.BOARD_REV, 119.0, 108.0, 0.8, "B", "C"),
     ("tongue below this line enters the calculator", 120.0, 118.0, 0.8, "B", "C"),
     ("board must be 1.2 mm thick", 120.0, 120.3, 0.8, "B", "C"),
 ]
@@ -99,7 +99,7 @@ def build(with_routes=True):
     tb = board.GetTitleBlock()
     tb.SetTitle(D.BOARD_TITLE)
     tb.SetRevision(D.BOARD_REV)
-    tb.SetComment(0, "Casio VX-4 / FX-850P / FX-880P 30-pin port to FTDI TTL-232R-5V + bus header. 1.2 mm board thickness!")
+    tb.SetComment(0, "Casio VX-4 30-pin port to FTDI TTL-232R-5V + bus header. 1.2 mm board thickness!")
 
     # nets
     nets = {}

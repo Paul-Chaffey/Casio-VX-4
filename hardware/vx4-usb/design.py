@@ -1,4 +1,4 @@
-"""Single source of truth for the VX-4 / FX-880P USB adapter: parts, nets, UUIDs.
+"""Single source of truth for the Casio VX-4 USB adapter: parts, nets, UUIDs.
 
 Imported by generate_sch.py and generate_pcb.py so the schematic and the
 board agree on reference designators, footprints and symbol paths.
@@ -55,7 +55,7 @@ FTDI_PINS = {
 
 # Components: ref -> dict(lib symbol, value, footprint)
 PARTS = {
-    "J1": dict(sym="vx4:Casio_FX-880P_Port", value="Casio 30-pin",
+    "J1": dict(sym="vx4:Casio_VX-4_Port", value="Casio 30-pin",
                fp="Connector_PinHeader_1.27mm:PinHeader_2x15_P1.27mm_Horizontal",
                desc="2x15 right-angle 1.27mm pin header (cut from 2x40 strip)"),
     "J2": dict(sym="vx4:FTDI_TTL-232R", value="TTL-232R-5V",
@@ -95,5 +95,5 @@ for _pin, _net in BUS_PINS.items():
     if _net != "GND":
         NETS["/" + _net] = [("J1", str(BUS_CASIO_PIN[_net])), ("J3", str(_pin))]
 
-BOARD_TITLE = "VX-4 / FX-880P USB adapter + bus breakout"
+BOARD_TITLE = "Casio VX-4 USB adapter + bus breakout"
 BOARD_REV = "B"

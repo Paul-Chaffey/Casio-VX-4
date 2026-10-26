@@ -1,10 +1,12 @@
-# Connecting a Casio FX-880P to a Linux PC
+# Connecting a Casio VX-4 to a Linux PC
 
-*Research notes, September 2026.*
+*Research notes, September 2026. Most sources cover the FX-880P / FX-850P,
+which share the VX-4's 30-pin port and `COM0:` protocol; VX-4 test results
+are at the end.*
 
 ## Summary
 
-The FX-880P's 30-pin expansion port already carries a **5 V TTL-level UART**
+The VX-4's (and FX-880P's) 30-pin expansion port already carries a **5 V TTL-level UART**
 (TxD, RxD, GND, plus RTS/CTS). No level shifting is needed for a USB-TTL
 adapter; only a real RS-232 port (±12 V) needs a MAX232 in between. An
 interface is therefore nothing more than a USB-TTL serial adapter wired to
@@ -123,6 +125,28 @@ minicom's ASCII-upload "newline delay", CoolTerm's line delay, or the
 `--line-delay` option of `vx4_transfer.py` (default 0.15 s).
 Reported by [n1ugk.com](https://n1ugk.com/2025/05/casio-fx-880p-personal-computer/)
 and [richardlewis.org](https://richardlewis.org/blog/2020/8/24/casio-fx-880p-reading-and-writing-programs).
+
+## Tested on a Casio VX-4 (October 2026)
+
+Both directions confirmed working on a VX-4 with a generic CH340 USB-TTL
+adapter (`usb-1a86_USB_Serial`, `/dev/ttyUSB0`, in-kernel `ch341` driver).
+
+- **Settings:** `COM0:6,N,8,1,N,N,N,N,N` (4800 8N1, no handshake), exactly as
+  for the FX-880P.
+- **TX/RX had to be swapped** from the adapter's labels before `SAVE` produced
+  anything. With them crossed the calculator completes the `SAVE` without
+  error, yet the PC receives zero bytes.
+- **`LOAD` needed a connector rewire** before it worked. Until then the
+  calculator sat waiting regardless of pacing (tried down to 20 ms/character
+  plus 1 s/line), so a `LOAD` that never finishes points to the
+  adapter-TXD → pin 9 wire, not timing.
+- Loads were done with `vx4_transfer.py send --line-delay 0.3`; the 0.15 s
+  default has not been tried on the working wiring yet.
+- A `BF` error on `SAVE` came from a mistyped `COM0:` string.
+- Linux access: on a `dialout`-group distro the port was usable without
+  joining the group, as the logged-in user gets an ACL on `/dev/ttyUSB0`.
+
+Test program: [`programs/datetime.bas`](../programs/datetime.bas).
 
 ## The other pins: printer lines and the expansion bus
 

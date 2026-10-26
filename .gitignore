@@ -7,3 +7,5 @@ __pycache__/
 fp-info-cache
 hardware/vx4-usb/outputs/gerbers/
 .history/
+# large third-party manual, kept local only
+docs/manuals/*.pdf

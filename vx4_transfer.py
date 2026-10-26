@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Transfer BASIC programs between a Casio FX-880P / FX-850P and a PC.
+"""Transfer BASIC programs between a Casio VX-4 (FX-880P / FX-850P compatible) and a PC.
 
 The calculator sends and receives programs as plain ASCII text over its
 30-pin port (5 V TTL UART). This script drives a USB-TTL adapter
@@ -177,8 +177,8 @@ def baud_code(baud):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("-p", "--port", default=os.environ.get("FX880P_PORT", DEFAULT_PORT),
-                        help=f"serial device (default {DEFAULT_PORT}, or $FX880P_PORT)")
+    common.add_argument("-p", "--port", default=os.environ.get("VX4_PORT", DEFAULT_PORT),
+                        help=f"serial device (default {DEFAULT_PORT}, or $VX4_PORT)")
     common.add_argument("-b", "--baud", type=int, default=DEFAULT_BAUD,
                         choices=[150, 300, 600, 1200, 2400, 4800],
                         help=f"baud rate; must match the COM0: code on the calculator (default {DEFAULT_BAUD})")
