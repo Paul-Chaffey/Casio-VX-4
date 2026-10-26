@@ -1,0 +1,12 @@
+Ref,Val,Package,PosX,PosY,Rot,Side
+"D1","GREEN","LED_0805_2012Metric_Pad1.15x1.40mm_HandSolder",135.600000,-92.350000,180.000000,top
+"D2","BLUE","LED_0805_2012Metric_Pad1.15x1.40mm_HandSolder",135.600000,-94.550000,180.000000,top
+"J1","Casio 30-pin","PinHeader_2x15_P1.27mm_Horizontal",128.389999,-113.630000,-90.000000,top
+"J2","TTL-232R-5V","PinHeader_1x06_P2.54mm_Vertical",138.300000,-97.300000,0.000000,top
+"J3","Bus","PinHeader_2x10_P2.54mm_Vertical",127.119999,-93.691000,-90.000000,top
+"R1","220","R_0805_2012Metric_Pad1.20x1.40mm_HandSolder",134.000000,-107.460000,0.000000,top
+"R2","220","R_0805_2012Metric_Pad1.20x1.40mm_HandSolder",134.000000,-104.920000,0.000000,top
+"R3","220","R_0805_2012Metric_Pad1.20x1.40mm_HandSolder",134.000000,-99.840000,0.000000,top
+"R4","220","R_0805_2012Metric_Pad1.20x1.40mm_HandSolder",134.000000,-110.000000,0.000000,top
+"R5","2.2k","R_0805_2012Metric_Pad1.20x1.40mm_HandSolder",131.199999,-92.350000,0.000000,top
+"R6","2.2k","R_0805_2012Metric_Pad1.20x1.40mm_HandSolder",131.199999,-94.550000,0.000000,top

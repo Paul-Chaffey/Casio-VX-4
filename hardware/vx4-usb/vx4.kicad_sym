@@ -194,19 +194,19 @@
       (pin output line
         (at 10.16 -29.21 180)
         (length 2.54)
-        (name "OE" (effects (font (size 1.27 1.27))))
+        (name "~{OE}" (effects (font (size 1.27 1.27))))
         (number "27" (effects (font (size 1.27 1.27))))
       )
       (pin output line
         (at 10.16 -31.75 180)
         (length 2.54)
-        (name "WE" (effects (font (size 1.27 1.27))))
+        (name "~{WE}" (effects (font (size 1.27 1.27))))
         (number "28" (effects (font (size 1.27 1.27))))
       )
       (pin output line
         (at 10.16 -34.29 180)
         (length 2.54)
-        (name "CS" (effects (font (size 1.27 1.27))))
+        (name "~{CS}" (effects (font (size 1.27 1.27))))
         (number "29" (effects (font (size 1.27 1.27))))
       )
       (pin power_in line

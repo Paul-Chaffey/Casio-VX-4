@@ -1,0 +1,8 @@
+Item #,Designator,Qty,Manufacturer,Mfg Part #,Description / Value,Package/Footprint,Type,Your Instructions / Notes
+1,"R1,R2,R3,R4",4,Yageo,RC0805FR-07220RL,"Resistor 220 Ohm 1% 1/8W",0805,SMD,Any equivalent 0805 220R 1% OK
+2,"R5,R6",2,Yageo,RC0805FR-072K2L,"Resistor 2.2k Ohm 1% 1/8W",0805,SMD,Any equivalent 0805 2.2k 1% OK
+3,D1,1,Kingbright,APT2012SGC,"LED green 0805",0805,SMD,Any 0805 green LED OK; cathode per footprint
+4,D2,1,Kingbright,APT2012QBC/D,"LED blue 0805",0805,SMD,Any 0805 blue LED OK; cathode per footprint
+5,J2,1,Wurth Elektronik,61300611121,"Pin header 1x6 2.54mm straight, male",THT 1x6 P2.54mm,THT,Any equivalent 2.54mm 1x6 straight header OK
+6,J1,1,,,"2x15 1.27mm right-angle header (Casio 30-pin)",THT 2x15 P1.27mm horizontal,THT,DO NOT PLACE - customer fits by hand
+7,J3,1,Wurth Elektronik,61302021121,"Pin header 2x10 2.54mm straight, male",THT 2x10 P2.54mm,THT,Any equivalent 2.54mm 2x10 straight header OK

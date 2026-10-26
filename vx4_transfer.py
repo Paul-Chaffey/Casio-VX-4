@@ -15,10 +15,10 @@ Calculator side (MODE 1 = BASIC; 6 = 4800 baud, 5 = 2400):
 
 Examples:
 
-    fx880p_transfer.py receive prog.bas
-    fx880p_transfer.py send prog.bas
-    fx880p_transfer.py send prog.bas --baud 2400 --line-delay 0.25
-    fx880p_transfer.py term
+    vx4_transfer.py receive prog.bas
+    vx4_transfer.py send prog.bas
+    vx4_transfer.py send prog.bas --baud 2400 --line-delay 0.25
+    vx4_transfer.py term
 """
 
 import argparse

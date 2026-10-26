@@ -24,7 +24,7 @@ three pins. Ready-made cables cost €30–55; a DIY one costs ~€10.
 This is what the Manis Blog "v2.0" design and the
 [casio2ftdi](https://github.com/LennartHennigs/casio2ftdi) project do: a
 stock FTDI cable soldered to a 1.27 mm header. The KiCad project in
-`hardware/fx880p-usb/` is a cleaned-up version of the same idea.
+`hardware/vx4-usb/` is a cleaned-up version of the same idea.
 
 ### Parts
 
@@ -93,7 +93,7 @@ sudo usermod -aG uucp $USER   # then log out and back in
 
 Terminal settings: **4800 or 2400 baud, 8N1, no flow control**. Any of
 `minicom`, `picocom -b 4800 /dev/ttyUSB0`, `screen /dev/ttyUSB0 4800` or
-pyserial works. `fx880p_transfer.py` in this repo wraps the send/receive
+pyserial works. `vx4_transfer.py` in this repo wraps the send/receive
 sequence and adds the per-line delay described below.
 
 ## Calculator side
@@ -120,9 +120,80 @@ CR/LF terminated. `S0`–`S9` selects the program area before `LOAD`.
 When sending a program *to* the calculator, it needs ~100–200 ms after each
 line to tokenize it. A plain `cat file > /dev/ttyUSB0` drops lines. Use
 minicom's ASCII-upload "newline delay", CoolTerm's line delay, or the
-`--line-delay` option of `fx880p_transfer.py` (default 0.15 s).
+`--line-delay` option of `vx4_transfer.py` (default 0.15 s).
 Reported by [n1ugk.com](https://n1ugk.com/2025/05/casio-fx-880p-personal-computer/)
 and [richardlewis.org](https://richardlewis.org/blog/2020/8/24/casio-fx-880p-reading-and-writing-programs).
+
+## The other pins: printer lines and the expansion bus
+
+*Added October 2026.*
+
+> **Note on the model.** The calculator this repo targets is a **VX-4**, the
+> Japanese-market name for the **FX-870P**. It uses a Hitachi **HD61700**
+> CPU, while the FX-850P/880P use an HD62002. It takes the same FA-6
+> interface, and the serial notes above apply, but the pinout in this doc
+> comes from FX-880P sources. Verify the bus pins on a real VX-4 with a meter
+> or logic probe before relying on them.
+
+### Pins 16–29 are the CPU bus, not a printer port
+
+The FX-850P service manual's CPU pin table and I/O connector schematic show
+that these pins go straight to the CPU, unbuffered:
+
+| 30-pin | CPU signal | Meaning |
+|---|---|---|
+| 16–23 | DB1–DB8 | CPU data bus, bidirectional |
+| 24–26 | A0–A2 | Lowest 3 address lines, so 8 locations |
+| 27 | OE | Read strobe, active low |
+| 28 | WE | Write strobe, active low |
+| 29 | CS3 | "Chip select signal to FA-6", active low |
+
+Only Strobe (pin 11), Init (pin 10) and Busy (pin 6) are dedicated printer
+lines, driven from CPU port pins (PA3, PA4, PB4 on the HD62002). There is no
+separate printer data port: the FA-6 sits on the bus at CS3 and latches each
+printed byte from it, which also gives it its cassette and Centronics
+functions. A printer therefore **cannot be wired straight to the pins**; it
+needs a latch in between, as in the FA-6.
+
+### Accessing the bus from BASIC (VX-4 / FX-870P)
+
+From the VX-4 manual's memory map: the HD61700 has four 64 KB banks
+(ROM, RAM, ROM, I/O). In BANK3, addresses `8000H`–`8007H` are the 8
+locations on the 30-pin connector, i.e. absolute `&H38000`–`&H38007`. With
+`DEFSEG=&H1000`, `PEEK` and `POKE` addresses 0–7 hit them:
+
+```basic
+10 DEFSEG=&H1000
+20 POKE 0,&H55      ' write: A0-A2=0, CS low, WE pulses low, CPU drives data
+30 X=PEEK(1)        ' read:  A0-A2=1, CS low, OE low, external device drives data
+```
+
+The VX-4 BASIC has no `INP`/`OUT`/`CALL`. Machine code can be run with the
+undocumented `MODE110` command when BASIC is too slow.
+
+### What can be built on it
+
+The adapter board in `hardware/vx4-usb/` (rev B) brings all of these
+signals out on J3, a 2×10 2.54 mm header; its README has the pinout.
+
+- **Digital I/O.** A 74HC138 decodes A0–A2. A 74HC574 clocked while CS and
+  WE are both low gives 8 outputs. A 74HC245/541 enabled while CS and OE are
+  both low gives 8 inputs. Up to 8 such registers fit in the address space.
+- **A faster PC link.** A microcontroller acting as a bus device would move
+  bytes in both directions much faster than 4800 baud serial. At ~910 kHz a
+  bus cycle is roughly 1 µs, and no timing diagram has been found. An RP2040
+  using PIO, or a CPLD, can probably keep up; an AVR probably cannot answer
+  reads in time.
+- **An FA-6 replacement** (cassette or printer). This needs the FA-6
+  register layout, which is undocumented (ROM disassembly would be needed).
+
+### Cautions
+
+- This is the live CPU bus. Drive the data lines **only while CS and OE are
+  both low**, or the external device fights the CPU. All logic is 5 V.
+- Before building anything, confirm the pinout on the VX-4: e.g. loop on
+  `PEEK(0)` and check that pin 29 pulses low.
+- Unknown so far: bus timing, and the FA-6's register map.
 
 ## Sources
 
@@ -138,3 +209,6 @@ and [richardlewis.org](https://richardlewis.org/blog/2020/8/24/casio-fx-880p-rea
 - [casio880.com — Serial port interface cable](https://www.casio880.com/en/product/interface-cable-for-calculators-casio-fx-880p-and-fx-850p-serial-port/)
 - [casio880.com — FA-6 interface](https://www.casio880.com/en/product/interface-casio-fa-6-external-tape-centronic-rs-232-700/)
 - [Wikipedia — Casio FX-850P](https://en.wikipedia.org/wiki/Casio_FX-850P)
+- [archive.org — Casio FX-850P Service Manual](https://archive.org/details/casio-fx-850-p-service-manual) — block diagram, HD62002 pin functions, I/O connector schematic (CS3 → FA-6)
+- [Peter Rost — Casio VX-4 Manual](https://manib.bplaced.net/blog/calculator/casio/casio_vx4/files/CasioVX-4-Manual-Peter-Rost.pdf) — VX-4 = FX-870P, HD61700, memory map, `DEFSEG=&H1000` access to the 30-pin I/O area
+- [Centre for Computing History — Casio FA-6](https://www.computinghistory.org.uk/det/36793/Casio-FA-6/) — FA-6 compatible with FX-870P / VX-4

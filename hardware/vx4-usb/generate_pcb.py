@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate fx880p-usb.kicad_pcb with the pcbnew Python API.
+"""Generate vx4-usb.kicad_pcb with the pcbnew Python API.
 
 Board geometry follows the casio2ftdi reference (LennartHennigs), which is
 known to fit the FX-880P: 1.2 mm board, 30-pin right-angle 1.27 mm header
@@ -25,8 +25,9 @@ import design as D  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 FP_ROOT = os.environ.get("KICAD_FOOTPRINT_DIR", "/usr/share/kicad/footprints")
 
-# board rectangle (mm). Plug edge is the bottom edge (Y1).
-X0, Y0, X1, Y1 = 100.0, 100.0, 140.0, 122.0
+# board rectangle (mm). Plug edge is the bottom edge (Y1). Rev B grew the
+# board 9 mm away from the plug edge to make room for the bus header J3.
+X0, Y0, X1, Y1 = 100.0, 91.0, 140.0, 122.0
 BOARD_THICKNESS = 1.2
 
 TRACK = 0.25
@@ -40,77 +41,46 @@ J1_PIN1_X = 128.39           # right end; 15 columns * 1.27 centred at 119.5
 
 PLACE = {
     "J1": (J1_PIN1_X, FAR_ROW, -90),
-    "J2": (102.85, 106.0, 90),         # pin 1 left, pins along +x
-    # row 1 (LED chains), y = 101.9
-    "D2": (103.5, 101.9, 180),         # A left, K right
-    "R6": (108.0, 101.9, 180),         # pad 2 left (to K), pad 1 right
-    "D1": (112.5, 101.9, 180),
-    "R5": (117.0, 101.9, 180),
-    # row 2 (series resistors), vertical, pad 1 bottom
-    "R1": (120.5, 105.6, 90),
-    "R3": (125.25, 105.6, 90),
-    "R2": (130.0, 105.6, 90),
-    "R4": (134.75, 105.6, 90),
+    # bus header along the top edge: pin 1 top-right, odd pins in the top row,
+    # columns running left. On the 0.127 mm routing grid anchored at J1 pin 1.
+    "J3": (J1_PIN1_X - 1.27, FAR_ROW - 19.939, -90),
+    "J2": (138.3, 97.3, 0),            # pin 1 (GND) top, pins along +y
+    # series resistors, pad 1 (Casio side) left, pad 2 level with their J2 pin
+    "R3": (134.0, 99.84, 0),           # RTS -> J2.2 CTS
+    "R2": (134.0, 104.92, 0),          # RxD <- J2.4 TXD
+    "R1": (134.0, 107.46, 0),          # TxD -> J2.5 RXD
+    "R4": (134.0, 110.0, 0),           # CTS <- J2.6 RTS
+    # activity LEDs, top-right corner: R left, LED right with the anode outboard
+    "R5": (131.2, 92.35, 0),
+    "D1": (135.6, 92.35, 180),         # K left, A right
+    "R6": (131.2, 94.55, 0),
+    "D2": (135.6, 94.55, 180),
 }
 
 # ------------------------------------------------------------------ routing
-F, B = "F", "B"
-# (net, layer, [points])
-TRACKS = [
-    # --- LED row, top ---
-    ("Net-(D2-K)", F, [(104.53, 101.9), (107.0, 101.9)]),
-    ("Net-(D1-K)", F, [(113.53, 101.9), (116.0, 101.9)]),
-    ("+5V", F, [(102.47, 101.9), (102.47, 103.3)]),
-    ("+5V", F, [(111.47, 101.9), (111.47, 103.3)]),
-    ("/FTDI_TXD", F, [(109.0, 101.9), (109.0, 104.1)]),
-    ("/FTDI_RXD", F, [(118.0, 101.9), (118.0, 104.1)]),
-    ("/FTDI_RXD", F, [(120.5, 104.6), (120.5, 101.9), (118.0, 101.9)]),   # R1.2 -> R5.1
-    # --- LED row, back ---
-    ("+5V", B, [(102.47, 103.3), (111.47, 103.3)]),
-    ("+5V", B, [(107.93, 103.3), (107.93, 106.0)]),                        # -> J2.3
-    ("/FTDI_TXD", B, [(109.0, 104.1), (110.47, 104.1), (110.47, 106.0)]),  # -> J2.4
-    ("/FTDI_RXD", B, [(118.0, 104.1), (113.01, 104.1), (113.01, 106.0)]),  # -> J2.5
-    # --- series resistors, FTDI side: top band right to vias, back channel left to J2 ---
-    ("/FTDI_CTS", F, [(125.25, 104.6), (125.25, 102.4), (138.4, 102.4), (138.4, 104.6)]),
-    ("/FTDI_CTS", B, [(138.4, 104.6), (138.4, 111.0), (105.39, 111.0), (105.39, 106.0)]),   # R3 -> J2.2
-    ("/FTDI_TXD", F, [(130.0, 104.6), (130.0, 102.9), (137.6, 102.9), (137.6, 104.6)]),
-    ("/FTDI_TXD", B, [(137.6, 104.6), (137.6, 110.3), (110.47, 110.3), (110.47, 106.0)]),   # R2 -> J2.4
-    ("/FTDI_RTS", F, [(134.75, 104.6), (134.75, 103.4), (136.8, 103.4), (136.8, 104.6)]),
-    ("/FTDI_RTS", B, [(136.8, 104.6), (136.8, 109.6), (115.55, 109.6), (115.55, 106.0)]),   # R4 -> J2.6
-    # --- series resistors, Casio side ---
-    ("/CASIO_RTS", F, [(125.25, 106.6), (125.25, 108.2), (123.0, 110.4), (120.77, 112.6), (120.77, FAR_ROW)]),   # R3 <- J1.13
-    ("/CASIO_RXD", F, [(130.0, 106.6), (128.5, 107.4), (123.31, 112.6), (123.31, FAR_ROW)]),                    # R2 <- J1.9
-    ("/CASIO_CTS", F, [(134.75, 106.6), (134.75, 108.4), (129.6, 108.4), (129.6, 115.9), (127.12, 115.9), (127.12, NEAR_ROW)]),  # R4 <- J1.4
-    ("/CASIO_TXD", F, [(120.5, 106.6), (120.5, 106.8), (119.3, 108.0), (119.3, 112.0)]),                        # R1 <- via
-    ("/CASIO_TXD", B, [(119.3, 112.0), (109.6, 112.0), (109.6, 116.5), (120.77, 116.5), (120.77, NEAR_ROW)]),   # via <- J1.14
-    # --- ground ---
-    ("GND", F, [(110.61, NEAR_ROW), (110.61, 115.9), (109.2, 115.9), (109.2, 107.6), (102.85, 107.6), (102.85, 106.0)]),  # J1.30 -> J2.1
-]
-
-VIAS = [
-    ("+5V", (102.47, 103.3)),
-    ("+5V", (111.47, 103.3)),
-    ("/FTDI_TXD", (109.0, 104.1)),
-    ("/FTDI_RXD", (118.0, 104.1)),
-    ("/FTDI_CTS", (138.4, 104.6)),
-    ("/FTDI_TXD", (137.6, 104.6)),
-    ("/FTDI_RTS", (136.8, 104.6)),
-    ("/CASIO_TXD", (119.3, 112.0)),
-]
+# Tracks and vias come from routes.py, written by autoroute.py from the
+# placement above. Re-run autoroute.py after moving anything.
+try:
+    from routes import TRACKS, VIAS  # noqa: E402
+except ImportError:
+    TRACKS, VIAS = [], []
 
 # silkscreen text: (text, x, y, size, layer, justify)
 SILK = [
-    ("top row L>R: D2 R6 D1 R5", 129.75, 100.9, 0.8, "F", "C"),
-    ("D1 CALC>PC   D2 PC>CALC", 129.75, 102.0, 0.8, "F", "C"),
-    ("J2  GND CTS VCC TXD RXD RTS", 101.0, 108.5, 0.8, "F", "L"),
-    ("    blk brn red org yel grn", 101.0, 109.6, 0.8, "F", "L"),
+    ("D1 CALC>PC", 133.4, 92.35, 0.8, "B", "C"),
+    ("D2 PC>CALC", 133.4, 94.55, 0.8, "B", "C"),
     ("1", 129.9, FAR_ROW, 0.8, "F", "C"),
     ("30", 109.15, NEAR_ROW, 0.8, "F", "C"),
-    ("FX-880P <> FTDI TTL-232R-5V   rev " + D.BOARD_REV, 120.0, 102.0, 0.8, "B", "C"),
+    ("VX-4 / FX-880P <> FTDI + bus   rev " + D.BOARD_REV, 119.0, 108.0, 0.8, "B", "C"),
     ("tongue below this line enters the calculator", 120.0, 118.0, 0.8, "B", "C"),
     ("board must be 1.2 mm thick", 120.0, 120.3, 0.8, "B", "C"),
 ]
 TONGUE_LINE_Y = FAR_ROW - 1.7
+
+# J3 pin names, printed above the top row and below the bottom row on both sides
+J3_SILK = {"D1": "D1", "D2": "D2", "D3": "D3", "D4": "D4", "D5": "D5", "D6": "D6", "D7": "D7", "D8": "D8",
+           "GND": "GND", "A0": "A0", "A1": "A1", "A2": "A2", "~{OE}": "OE", "~{WE}": "WE", "~{CS}": "CS",
+           "STROBE": "STB", "BUSY": "BSY", "INIT": "INI", "RESET": "RST"}
 
 
 def mm(x, y):
@@ -121,7 +91,7 @@ def layer(name):
     return pcbnew.F_Cu if name == "F" else pcbnew.B_Cu
 
 
-def main():
+def build(with_routes=True):
     board = pcbnew.BOARD()
     ds = board.GetDesignSettings()
     ds.SetBoardThickness(FromMM(BOARD_THICKNESS))
@@ -129,7 +99,7 @@ def main():
     tb = board.GetTitleBlock()
     tb.SetTitle(D.BOARD_TITLE)
     tb.SetRevision(D.BOARD_REV)
-    tb.SetComment(0, "Casio FX-850P/FX-880P 30-pin port to FTDI TTL-232R-5V. 1.2 mm board thickness!")
+    tb.SetComment(0, "Casio VX-4 / FX-850P / FX-880P 30-pin port to FTDI TTL-232R-5V + bus header. 1.2 mm board thickness!")
 
     # nets
     nets = {}
@@ -161,15 +131,24 @@ def main():
 
     # reference designator positions (silkscreen)
     for ref, (dx, dy) in {
-        "R1": (0, -2.4), "R3": (0, -2.4), "R2": (0, -2.4), "R4": (0, -2.4),
+        "R1": (-2.9, 0), "R3": (-2.9, 0), "R2": (-2.9, 0), "R4": (-2.9, 0),
     }.items():
         x, y, _ = PLACE[ref]
         fps[ref].Reference().SetPosition(mm(x + dx, y + dy))
         fps[ref].Reference().SetTextAngleDegrees(0)
-    for ref in ("D2", "R6", "D1", "R5"):              # no room in row 1; see legend text
+    for ref in ("D2", "R6", "D1", "R5"):              # no room; see legend text
         fps[ref].Reference().SetVisible(False)
     fps["J1"].Reference().SetVisible(False)   # the 30-pin outline speaks for itself
     fps["J2"].Reference().SetVisible(False)   # named in the pin label text instead
+    fps["J3"].Reference().SetVisible(False)   # pins are labelled individually
+
+    # J3 pin labels: top row (odd pins) above, bottom row below
+    silk = list(SILK)
+    for n, net in D.BUS_PINS.items():
+        p = fps["J3"].FindPadByNumber(str(n)).GetPosition()
+        x, y = p.x / 1e6, p.y / 1e6
+        for lay in ("F", "B"):
+            silk.append((J3_SILK[net], x, y - 1.95 if n % 2 else y + 2.0, 0.8, lay, "C"))
 
     # pad nets
     used = set()
@@ -190,7 +169,7 @@ def main():
             fps["J1"].FindPadByNumber(str(n)).SetNet(net)
 
     # tracks
-    for name, lay, pts in TRACKS:
+    for name, lay, pts in (TRACKS if with_routes else []):
         for a, b in zip(pts, pts[1:]):
             t = pcbnew.PCB_TRACK(board)
             t.SetStart(mm(*a))
@@ -201,7 +180,7 @@ def main():
             board.Add(t)
 
     # vias
-    for name, (x, y) in VIAS:
+    for name, (x, y) in (VIAS if with_routes else []):
         v = pcbnew.PCB_VIA(board)
         v.SetPosition(mm(x, y))
         v.SetViaType(pcbnew.VIATYPE_THROUGH)
@@ -231,7 +210,7 @@ def main():
         board.Add(s)
 
     # silkscreen text
-    for text, x, y, size, lay, just in SILK:
+    for text, x, y, size, lay, just in silk:
         t = pcbnew.PCB_TEXT(board)
         t.SetText(text)
         t.SetPosition(mm(x, y))
@@ -243,7 +222,12 @@ def main():
             t.SetMirrored(True)
         board.Add(t)
 
-    out = os.path.join(HERE, "fx880p-usb.kicad_pcb")
+    return board, fps
+
+
+def main():
+    board, fps = build()
+    out = os.path.join(HERE, "vx4-usb.kicad_pcb")
     pcbnew.SaveBoard(out, board)
     print("wrote", out)
     return board, fps
@@ -253,10 +237,12 @@ def report(board, fps):
     """Print pad coordinates for the pins that matter, as a sanity check."""
     for ref, pad in [("J1", "1"), ("J1", "2"), ("J1", "4"), ("J1", "9"), ("J1", "13"),
                      ("J1", "14"), ("J1", "29"), ("J1", "30"),
-                     ("J2", "1"), ("J2", "3"), ("J2", "6")]:
+                     ("J2", "1"), ("J2", "3"), ("J2", "6"),
+                     ("J3", "1"), ("J3", "2"), ("J3", "3"), ("J3", "20")]:
         p = fps[ref].FindPadByNumber(pad).GetPosition()
-        print(f"  {ref}.{pad:>2} ({D.CASIO_PINS[int(pad)][0] if ref == 'J1' else D.FTDI_PINS[int(pad)][0]:>6})"
-              f" at ({p.x / 1e6:.2f}, {p.y / 1e6:.2f})")
+        name = {"J1": lambda n: D.CASIO_PINS[n][0], "J2": lambda n: D.FTDI_PINS[n][0],
+                "J3": lambda n: D.BUS_PINS[n]}[ref](int(pad))
+        print(f"  {ref}.{pad:>2} ({name:>6}) at ({p.x / 1e6:.2f}, {p.y / 1e6:.2f})")
 
 
 if __name__ == "__main__":

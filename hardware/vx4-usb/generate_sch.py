@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate fx880p-usb.kicad_sch, fx880p.kicad_sym and sym-lib-table.
+"""Generate vx4-usb.kicad_sch, vx4.kicad_sym and sym-lib-table.
 
 Standard symbols (Device:R, Device:LED, power:GND, power:+5V) are copied from
 the installed KiCad symbol libraries; the Casio port and the FTDI header are
@@ -17,7 +17,7 @@ import design as D
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KICAD_SYMBOLS = os.environ.get("KICAD_SYMBOL_DIR", "/usr/share/kicad/symbols")
-PROJECT = "fx880p-usb"
+PROJECT = "vx4-usb"
 GRID = 1.27
 
 
@@ -70,7 +70,7 @@ def prop(name, value, x, y, hide=False, justify=None, angle=0):
 
 def casio_port_symbol(qualified=True):
     """2x15 Casio expansion port drawn as one column of 30 pins on the right."""
-    name = "fx880p:Casio_FX-880P_Port" if qualified else "Casio_FX-880P_Port"
+    name = "vx4:Casio_FX-880P_Port" if qualified else "Casio_FX-880P_Port"
     pins = []
     for n in range(1, 31):
         pname, etype = D.CASIO_PINS[n]
@@ -104,7 +104,7 @@ FTDI_PIN_Y = {n: round((2.5 - i) * 2.54, 2) for i, n in enumerate(FTDI_PIN_ORDER
 
 def ftdi_symbol(qualified=True):
     """FTDI TTL-232R 6-way header, pins on the left."""
-    name = "fx880p:FTDI_TTL-232R" if qualified else "FTDI_TTL-232R"
+    name = "vx4:FTDI_TTL-232R" if qualified else "FTDI_TTL-232R"
     pins = []
     for n in range(1, 7):
         pname, colour, etype = D.FTDI_PINS[n]
@@ -136,8 +136,10 @@ LIB_PINS = {
     "Device:LED": {"1": (-3.81, 0), "2": (3.81, 0)},
     "power:GND": {"1": (0, 0)},
     "power:+5V": {"1": (0, 0)},
-    "fx880p:Casio_FX-880P_Port": {str(n): (10.16, round((15.5 - n) * 2.54, 2)) for n in range(1, 31)},
-    "fx880p:FTDI_TTL-232R": {str(n): (-10.16, FTDI_PIN_Y[n]) for n in range(1, 7)},
+    "vx4:Casio_FX-880P_Port": {str(n): (10.16, round((15.5 - n) * 2.54, 2)) for n in range(1, 31)},
+    "vx4:FTDI_TTL-232R": {str(n): (-10.16, FTDI_PIN_Y[n]) for n in range(1, 7)},
+    "Connector_Generic:Conn_02x10_Odd_Even": {
+        str(n): (-5.08 if n % 2 else 7.62, round(10.16 - 2.54 * ((n - 1) // 2), 2)) for n in range(1, 21)},
 }
 
 
@@ -168,8 +170,8 @@ def r(v):
 
 # ref -> (lib_id, (x, y), rotation)
 PLACE = {
-    "J1": ("fx880p:Casio_FX-880P_Port", (60.96, 101.6), 0),
-    "J2": ("fx880p:FTDI_TTL-232R", (127.0, 88.9), 0),
+    "J1": ("vx4:Casio_FX-880P_Port", (60.96, 101.6), 0),
+    "J2": ("vx4:FTDI_TTL-232R", (127.0, 88.9), 0),
     "R4": ("Device:R", (86.36, 72.39), 90),   # CTS row  (J1.4)
     "R2": ("Device:R", (86.36, 85.09), 90),   # RxD row  (J1.9)
     "R3": ("Device:R", (86.36, 95.25), 90),   # RTS row  (J1.13)
@@ -183,8 +185,12 @@ PLACE = {
     "#PWR03": ("power:+5V", (116.84, 78.74), 0),    # J2.3
     "#PWR04": ("power:+5V", (111.76, 109.22), 0),   # D1
     "#PWR05": ("power:+5V", (111.76, 119.38), 0),   # D2
+    "J3": ("Connector_Generic:Conn_02x10_Odd_Even", (195.58, 101.6), 0),
+    "#PWR06": ("power:GND", (182.88, 104.14), 0),   # J3.9
+    "#PWR07": ("power:GND", (213.36, 111.76), 0),   # J3.16
 }
-POWER_VALUES = {"#PWR01": "GND", "#PWR02": "GND", "#PWR03": "+5V", "#PWR04": "+5V", "#PWR05": "+5V"}
+POWER_VALUES = {"#PWR01": "GND", "#PWR02": "GND", "#PWR03": "+5V", "#PWR04": "+5V", "#PWR05": "+5V",
+                "#PWR06": "GND", "#PWR07": "GND"}
 
 # polylines; consecutive points become wire segments.
 # J2 pin rows: VCC 82.55, CTS 85.09, TXD 87.63, RXD 90.17, RTS 92.71, GND 95.25
@@ -198,8 +204,8 @@ WIRES = [
     # RTS row: J1.13 -> R3 -> J2.2 (CTS)
     [(71.12, 95.25), (82.55, 95.25)],
     [(90.17, 95.25), (99.06, 95.25), (99.06, 85.09), (116.84, 85.09)],
-    # TxD row: J1.14 -> jog down -> R1 -> J2.5 (RXD)
-    [(71.12, 97.79), (76.2, 97.79), (76.2, 101.6), (82.55, 101.6)],
+    # TxD row: J1.14 -> jog down -> R1 -> J2.5 (RXD); jog clear of the J1.15 label
+    [(71.12, 97.79), (80.01, 97.79), (80.01, 101.6), (82.55, 101.6)],
     [(90.17, 101.6), (104.14, 101.6), (104.14, 90.17), (116.84, 90.17)],
     # LED 1 (calc -> PC activity) on FTDI_RXD, via label
     [(82.55, 111.76), (92.71, 111.76)],
@@ -213,6 +219,9 @@ WIRES = [
     [(71.12, 138.43), (73.66, 138.43), (73.66, 140.97)],
     [(116.84, 95.25), (116.84, 97.79)],
     [(116.84, 82.55), (116.84, 78.74)],
+    # J3 grounds
+    [(190.5, 101.6), (182.88, 101.6), (182.88, 104.14)],
+    [(203.2, 109.22), (213.36, 109.22), (213.36, 111.76)],
 ]
 JUNCTIONS = []
 
@@ -221,7 +230,7 @@ LABELS = [
     ("/CASIO_CTS", (72.39, 72.39)),
     ("/CASIO_RXD", (72.39, 85.09)),
     ("/CASIO_RTS", (72.39, 95.25)),
-    ("/CASIO_TXD", (77.47, 101.6)),
+    ("/CASIO_TXD", (72.39, 97.79)),
     ("/FTDI_RTS", (106.68, 92.71)),
     ("/FTDI_RXD", (106.68, 90.17)),
     ("/FTDI_TXD", (106.68, 87.63)),
@@ -229,15 +238,26 @@ LABELS = [
     ("/FTDI_RXD", (82.55, 111.76)),
     ("/FTDI_TXD", (82.55, 121.92)),
 ]
+# bus breakout: a label straight on each J1 bus pin and each J3 pin, no wires.
+# (net, anchor, angle); angle 180 puts the text to the left of a left-hand pin.
+for _pin, _net in D.BUS_PINS.items():
+    if _net == "GND":
+        continue
+    LABELS.append(("/" + _net, pin_pos(PLACE["J1"][1], 0, LIB_PINS["vx4:Casio_FX-880P_Port"][str(D.BUS_CASIO_PIN[_net])]), 0))
+    LABELS.append(("/" + _net, pin_pos(PLACE["J3"][1], 0, LIB_PINS["Connector_Generic:Conn_02x10_Odd_Even"][str(_pin)]),
+                   180 if _pin % 2 else 0))
 
 NOTES = [
-    ((60.96, 38.1), "Casio FX-880P / FX-850P  <->  FTDI TTL-232R-5V adapter", 2.0),
+    ((60.96, 38.1), "Casio VX-4 / FX-880P / FX-850P  <->  FTDI TTL-232R-5V adapter + bus breakout", 2.0),
     ((60.96, 41.91), "All signals are 5 V TTL. Casio names are DTE-side: TxD/RTS out, RxD/CTS in. "
                      "Cross-connect to the FTDI cable: TxD->RXD, RxD->TXD, RTS->CTS, CTS->RTS.", 1.27),
     ((60.96, 44.45), "R1-R4: 220R series protection. R5/R6 + D1/D2: activity LEDs, powered from the "
                      "cable's 5 V (Casio Vcc, pin 1, is deliberately left open).", 1.27),
     ((60.96, 46.99), "Calculator: SAVE \"COM0:6,N,8,1,N,N,N,N,N\" / LOAD \"COM0:6,N,8,1,N,N,N,N,N\"  (6 = 4800 baud)", 1.27),
     ((119.38, 104.14), "J2 pin numbers = FTDI cable socket pins; wire colours per FTDI datasheet.", 1.0),
+    ((177.8, 83.82), "J3: CPU data/address bus (unbuffered) + printer lines, straight from J1.", 1.27),
+    ((177.8, 86.36), "Drive D1-D8 only while ~{CS} and ~{OE} are both low. All 5 V.", 1.27),
+    ((177.8, 120.65), "VX-4: DEFSEG=&H1000, then PEEK/POKE 0-7 = A2..A0 with ~{CS} low.", 1.27),
 ]
 
 
@@ -273,6 +293,8 @@ def sym_instance(ref, lib_id, at, rot):
             ref_at, val_at = (X, Y - 2.54), (X, Y + 2.54)
         elif ref == "J1":
             ref_at, val_at = (X - 7.62, Y - 41.91), (X - 7.62, Y + 41.91)
+        elif ref == "J3":
+            ref_at, val_at = (X + 1.27, Y - 12.7), (X + 1.27, Y + 15.24)
         else:
             ref_at, val_at = (X - 7.62, Y - 10.16), (X - 7.62, Y + 10.16)
         pins = sorted(LIB_PINS[lib_id], key=int)
@@ -316,6 +338,7 @@ def build_schematic():
         lib_symbol("Device.kicad_sym", "Device", "LED"),
         lib_symbol("power.kicad_sym", "power", "GND"),
         lib_symbol("power.kicad_sym", "power", "+5V"),
+        lib_symbol("Connector_Generic.kicad_sym", "Connector_Generic", "Conn_02x10_Odd_Even"),
         casio_port_symbol(),
         ftdi_symbol(),
     ]
@@ -328,6 +351,7 @@ def build_schematic():
         f'    (date "{datetime.date.today().isoformat()}")',
         f'    (rev "{D.BOARD_REV}")',
         '    (comment 1 "30-pin Casio expansion port to FTDI TTL-232R-5V, 5 V TTL, no level shifting")',
+        '    (comment 2 "J3: CPU bus + printer lines on a 2x10 2.54 mm header")',
         '  )',
         '  (lib_symbols',
         *lib_syms,
@@ -339,12 +363,17 @@ def build_schematic():
     used = {pad for pins in D.NETS.values() for ref, pad in pins if ref == "J1"}
     for n in range(1, 31):
         if str(n) not in used:
-            x, y = pin_pos(PLACE["J1"][1], PLACE["J1"][2], LIB_PINS["fx880p:Casio_FX-880P_Port"][str(n)])
+            x, y = pin_pos(PLACE["J1"][1], PLACE["J1"][2], LIB_PINS["vx4:Casio_FX-880P_Port"][str(n)])
             out.append(f'  (no_connect (at {r(x)} {r(y)}) (uuid "{D.uid(f"nc-{n}")}"))')
 
-    for net, (x, y) in LABELS:
-        out.append(f'  (label "{net.lstrip("/")}" (at {r(x)} {r(y)} 0) (fields_autoplaced yes)\n'
-                   f'    (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid "{D.uid(f"label-{net}")}")\n  )')
+    seen = set()
+    for net, (x, y), *ang in LABELS:
+        ang = ang[0] if ang else 0
+        key = f"label-{net}" if net not in seen else f"label-{net}-{r(x)}-{r(y)}"
+        seen.add(net)
+        just = "right bottom" if ang == 180 else "left bottom"
+        out.append(f'  (label "{net.lstrip("/")}" (at {r(x)} {r(y)} {ang}) (fields_autoplaced yes)\n'
+                   f'    (effects (font (size 1.27 1.27)) (justify {just})) (uuid "{D.uid(key)}")\n  )')
 
     n = 0
     for poly in WIRES:
@@ -382,7 +411,7 @@ def check_wires_hit_pins():
         for pt in (poly[0], poly[-1]):
             ends[pt] = ends.get(pt, 0) + 1
     problems = []
-    label_pts = {pt for _, pt in LABELS}
+    label_pts = {pt for _, pt, *_ in LABELS}
     for pt, cnt in ends.items():
         if pt in pins or cnt > 1 or pt in JUNCTIONS or pt in label_pts:
             continue
@@ -392,9 +421,11 @@ def check_wires_hit_pins():
         for ref, pad in plist:
             lib_id, at, rot = PLACE[ref]
             pos = pin_pos(at, rot, LIB_PINS[lib_id][pad])
-            if pos not in ends and not any(pos == e for e in ends):
+            if pos not in ends and pos not in label_pts:
                 problems.append((ref, pad, pos))
-    for net, (lx, ly) in LABELS:
+    for net, (lx, ly), *_ in LABELS:
+        if (lx, ly) in pins:
+            continue
         on_wire = any(
             (a[1] == b[1] == ly and min(a[0], b[0]) <= lx <= max(a[0], b[0])) or
             (a[0] == b[0] == lx and min(a[1], b[1]) <= ly <= max(a[1], b[1]))
@@ -412,8 +443,8 @@ if __name__ == "__main__":
     if problems:
         raise SystemExit(f"wiring problems: {problems}")
     open(os.path.join(HERE, f"{PROJECT}.kicad_sch"), "w").write(build_schematic())
-    open(os.path.join(HERE, "fx880p.kicad_sym"), "w").write(build_library())
+    open(os.path.join(HERE, "vx4.kicad_sym"), "w").write(build_library())
     open(os.path.join(HERE, "sym-lib-table"), "w").write(
         '(sym_lib_table\n  (version 7)\n'
-        '  (lib (name "fx880p")(type "KiCad")(uri "${KIPRJMOD}/fx880p.kicad_sym")(options "")(descr "FX-880P adapter symbols"))\n)\n')
-    print("wrote", f"{PROJECT}.kicad_sch", "fx880p.kicad_sym", "sym-lib-table")
+        '  (lib (name "vx4")(type "KiCad")(uri "${KIPRJMOD}/vx4.kicad_sym")(options "")(descr "VX-4 / FX-880P adapter symbols"))\n)\n')
+    print("wrote", f"{PROJECT}.kicad_sch", "vx4.kicad_sym", "sym-lib-table")
