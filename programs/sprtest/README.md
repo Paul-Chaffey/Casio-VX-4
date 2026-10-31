@@ -34,18 +34,31 @@ Each frame it:
 ## Build
 
 Needs [bun](https://bun.sh) and a checkout of
-[urbancamo/fx870p-emulator](https://github.com/urbancamo/fx870p-emulator) with
-the ROMs in `public/roms/`:
+[urbancamo/fx870p-emulator](https://github.com/urbancamo/fx870p-emulator) (it
+includes the ROMs, in `public/roms/`). `build.ts` looks for it next to this
+repository, so clone it there once:
 
 ```
-bun build.ts --emu ~/src/fx870p-emulator --run
+git clone https://github.com/urbancamo/fx870p-emulator ~/Projects/fx870p-emulator
+cd programs/sprtest
+bun build.ts --run
 ```
+
+If the checkout is somewhere else, pass `--emu <dir>` or set `FX870P_EMU`.
 
 `--run` prints cycles per frame (split into drawing, ROM display, and keys plus
 movement), the frame rate those cycles give at 921 kHz, and whether the LCD
 contents match the buffer when decoded with bit 7 = top pixel. It also checks
 that holding BRK ends the program, and writes the emulated screen to
 `SPRTEST-LCD.txt`.
+
+## Run in the emulator GUI
+
+The same emulator runs in a browser at https://m5tea.uk/fx870p-emulator/. Do
+the steps below in it, using `LOAD "COM0:6,N,8,1,N,N,N,N,N"` and the COM0
+panel's **LOAD** button instead of `vx4_transfer.py`. On a PC keyboard, Escape
+is BRK and Enter is EXE. Leave **TURBO** off. Even so, the frame rate shows how
+fast the browser emulator runs, not the VX-4.
 
 ## Run on the VX-4
 

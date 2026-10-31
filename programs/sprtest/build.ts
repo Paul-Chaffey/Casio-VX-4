@@ -4,23 +4,28 @@
 // (ROMs must be in its public/roms/). Run with bun, which resolves that
 // repo's ".js" imports to its ".ts" sources:
 //
-//   bun build.ts --emu ~/src/fx870p-emulator          assemble + write SPRTEST.BAS
-//   bun build.ts --emu ~/src/fx870p-emulator --run    also run 40 scripted frames
+//   bun build.ts           assemble + write SPRTEST.BAS
+//   bun build.ts --run     also run 40 scripted frames
+//
+// The emulator checkout is found from --emu <dir>, then $FX870P_EMU, then a
+// fx870p-emulator directory next to this repository.
 //
 // Outputs (next to this file): SPRTEST.BIN, SPRTEST.LST, SPRTEST.BAS, and with
 // --run SPRTEST-LCD.txt (the emulated LCD after a few frames).
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const emuArg = args.indexOf('--emu');
-const emuDir = resolve(emuArg >= 0 ? args[emuArg + 1]! : process.env.FX870P_EMU ?? '');
+const emuDir = resolve(emuArg >= 0 ? args[emuArg + 1]!
+  : process.env.FX870P_EMU ?? resolve(here, '../../../fx870p-emulator'));
 const runIt = args.includes('--run');
-if (emuArg < 0 && !process.env.FX870P_EMU) {
-  console.error('usage: bun build.ts --emu <fx870p-emulator checkout> [--run]');
+if (!existsSync(resolve(emuDir, 'tools/compiler/assembler.ts'))) {
+  console.error(`fx870p-emulator not found at ${emuDir}`);
+  console.error('usage: bun build.ts [--emu <fx870p-emulator checkout>] [--run]');
   process.exit(1);
 }
 
