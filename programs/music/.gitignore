@@ -1,0 +1,6 @@
+*.BIN
+*.LST
+# Third-party tunes: keep the MIDI files and anything built from them local
+*.mid
+*.MID
+OXYGENE.*
