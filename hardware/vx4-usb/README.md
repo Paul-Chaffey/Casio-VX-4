@@ -25,7 +25,10 @@ for what the bus is and how to drive it from BASIC.
 | `design.py`, `generate_sch.py`, `generate_pcb.py` | generators — the KiCad files are produced from these |
 | `autoroute.py` → `routes.py` | grid router that produced the track/via data `generate_pcb.py` uses |
 
-Status: **rev B, DRC/ERC clean, not yet built.** See *Mechanical caveat* below.
+Status: **rev B built and working on a VX-4** (2026-11-29). Tested through the
+board with a CH340 adapter at 4800 baud: LOAD of `programs/examples/WUMPUS.BAS`
+(138 lines, 3.6 KB, `--line-delay 0.3`) loads and runs, and a SAVE back to
+the PC was byte-identical. J3 is still unverified. See *Bring-up results* below.
 
 ## Circuit
 
@@ -44,6 +47,11 @@ Casio 30-pin                        FTDI TTL-232R-5V (6-way socket)
 - Casio signal names are DTE-side (TxD/RTS are outputs), so they cross over
   to the FTDI cable.
 - RTS/CTS are wired but optional; the calculator works with handshake off.
+- J2 follows the FTDI cable's pin order. Other USB-TTL adapters, such as
+  CH340 boards, often use a different 6-pin order (commonly the reverse:
+  DTR, RXD, TXD, VCC, CTS, GND), so don't plug one straight in. Wire it by
+  signal: adapter TXD to J2 pin 4, RXD to pin 5, GND to pin 1. On the first
+  build, TX and RX were swapped and LOAD just sat waiting.
 - The LEDs light on the low half of each bit, i.e. they flicker during
   transfers. They are powered from the cable, not the calculator.
 
@@ -118,24 +126,37 @@ so 31 mm now sticks out of the side of the calculator instead of 22 mm.
   This numbering was decoded from the reference gerbers by tracing which
   header holes its GND/TX/RX/RTS/CTS nets connect to.
 
-### Mechanical caveat — check before ordering
+### Bring-up results
 
-Three things could not be verified without the calculator in hand:
+Three things could not be checked before the first board was built. The
+first rev B build, on a VX-4 on 2026-11-29, settled two of them:
 
-1. **Header leg length.** The KiCad footprint models a 4 mm mating leg,
-   which would end ~1.5 mm short of the plug edge. The reference build uses a
-   right-angle strip with long legs (≈ 8–10 mm) so that the pins reach past
-   the edge into the socket. Buy the long-leg variant, or measure your
-   calculator's socket depth first.
-2. **Mirroring.** If the socket numbering turns out mirrored relative to the
-   reference, GND would land on pin 2 (DSR). Before plugging in the first
-   time, put a meter on the assembled board: J1 pin 30 (bottom-left pad)
-   must be continuous with J2 pin 1 (GND), and with the calculator's
-   battery negative once inserted. Pin 1 (top-right) should show ~5 V with
-   the calculator on and nothing else connected.
-3. **VX-4 fit.** The reference board was built for the FX-880P. The VX-4
-   uses the same FA-6 interface, so the port should match, but the slot
-   dimensions and the bus pinout have not been checked on a VX-4.
+1. **VX-4 fit — confirmed.** The board fits the VX-4's slot and makes
+   contact.
+2. **Mirroring — confirmed not mirrored.** Data passes in both directions
+   on TxD (pin 14), RxD (pin 9) and GND (pin 30), which a mirrored socket
+   would have moved. For a new build, still check before the first plug-in:
+   J1 pin 30 (bottom-left pad) must be continuous with J2 pin 1 (GND), and
+   with the calculator's battery negative once inserted. Pin 1 (top-right)
+   should show ~5 V with the calculator on and nothing else connected.
+3. **Header leg length — still advice, not a measurement.** The KiCad
+   footprint models a 4 mm mating leg, which would end ~1.5 mm short of the
+   plug edge. The reference build uses a right-angle strip with long legs
+   (≈ 8–10 mm) so that the pins reach past the edge into the socket. Buy the
+   long-leg variant, or measure your calculator's socket depth first.
+
+Still unverified: the **J3 bus pinout** on a VX-4 (see *J3 bus header*).
+
+Other notes from the first bring-up:
+
+- The first `LOAD` failed with an **OM error** before any data arrived.
+  That is the calculator being out of memory, not a link fault: a stock
+  VX-4 has 8 KB of RAM with about 4.7 KB free. Clearing memory fixed it.
+- During the first hookup, the **USB hub** the adapter was on lost power
+  repeatedly for several minutes and then stopped responding. The PC's
+  own port recorded no overcurrent, and the cause was never found. The
+  adapter has been stable plugged straight into the PC, which is the
+  recommended setup.
 
 ## Building the board
 
