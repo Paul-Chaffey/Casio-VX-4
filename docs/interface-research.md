@@ -101,7 +101,10 @@ sequence and adds the per-line delay described below.
 ## Calculator side
 
 Enter BASIC mode with `MODE 1`. The baud code in the `COM0:` string is
-1 = 150, 2 = 300, 3 = 600, 4 = 1200, 5 = 2400, 6 = 4800. Parameters after the
+1 = 150, 2 = 300, 3 = 600, 4 = 1200, 5 = 2400, 6 = 4800. 4800 is the
+maximum: on a real VX-4, `LOAD "COM0:7,..."` gives an error (tested
+2026-11-29). To transfer faster, shorten the per-line delay instead. At 4800
+baud it is most of the transfer time. Parameters after the
 baud code are parity (N/E/O), data bits, stop bits, then handshake/control
 flags. The power-on default is `COM0:2,E,8,1,N,N,N,B,N` (300 baud, even
 parity).
