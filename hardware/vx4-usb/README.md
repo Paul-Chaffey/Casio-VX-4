@@ -93,7 +93,7 @@ pad, top right; the pin names are printed on both sides of the board):
 
 | Ref | Qty | Part | Note |
 |---|---|---|---|
-| J1 | 1 | 2×15-pin right-angle male header, **1.27 mm pitch** | cut from a 2×40 strip; see leg length below |
+| J1 | 1 | 2×15-pin right-angle male header, **1.27 mm pitch** | cut from a 2×40 strip; standard 4 mm mating legs (see *Bring-up results*) |
 | J2 | 1 | 1×6-pin 2.54 mm male header, straight | mates with the FTDI cable's socket |
 | J3 | 1 | 2×10-pin 2.54 mm male header, straight, **unshrouded** | bus breakout; a box header's shroud would sit on R5/R6/D1/D2 |
 | R1–R4 | 4 | 220 Ω, 0805 | series protection |
@@ -129,7 +129,7 @@ so 31 mm now sticks out of the side of the calculator instead of 22 mm.
 ### Bring-up results
 
 Three things could not be checked before the first board was built. The
-first rev B build, on a VX-4 on 2026-11-29, settled two of them:
+first rev B build, on a VX-4 on 2026-11-29, settled all three:
 
 1. **VX-4 fit — confirmed.** The board fits the VX-4's slot and makes
    contact.
@@ -139,11 +139,12 @@ first rev B build, on a VX-4 on 2026-11-29, settled two of them:
    J1 pin 30 (bottom-left pad) must be continuous with J2 pin 1 (GND), and
    with the calculator's battery negative once inserted. Pin 1 (top-right)
    should show ~5 V with the calculator on and nothing else connected.
-3. **Header leg length — still advice, not a measurement.** The KiCad
-   footprint models a 4 mm mating leg, which would end ~1.5 mm short of the
-   plug edge. The reference build uses a right-angle strip with long legs
-   (≈ 8–10 mm) so that the pins reach past the edge into the socket. Buy the
-   long-leg variant, or measure your calculator's socket depth first.
+3. **Header leg length — confirmed: a standard 4 mm leg is right.** The
+   board's tongue slides into the slot *under* the calculator's connector,
+   so the pins don't need to reach past the board's plug edge. The header's
+   mating legs go 4 mm into the socket, all the way up to their plastic
+   spacer. That matches the 4 mm leg the KiCad footprint models. The
+   long-leg (8–10 mm) strip this README used to recommend is not needed.
 
 Still unverified: the **J3 bus pinout** on a VX-4 (see *J3 bus header*).
 
@@ -164,8 +165,9 @@ Order the gerber zip with **1.2 mm** thickness (JLCPCB: "PCB Thickness: 1.2").
 Everything is hand-solderable; do the 0805 parts first, then J2 and J3,
 then J1.
 
-Cut the 1.27 mm strip to 15 positions, set it on the pads with the long legs
-pointing toward the plug edge, and solder from the back.
+Cut the 1.27 mm strip to 15 positions, set it on the pads with the mating legs
+(the 4 mm horizontal ones) pointing toward the plug edge, and solder from
+the back.
 
 ## Using it
 
