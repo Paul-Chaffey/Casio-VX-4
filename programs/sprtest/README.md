@@ -62,13 +62,21 @@ fast the browser emulator runs, not the VX-4.
 
 ## Run on the VX-4
 
-1. Reserve the machine-code area once per session. Run `EXTCLR.BAS` (from the
-   emulator's `public/basic/emulator/`, ported from BLUE's `clr.b`), then type
-   `MODE110(&H18F5),1520`.
-2. Send `SPRTEST.BAS` with `vx4_transfer.py send programs/sprtest/SPRTEST.BAS`
-   and `RUN` it.
-3. Enter a frame count, e.g. `300`, or `0` to run until BRK. When it stops, it
-   prints the frames drawn, the seconds elapsed, and the frame rate.
+The machine-code area has to be reserved with EXTCLR, and the order matters:
+`LOAD` undoes the reservation. This order works on a real VX-4 (tested with
+`programs/music`, which loads the same way; SPRTEST itself is untested there):
+
+1. Send `EXTCLR.BAS` (from the emulator's `public/basic/emulator/`, ported from
+   BLUE's `clr.b`) and `RUN` it. It beeps and prints `MODE110(&H18F5)`, and
+   leaves the reservation routine in memory. `NEW` seems to wipe that routine,
+   so don't use `NEW` before step 3.
+2. Send `SPRTEST.BAS` with `vx4_transfer.py send programs/sprtest/SPRTEST.BAS`.
+3. Type `MODE110(&H18F5),1520`. To check, type
+   `PRINT HEX$(PEEK(&H1895)+PEEK(&H1896)*256)`. It should print `22C0`, and
+   prints `1CD0` when nothing is reserved.
+4. `RUN` it, and enter a frame count, e.g. `300`, or `0` to run until BRK.
+   When it stops, it prints the frames drawn, the seconds elapsed, and the
+   frame rate.
 
 The timing comes from the CPU's TM register, which has 1-second resolution, so
 use at least 200 frames. Runs longer than 4 minutes wrap.
