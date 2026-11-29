@@ -148,11 +148,8 @@ first rev B build, on a VX-4 on 2026-11-29, settled all three:
 
 Still unverified: the **J3 bus pinout** on a VX-4 (see *J3 bus header*).
 
-Other notes from the first bring-up:
+Another note from the first bring-up:
 
-- The first `LOAD` failed with an **OM error** before any data arrived.
-  That is the calculator being out of memory, not a link fault: a stock
-  VX-4 has 8 KB of RAM with about 4.7 KB free. Clearing memory fixed it.
 - During the first hookup, the **USB hub** the adapter was on lost power
   repeatedly for several minutes and then stopped responding. The PC's
   own port recorded no overcurrent, and the cause was never found. The
