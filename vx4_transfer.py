@@ -83,19 +83,27 @@ def cmd_send(args):
     ser = open_port(args.port, args.baud)
     print(f"On the calculator type:  LOAD \"COM0:{baud_code(args.baud)},N,8,1,N,N,N,N,N\"")
     print(f"Sending {len(lines)} lines from {args.file} at {args.baud} baud "
-          f"({args.line_delay:.2f}s/line, ~{len(lines) * args.line_delay:.0f}s)...")
+          f"({args.line_delay:.2f}s/line, ~{sum(len(ln) + 2 for ln in lines) * 10 / args.baud + len(lines) * args.line_delay:.0f}s)...")
     if not args.no_wait:
         input("Press Enter when the calculator shows it is waiting... ")
 
+    # flush() can return while the adapter is still shifting the line out
+    # (a CH340 reports it sent almost at once), so the pause is timed from
+    # when the last bit actually leaves: 10 bits per byte for 8N1.
+    byte_time = 10 / args.baud
     try:
         for n, ln in enumerate(lines, 1):
-            ser.write(ln.encode("ascii", errors="replace") + b"\r\n")
+            data = ln.encode("ascii", errors="replace") + b"\r\n"
+            t0 = time.monotonic()
+            ser.write(data)
             ser.flush()
             if args.verbose:
                 print(f"{n:4d}: {ln}")
             elif n % 10 == 0 or n == len(lines):
                 print(f"\r  {n}/{len(lines)}", end="", flush=True)
-            time.sleep(args.line_delay)
+            wait = t0 + len(data) * byte_time + args.line_delay - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
         ser.write(EOT)
         ser.flush()
     finally:
@@ -188,7 +196,7 @@ def main(argv=None):
                        help="send a BASIC program file to the calculator (calculator does LOAD)")
     s.add_argument("file")
     s.add_argument("--line-delay", type=float, default=DEFAULT_LINE_DELAY,
-                   help=f"seconds to pause after each line (default {DEFAULT_LINE_DELAY})")
+                   help=f"seconds to pause after each line has finished sending (default {DEFAULT_LINE_DELAY})")
     s.add_argument("--no-wait", action="store_true", help="do not prompt before sending")
     s.add_argument("-v", "--verbose", action="store_true", help="echo each line as it is sent")
     s.set_defaults(func=cmd_send)
