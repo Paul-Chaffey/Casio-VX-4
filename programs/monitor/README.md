@@ -3,8 +3,8 @@
 A PC-driven machine-code monitor for the VX-4: fast raw program load and save,
 memory read and write, backups, all over the serial link at 9600 baud. It is
 being built in phases. Phase 0 (the groundwork experiments) is done. Phase 1,
-the monitor itself, is in progress: milestones M1 and M2 (info, ls, get,
-backup, rom, peek, poke, quit at 9600) work on the VX-4. See [`DESIGN.md`](DESIGN.md).
+the monitor itself, is in progress: milestones M1–M3 (info, ls, get, put, del,
+backup, restore, rom, peek, poke, quit at 9600) work on the VX-4. See [`DESIGN.md`](DESIGN.md).
 
 ## Using the monitor
 
@@ -20,6 +20,9 @@ backup, rom, peek, poke, quit at 9600) work on the VX-4. See [`DESIGN.md`](DESIG
 python3 programs/monitor/vx4mon.py info           # pointers, program areas, free memory
 python3 programs/monitor/vx4mon.py ls             # programs with sizes and first lines
 python3 programs/monitor/vx4mon.py get P3 prog.bas
+python3 programs/monitor/vx4mon.py put P3 prog.bas   # replaces BASIC's LOAD
+python3 programs/monitor/vx4mon.py del P3
+python3 programs/monitor/vx4mon.py restore backups/ram.bin   # program and file areas only
 python3 programs/monitor/vx4mon.py backup backups/ram.bin    # 64 KB, about 77 s
 python3 programs/monitor/vx4mon.py rom backups/rom1.bin      # 128 KB, about 2.5 min
 python3 programs/monitor/vx4mon.py peek F800 64   # RAM; --bank 0 or 2 reads the ROM
@@ -30,8 +33,15 @@ python3 programs/monitor/vx4mon.py quit           # back to Ready (or hold BRK)
 After `quit` the calculator is back in the mode it was in when the monitor
 started; from CAL mode, press MODE 1 before typing BASIC commands.
 
-`ls` and `get` need bun and the emulator checkout (`basic.ts` converts
-between text and tokens). `backups/` is ignored by git.
+`ls`, `get` and `put` need bun and the emulator checkout (`basic.ts` converts
+between text and tokens). `put`, `del` and `restore` save the program and file
+areas to `backups/auto-<time>.bin` first. After them, `RUN` or `CLEAR` before
+using variables. `backups/` is ignored by git.
+
+Testing: `bun test.ts` checks the monitor's commands in the emulator;
+`python3 test_vx4mon.py` checks put/del/restore end to end in the emulator,
+starting from the newest RAM backup in `backups/`. Any `vx4mon.py` command
+runs against the emulator with `--emu` (and `--emu-image ram.bin`).
 
 To rebuild after changing `MON.S`: `bun build.ts` (writes MON.BAS), then
 `bun test.ts` to run it in the emulator.
@@ -73,6 +83,9 @@ Other things learned on the way:
 | `test.ts` | Runs the monitor in the emulator and plays the PC through the emulator's UART. |
 | `vx4mon.py` | The PC side of the monitor. |
 | `basic.ts` | Tokenizes and detokenizes BASIC for `vx4mon.py`, using the emulator's tables. |
+| `emu.ts` | Runs the monitor in the emulator with its UART on byte queues (shared by the tests). |
+| `emuserve.ts` | The monitor in the emulator on stdin/stdout, for `vx4mon.py --emu`. |
+| `test_vx4mon.py` | End-to-end test of put, del and restore in the emulator. |
 
 ## Using RMON
 

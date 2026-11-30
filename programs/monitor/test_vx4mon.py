@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""End-to-end test of vx4mon.py's put, del and restore against the monitor in
+the emulator, starting from a RAM image (by default the calculator backup in
+backups/). Every step is checked against what BASIC would see: the pointer
+table, the bytes of every area, and the text get returns.
+
+    python3 test_vx4mon.py [ram.bin]
+"""
+import glob
+import os
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import vx4mon as v  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+EXAMPLES = os.path.join(HERE, "..", "examples")
+failures = 0
+
+
+def check(name, ok, detail=""):
+    global failures
+    print(f"{'pass' if ok else 'FAIL'}  {name}" + (f"  ({detail})" if detail else ""))
+    failures += not ok
+
+
+def snapshot(m):
+    """All areas' bytes, by name, plus the pointer table."""
+    t = m.table()
+    a = t["areas"]
+    return t, {n: m.read(a[i], a[i + 1] - a[i]) if a[i + 1] > a[i] else b"" for i, n in enumerate(v.AREAS)}
+
+
+def text(path):
+    with open(path, newline="") as f:
+        return [ln.rstrip() for ln in f.read().replace("\r", "").split("\n") if ln.strip()]
+
+
+def main():
+    images = sys.argv[1:] or sorted(glob.glob(os.path.join(HERE, "..", "..", "backups", "vx4-ram-*.bin")))
+    if not images:
+        sys.exit("no RAM image: give one, or make a backup first")
+    image = images[-1]
+    print(f"starting the emulator from {os.path.relpath(image)}")
+    backups = tempfile.mkdtemp(prefix="vx4mon-test-")
+    m = v.Monitor(ser=v.EmuSerial(image))
+    quiet = open(os.devnull, "w")
+
+    def run(fn, *args):
+        old, sys.stdout = sys.stdout, quiet
+        try:
+            return fn(*args)
+        finally:
+            sys.stdout = old
+
+    t0, before = snapshot(m)
+    wumpus = os.path.join(EXAMPLES, "WUMPUS.BAS")
+    rmon = os.path.join(HERE, "RMON.BAS")
+    primes = os.path.join(EXAMPLES, "PRIMES.BAS")
+
+    # 1. P0 grows: RMON (619 bytes) -> Wumpus (3095 bytes); P9 must move up intact
+    run(v.cmd_put, m, "P0", wumpus, backups)
+    t1, after = snapshot(m)
+    check("put P0 Wumpus: P0 holds the tokenized program", after["P0"] == v.tokenize(wumpus))
+    check("put P0: P9 moved up, contents unchanged", after["P9"] == before["P9"],
+          f"P9 &H{t0['areas'][9]:04X} -> &H{t1['areas'][9]:04X}")
+    check("put P0: MEMEN grew by the size difference",
+          t1["areas"][20] - t0["areas"][20] == len(after["P0"]) - len(before["P0"]))
+    got = os.path.join(backups, "p0.bas")
+    run(v.cmd_get, m, "P0", got)
+    check("get P0 returns Wumpus's text", text(got) == text(wumpus))
+
+    # 2. An empty area in the middle gets a program
+    run(v.cmd_put, m, "P3", rmon, backups)
+    t2, s2 = snapshot(m)
+    check("put P3 RMON: P3 holds it", s2["P3"] == v.tokenize(rmon))
+    check("put P3: P0 and P9 unchanged", s2["P0"] == after["P0"] and s2["P9"] == before["P9"])
+    check("put P3: empty areas still 1 byte", all(len(s2[n]) == 1 for n in v.AREAS if n not in ("P0", "P3", "P9")))
+
+    # 3. P0 shrinks: Wumpus -> Primes; everything above moves down intact
+    run(v.cmd_put, m, "P0", primes, backups)
+    t3, s3 = snapshot(m)
+    check("put P0 Primes (smaller): P0 holds it", s3["P0"] == v.tokenize(primes))
+    check("shrink: P3 and P9 unchanged", s3["P3"] == s2["P3"] and s3["P9"] == s2["P9"],
+          f"MEMEN &H{t2['areas'][20]:04X} -> &H{t3['areas'][20]:04X}")
+
+    # 4. del
+    run(v.cmd_del, m, "P3", backups)
+    t4, s4 = snapshot(m)
+    check("del P3: P3 empty (1 byte, 00)", s4["P3"] == b"\x00")
+    check("del P3: P0 and P9 unchanged", s4["P0"] == s3["P0"] and s4["P9"] == s3["P9"])
+
+    # 5. restore from the safety copy taken before step 1: back to the start
+    first = min(glob.glob(os.path.join(backups, "auto-*.bin")), key=os.path.getmtime)
+    run(v.cmd_restore, m, first, backups)
+    t5, s5 = snapshot(m)
+    check("restore: every area as at the start", s5 == before)
+    check("restore: pointer table as at the start", t5["areas"] == t0["areas"])
+
+    # 6. Refuses what doesn't fit, and leaves memory alone
+    big = os.path.join(backups, "big.bas")
+    with open(big, "w") as f:
+        for n in range(1, 900):
+            f.write(f'{n} PRINT "{"X" * 60}"\r\n')
+    try:
+        run(v.cmd_put, m, "P5", big, backups)
+        check("put of a program larger than free memory refused", False)
+    except v.MonitorError as e:
+        t6, s6 = snapshot(m)
+        check("put of a program larger than free memory refused", s6 == before, str(e))
+
+    m.quit()
+    m.ser.close()
+    print(f"\n{failures} FAILED" if failures else "\nall passed")
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == "__main__":
+    main()

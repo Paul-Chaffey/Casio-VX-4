@@ -3,70 +3,16 @@
 //
 //   bun test.ts
 //
-// A preamble puts the UART in the state BASIC's OPEN "COM0:6,..." AS #1 leaves
-// (RSOPN &H84EC: format &H4E then &H37, register 4 = &HC1, register 5 = &H2A)
-// and builds MODE110's stack frame (saved IE and IZ, return address &H5312),
-// then jumps to &HF800. The test then plays the PC: it queues request bytes for
-// the calculator's receiver and collects what the transmitter sends, calling
-// the UART's onSerialTick once per bit time, as the emulator's main loop does.
+// emu.ts starts the monitor as MON.BAS would, with the UART connected to two
+// byte queues; this file plays the PC on them.
 
-import { buildMonitor, ORG } from './build.ts';
-import { resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { startMonitor, def, port, assemble, emuDir as emu, SAVED_IE } from './emu.ts';
+import { resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const emu = resolve(process.env.FX870P_EMU ?? resolve(here, '../../../fx870p-emulator'));
-const { assemble } = await import(`${emu}/tools/compiler/assembler.ts`);
-const { EmulatorSession } = await import(`${emu}/tools/emu-debugger/session.ts`);
-const def = await import(`${emu}/src/emulator/def.ts`);
-const port = await import(`${emu}/src/emulator/port.ts`);
-
-const SAVED_IE = 0x0b; // a recognisable value for MODE110 to have saved
-const END_ENTRY = 0x3523;
-
-const { bin, id } = await buildMonitor();
-const pre = assemble([
-  ['ORG', '&H1500'],
-  ['PST', 'ua,&HD5'], ['PRE', 'iz,&H0003'],
-  ['LD', '$0,&H4E'], ['ST', '$0,(iz+$31)'],   // format: 8 data bits, 1 stop, no parity
-  ['LD', '$0,&H37'], ['ST', '$0,(iz+$31)'],   // then the TX+RX enable value RSOPN writes
-  ['LD', '$0,&HC1'], ['ST', '$0,(iz+$30)'],   // register 4: TX+RX, 4800
-  ['LD', '$0,&H2A'], ['ST', '$0,(iz+&H02)'],  // register 5: RS-232
-  ['PST', 'ua,&H55'],
-  ['LD', `$0,&H${SAVED_IE.toString(16)}`], ['LD', '$1,&H34'], ['LD', '$2,&H12'],
-  ['PHSM', '$2,3'],                           // MODE110: saved IE, IZ
-  ['LDW', '$0,&H5312'], ['PHSW', '$1'],       // its return address
-  ['PST', 'ie,&H00'],
-  ['JP', '&HF800'],
-].map(([mnemonic, operands]) => ({ mnemonic, operands })));
-if (pre.errors?.length) throw new Error(JSON.stringify(pre.errors));
-
-// ── Fake PC on the serial line ──────────────────────────────────────────────
-const toCalc: number[] = [];
-const fromCalc: number[] = [];
-port.registerComm((b: number) => fromCalc.push(b & 0xff), () => (toCalc.length ? toCalc.shift()! : -1));
-
-const sess = new EmulatorSession({ mode: 'snapshot' });
-sess.loadBinary(0x1500, pre.binary);
-sess.loadBinary(ORG, bin);
-def.setUa(0x55); def.setDelayedUa(0x55);
-sess.setEntry(0x1500);
-sess.addBreakpoint(END_ENTRY);
-let exited = false, cycles = 0;
-
-// Run for `budget` cycles of CPU time, one bit time at a time
-function runFor(budget: number, until?: () => boolean): void {
-  const stop = cycles + budget;
-  while (cycles < stop && !exited) {
-    const r = sess.run({ maxCycles: port.SerialRate });
-    cycles += r.cyclesExecuted;
-    port.onSerialTick();
-    if (r.reason === 'breakpoint' && r.breakpointHit === END_ENTRY) exited = true;
-    else if (r.reason !== 'max-cycles') throw new Error(`emulator stopped: ${r.reason} at &H${r.pc?.toString(16)}`);
-    if (until?.()) return;
-  }
-}
+const { sess, id, toCalc, fromCalc, step, state } = await startMonitor();
+const runFor = step;
+const cycles = () => state.cycles;
 
 const sums = (bytes: number[]) => bytes.reduce(([a, b], x) => { a = (a + x) & 0xff; return [a, (b + a) & 0xff]; }, [0, 0]);
 
@@ -100,7 +46,6 @@ const hex = (a: number[] | Uint8Array) => Array.from(a, x => x.toString(16).padS
 const eq = (a: number[] | Uint8Array, b: number[] | Uint8Array) => a.length === b.length && Array.from(a).every((x, i) => x === b[i]);
 
 // ── Tests ───────────────────────────────────────────────────────────────────
-runFor(20_000); // start-up: pop MODE110's frame, switch to 9600
 check('switched to 9600 baud', port.SerialRate === Math.round(def.XTAL * 1000 / 9600), `bit time ${port.SerialRate} cycles`);
 
 let r = transact(0x01);
@@ -153,8 +98,8 @@ const firstDiff = (a: Uint8Array, b: number[]) => { const i = b.findIndex((x, k)
 check('MOVE up 16 bytes, overlapping', r.status === 0 && eq(sess.getMemory(0x9010, 300), block), `status ${r.status}; ${firstDiff(sess.getMemory(0x9010, 300), block)}`);
 r = transact(0x04, [...w16(0x9010), ...w16(0x9000), ...w16(300)]);
 check('MOVE back down 16 bytes, overlapping', r.status === 0 && eq(sess.getMemory(0x9000, 300), block), `status ${r.status}`);
-{ const c0 = cycles; r = transact(0x04, [...w16(0x5000), ...w16(0x5100), ...w16(40000)]);
-  const secs = (cycles - c0) / (def.XTAL * 1000);
+{ const c0 = cycles(); r = transact(0x04, [...w16(0x5000), ...w16(0x5100), ...w16(40000)]);
+  const secs = (cycles() - c0) / (def.XTAL * 1000);
   check('MOVE of 40000 bytes, upwards', r.status === 0, `${secs.toFixed(2)} s including the packets`); }
 r = transact(0x04, [...w16(0x9000), ...w16(0xa000), ...w16(0)]);
 check('MOVE of 0 bytes', r.status === 0);
@@ -174,8 +119,8 @@ check('still answers after CALL', r.status === 0 && r.data.length === 62);
 r = transact(0x06);
 check('QUIT replies OK', r.status === 0);
 runFor(def.XTAL * 1000);
-check('QUIT leaves through END (&H3523)', exited);
-check('IE restored', exited && def.ie === SAVED_IE, `ie=&H${def.ie?.toString(16)}`);
+check('QUIT leaves through END (&H3523)', state.exited);
+check('IE restored', state.exited && def.ie === SAVED_IE, `ie=&H${def.ie?.toString(16)}`);
 
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');
 process.exit(failures ? 1 : 0);

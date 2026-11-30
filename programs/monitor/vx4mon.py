@@ -10,11 +10,21 @@ from CAL mode, or RUN in P9. The screen shows "VX-4 MONITOR 9600".
     vx4mon.py backup ram.bin        all 64 KB of RAM (+ ram.bin.json)
     vx4mon.py rom rom1.bin          ROM banks 0 and 2, laid out like the
                                     emulator's rom1.bin
+    vx4mon.py put P3 prog.bas       send a program into an area (P0-P9)
+    vx4mon.py del P3                empty an area
+    vx4mon.py restore ram.bin       put back all program and file areas from a
+                                    backup (never the system area or variables)
     vx4mon.py peek F800 32          hex dump (add --bank 0 or 2 for the ROM)
     vx4mon.py poke 8000 12 34 56    write bytes (hex)
     vx4mon.py quit                  monitor back to BASIC (Ready)
 
-ls and get need bun and the fx870p-emulator checkout (for basic.ts).
+ls, get and put need bun and the fx870p-emulator checkout (for basic.ts).
+put, del and restore first save the program and file areas to
+backups/auto-<time>.bin, which restore accepts. After them, BASIC's variables
+may refer to moved text: RUN (or CLEAR) before using them.
+
+--emu runs the monitor in the emulator instead (emuserve.ts), for testing;
+--emu-image ram.bin starts it from a RAM image such as a backup.
 
 Packets: A5 cmd len(2) payload ck_a ck_b, reply 5A status len(2) payload
 ck_a ck_b, with ck_a/ck_b two running sums mod 256 over cmd/status, length and
@@ -26,6 +36,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 import serial
@@ -55,9 +66,56 @@ def sums(data):
     return bytes([a, b])
 
 
+class EmuSerial:
+    """The monitor in the emulator (emuserve.ts), behind a serial-port-like API."""
+
+    def __init__(self, image=None):
+        args = [BUN, os.path.join(HERE, "emuserve.ts")] + ([image] if image else [])
+        self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.buf = bytearray()
+        self.lock = threading.Lock()
+        threading.Thread(target=self._pump, daemon=True).start()
+
+    def _pump(self):
+        while True:
+            b = self.proc.stdout.read1(4096)
+            if not b:
+                return
+            with self.lock:
+                self.buf += b
+
+    def write(self, data):
+        self.proc.stdin.write(data)
+
+    def flush(self):
+        self.proc.stdin.flush()
+
+    def read(self, n):
+        deadline = time.monotonic() + 0.05
+        while time.monotonic() < deadline:
+            with self.lock:
+                if self.buf:
+                    out = bytes(self.buf[:n])
+                    del self.buf[:n]
+                    return out
+            time.sleep(0.002)
+        return b""
+
+    def reset_input_buffer(self):
+        with self.lock:
+            self.buf.clear()
+
+    def close(self):
+        try:
+            self.proc.stdin.close()
+        except OSError:
+            pass
+        self.proc.wait(timeout=10)
+
+
 class Monitor:
-    def __init__(self, port=PORT, retries=3, timeout=3.0):
-        self.ser = serial.Serial(port, BAUD, timeout=0.05)
+    def __init__(self, port=PORT, retries=3, timeout=3.0, ser=None):
+        self.ser = ser or serial.Serial(port, BAUD, timeout=0.05)
         self.retries = retries
         self.timeout = timeout
         self.ser.reset_input_buffer()
@@ -146,6 +204,12 @@ class Monitor:
         return a[i], a[i + 1] - a[i]
 
 
+def tokenize(path):
+    r = subprocess.run([BUN, os.path.join(HERE, "basic.ts"), "tok", path],
+                       capture_output=True, text=True, check=True)
+    return bytes.fromhex(r.stdout.strip())
+
+
 def detokenize(data):
     r = subprocess.run([BUN, os.path.join(HERE, "basic.ts"), "detok"], input=data.hex(),
                        capture_output=True, text=True, check=True)
@@ -180,6 +244,97 @@ def show_info(m):
     names = [f"P{i}" for i in range(10)] + [f"F{i}" for i in range(10)]
     used = [f"{n} {table[i + 1] - table[i]}B" for i, n in enumerate(names) if table[i + 1] - table[i] > 1]
     print("areas in use: " + (", ".join(used) or "none"))
+
+
+def words(values):
+    return b"".join(bytes([v & 0xFF, v >> 8 & 0xFF]) for v in values)
+
+
+def safety_copy(m, t, backup_dir):
+    """Save the program and file areas (and the pointers) before changing them."""
+    a = t["areas"]
+    os.makedirs(backup_dir, exist_ok=True)
+    stem = os.path.join(backup_dir, time.strftime("auto-%Y%m%d-%H%M%S"))
+    path, k = stem + ".bin", 1
+    while os.path.exists(path):          # several changes within one second
+        path, k = f"{stem}-{k}.bin", k + 1
+    data = read_big(m, a[0], a[20] - a[0]) if a[20] > a[0] else b""
+    with open(path, "wb") as f:
+        f.write(data)
+    meta = {"saved": time.strftime("%Y-%m-%dT%H:%M:%S"), "bank": 1, "base": a[0], "size": len(data),
+            "iobf": t["iobf"], "ramtop": t["ramtop"],
+            "areas": {n: a[i] for i, n in enumerate(AREAS)}, "memen": a[20]}
+    with open(path + ".json", "w") as f:
+        json.dump(meta, f, indent=2)
+    print(f"safety copy of the program and file areas: {path}")
+    return path
+
+
+def put_area(m, name, data, backup_dir):
+    """Replace area `name` (P0-P9) with tokenized `data`, moving what is above it."""
+    name = name.upper()
+    if name not in AREAS[:10]:
+        raise MonitorError(f"{name}: put only writes program areas P0-P9")
+    i = AREAS.index(name)
+    t = m.table()
+    a = t["areas"]
+    start, end, memen = a[i], a[i + 1], a[20]
+    delta = len(data) - (end - start)
+    if memen + delta > t["ramtop"]:
+        raise MonitorError(f"not enough memory: {delta} more bytes needed, {t['ramtop'] - memen} free")
+    safety_copy(m, t, backup_dir)
+    if delta and memen > end:
+        m.move(end, end + delta, memen - end)      # everything above the area
+    t0 = time.monotonic()
+    for k in range(0, len(data), MAX - 2):
+        m.write(start + k, data[k:k + MAX - 2])
+        progress(min(k + MAX - 2, len(data)), len(data), t0)
+    print()
+    new = a[:i + 1] + [p + delta for p in a[i + 1:]]
+    m.write(0x18A7 + 2 * (i + 1), words(new[i + 1:]))   # pointers last
+    if m.table()["areas"] != new or m.read(start, len(data)) != data:
+        raise MonitorError(f"{name} did not read back correctly; restore from the safety copy")
+    return len(data), delta
+
+
+def cmd_put(m, name, path, backup_dir):
+    data = tokenize(path)
+    size, delta = put_area(m, name, data, backup_dir)
+    print(f"{name.upper()}: {size} bytes from {path} ({'+' if delta >= 0 else ''}{delta} bytes); "
+          "RUN or CLEAR before using variables")
+
+
+def cmd_del(m, name, backup_dir):
+    put_area(m, name, b"\x00", backup_dir)
+    print(f"{name.upper()} is empty")
+
+
+def cmd_restore(m, path, backup_dir):
+    with open(path + ".json") as f:
+        meta = json.load(f)
+    with open(path, "rb") as f:
+        data = f.read()
+    base = meta.get("base", 0)
+    p0, memen = meta["areas"]["P0"], meta["memen"]
+    block = data[p0 - base:memen - base]
+    if len(block) != memen - p0:
+        raise MonitorError(f"{path} does not hold the program areas (&H{p0:04X}-&H{memen:04X})")
+    t = m.table()
+    here = t["areas"][0]
+    if here + len(block) > t["ramtop"]:
+        raise MonitorError(f"the areas need {len(block)} bytes from P0 at &H{here:04X}: past RAMTOP")
+    safety_copy(m, t, backup_dir)
+    t0 = time.monotonic()
+    for k in range(0, len(block), MAX - 2):
+        m.write(here + k, block[k:k + MAX - 2])
+        progress(min(k + MAX - 2, len(block)), len(block), t0)
+    print()
+    new = [meta["areas"][n] - p0 + here for n in AREAS] + [memen - p0 + here]
+    m.write(0x18A7, words(new))
+    if m.table()["areas"] != new:
+        raise MonitorError("pointers did not read back correctly")
+    print(f"restored {len(block)} bytes of program and file areas from {path} (saved {meta['saved']}); "
+          "RUN or CLEAR before using variables")
 
 
 def cmd_ls(m):
@@ -238,12 +393,19 @@ def cmd_rom(m, path):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("-p", "--port", default=PORT)
+    p.add_argument("--emu", action="store_true", help="use the monitor in the emulator instead")
+    p.add_argument("--emu-image", metavar="RAM.BIN", help="with --emu: start from this RAM image")
+    p.add_argument("--backups", default=os.path.join(HERE, "..", "..", "backups"),
+                   help="where put/del/restore keep their safety copies")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("info")
     sub.add_parser("ls")
     g = sub.add_parser("get"); g.add_argument("area"); g.add_argument("file")
     b = sub.add_parser("backup"); b.add_argument("file")
     rr = sub.add_parser("rom"); rr.add_argument("file")
+    pu = sub.add_parser("put"); pu.add_argument("area"); pu.add_argument("file")
+    de = sub.add_parser("del"); de.add_argument("area")
+    rs = sub.add_parser("restore"); rs.add_argument("file")
     pk = sub.add_parser("peek")
     pk.add_argument("addr")
     pk.add_argument("count", nargs="?", default="16")
@@ -254,7 +416,7 @@ def main(argv=None):
     sub.add_parser("quit")
     a = p.parse_args(argv)
 
-    m = Monitor(a.port)
+    m = Monitor(ser=EmuSerial(a.emu_image)) if a.emu else Monitor(a.port)
     try:
         if a.cmd == "info":
             show_info(m)
@@ -266,6 +428,12 @@ def main(argv=None):
             cmd_backup(m, a.file)
         elif a.cmd == "rom":
             cmd_rom(m, a.file)
+        elif a.cmd == "put":
+            cmd_put(m, a.area, a.file, a.backups)
+        elif a.cmd == "del":
+            cmd_del(m, a.area, a.backups)
+        elif a.cmd == "restore":
+            cmd_restore(m, a.file, a.backups)
         elif a.cmd == "peek":
             addr, n = int(a.addr, 16), int(a.count, 0)
             t0 = time.monotonic()

@@ -1,7 +1,7 @@
 # Monitor: Phase 1 design
 
-Status: **agreed** 2026-11-30 (decisions below). **M1 and M2 done and working
-on the VX-4** (2026-11-30); M3 (`put`, `del`, `restore`) next.
+Status: **agreed** 2026-11-30 (decisions below). **M1, M2 and M3 done and
+working on the VX-4** (2026-11-30); M4 (installer polish, docs) is left.
 
 ## Goal
 
@@ -158,6 +158,26 @@ Expected speed at 9600, at about 900 bytes/s after protocol overhead: Wumpus
 - After QUIT, the calculator is back in the mode the monitor was started from.
   When it was started with S + 9 from CAL mode, select BASIC (MODE 1) before
   using BASIC commands; in CAL mode they give FC.
+
+## M3 results (2026-11-30)
+
+- `put`, `del` and `restore` live entirely in `vx4mon.py`, using READ, WRITE
+  and MOVE. `put` moves everything above the area by the size difference,
+  writes the program, then writes the shifted pointers last and reads both back.
+  That is what the ROM itself does when a program grows (&H34B1). Tokenized
+  lines refer to each other by line number, not address, so nothing else needs
+  fixing.
+- Before any change they save the program and file areas to
+  `backups/auto-<time>.bin`, which `restore` accepts as well as full backups.
+  `restore` puts the areas back at the current P0 and never writes the system
+  area or BASIC's variables.
+- `test_vx4mon.py` runs put (grow, shrink, an empty middle area), get, del,
+  restore and an oversized put against the monitor in the emulator, started
+  from a RAM backup of the calculator (`emuserve.ts`, `vx4mon.py --emu`): 15
+  checks in about 3 s.
+- On the VX-4: `put P1 WUMPUS.BAS` took 13 s, including the safety copy and the
+  read-back check (BASIC's `LOAD` took 21–42 s). Wumpus LISTs and runs from
+  P1, and P9, moved 3 KB up, still LISTs correctly.
 
 ## Decisions (Paul, 2026-11-30)
 
