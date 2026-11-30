@@ -1,12 +1,15 @@
 // build.ts - assemble MON.S and write the P9 launcher MON.BAS
 //
-//   bun build.ts          MON.BIN, MON.LST, MON.BAS
+//   bun build.ts          MON.BIN, MON.LST, MONINST.BAS, MON.BAS
 //
-// MON.BAS (keep it in program area P9, start it with S+9 from CAL mode):
-//  - if the monitor at &HF800 is missing or a different build, lowers RAMTOP
-//    to &HF7FF when needed and POKEs the monitor in from its DATA lines
-//  - opens COM0 with BASIC's OPEN (the ROM sets the UART up), then
-//    MODE110(&HF800); the monitor switches to 9600 baud itself
+// MONINST.BAS, the installer (into P9 and RUN, after an All Reset or for a
+// new version): lowers RAMTOP to &HF7FF when needed, POKEs the monitor in from
+// its DATA lines and starts it. vx4gui (or vx4mon.py launcher) then replaces
+// it in P9 with MON.BAS.
+//
+// MON.BAS, the launcher that stays in P9 (S+9 from CAL mode): checks the
+// monitor's signature and calls it with MODE110(63488). The monitor sets the
+// UART up itself, so no OPEN is needed.
 //
 // The build id at &HF809 is the 16-bit sum of the binary with the id bytes
 // zero, so the launcher reinstalls whenever the code changes.
@@ -51,6 +54,10 @@ export async function buildMonitor() {
   const sym = new Map<string, number>(out.symbols.map((s: { name: string; address: number }) => [s.name.toUpperCase(), s.address]));
   if (sym.get('BUILD') !== ORG + OFS_BUILD) throw new Error('header moved: BUILD must be at &HF809');
   if (ORG + bin.length > BUF) throw new Error(`code reaches &H${(ORG + bin.length).toString(16)}, into BUF`);
+  // The LCD title shows the version: put VER's digit where MTVER points
+  const ver = bin[sym.get('VER')! - ORG]!, at = sym.get('MTVER')! - ORG;
+  if (bin[at] !== 0x3f || ver > 9) throw new Error('MTVER placeholder or version out of place');
+  bin[at] = 0x30 + ver;
   const id = bin.reduce((a, b) => a + b, 0) & 0xffff;
   bin[OFS_BUILD] = id & 0xff;
   bin[OFS_BUILD + 1] = id >> 8;
@@ -63,26 +70,28 @@ if (import.meta.main) {
   writeFileSync(resolve(here, 'MON.LST'), listing + '\n');
 
   const sum = bin.reduce((a, b) => a + b, 0);
-  const bas = [
-    "10 ' MON: VX-4 monitor launcher, keep in P9 and start with S+9",
-    "20 ' Installs the monitor at &HF800 if needed, then runs it at 9600 baud",
+  const inst = [
+    "10 ' MONINST: installs the VX-4 monitor at &HF800 and starts it",
+    "20 ' After an All Reset: LOAD into P9, RUN; the PC then puts MON.BAS in P9",
     `30 DEFSEG=0:N=${bin.length}:ID=${id}`,
-    '40 IF PEEK(63491)=86 AND PEEK(63495)=78 AND PEEK(63497)+PEEK(63498)*256=ID THEN 200',
-    '50 R=PEEK(&H18D1)+PEEK(&H18D2)*256:M=PEEK(&H18CF)+PEEK(&H18D0)*256',
-    '60 IF M>63487 THEN PRINT "No room for monitor":END',
-    '70 IF R>63487 THEN POKE &H18D1,255:POKE &H18D2,247',
-    '80 CLS:PRINT "Installing monitor":S=0:RESTORE 1000',
-    '90 FOR I=0 TO N-1:READ B:POKE 63488+I,B:S=S+B:NEXT I',
-    '100 READ C:IF C<>S THEN PRINT "Checksum error":END',
-    '200 CLS:PRINT "VX-4 MONITOR 9600":PRINT "BRK quits"',
-    '210 OPEN "COM0:6,N,8,1,N,N,N,N,N" AS #1',
-    '220 MODE110(63488)',
+    '40 R=PEEK(&H18D1)+PEEK(&H18D2)*256:M=PEEK(&H18CF)+PEEK(&H18D0)*256',
+    '50 IF M>63487 THEN PRINT "No room for monitor":END',
+    '60 IF R>63487 THEN POKE &H18D1,255:POKE &H18D2,247',
+    '70 CLS:PRINT "Installing monitor":S=0:RESTORE 1000',
+    '80 FOR I=0 TO N-1:READ B:POKE 63488+I,B:S=S+B:NEXT I',
+    '90 READ C:IF C<>S THEN PRINT "Checksum error":END',
+    '100 MODE110(63488)',
   ];
   for (let i = 0, ln = 1000; i < bin.length; i += 16, ln += 10) {
-    bas.push(`${ln} DATA ${Array.from(bin.slice(i, i + 16)).join(',')}`);
+    inst.push(`${ln} DATA ${Array.from(bin.slice(i, i + 16)).join(',')}`);
   }
-  bas.push(`${1000 + Math.ceil(bin.length / 16) * 10} DATA ${sum}`);
-  writeFileSync(resolve(here, 'MON.BAS'), bas.join('\r\n') + '\r\n');
+  inst.push(`${1000 + Math.ceil(bin.length / 16) * 10} DATA ${sum}`);
+  writeFileSync(resolve(here, 'MONINST.BAS'), inst.join('\r\n') + '\r\n');
+  const launcher = [
+    '10 IF PEEK(63491)<>86 OR PEEK(63495)<>78 THEN PRINT "No monitor: run MONINST":END',
+    '20 MODE110(63488)',
+  ];
+  writeFileSync(resolve(here, 'MON.BAS'), launcher.join('\r\n') + '\r\n');
   console.log(`monitor: ${bin.length} bytes at &HF800-&H${(ORG + bin.length - 1).toString(16).toUpperCase()}, build id ${id}`);
-  console.log(`wrote MON.BAS (${bas.length} lines)`);
+  console.log(`wrote MONINST.BAS (${inst.length} lines) and MON.BAS (${launcher.length} lines)`);
 }

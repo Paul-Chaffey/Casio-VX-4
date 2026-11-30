@@ -12,10 +12,15 @@ from CAL mode, or RUN in P9. The screen shows "VX-4 MONITOR 9600".
                                     emulator's rom1.bin
     vx4mon.py put P3 prog.bas       send a program into an area (P0-P9)
     vx4mon.py del P3                empty an area
+    vx4mon.py launcher              put the 2-line launcher MON.BAS into P9
+                                    (after MONINST.BAS has installed the monitor)
     vx4mon.py restore ram.bin       put back all program and file areas from a
                                     backup (never the system area or variables)
     vx4mon.py peek F800 32          hex dump (add --bank 0 or 2 for the ROM)
     vx4mon.py poke 8000 12 34 56    write bytes (hex)
+    vx4mon.py run P1 [--wait]       run a program on the calculator; S then 9
+                                    afterwards returns to the monitor (--wait
+                                    waits for that)
     vx4mon.py quit                  monitor back to BASIC (Ready)
 
 ls, get and put need bun and the fx870p-emulator checkout (for basic.ts).
@@ -47,10 +52,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BUN = shutil.which("bun") or os.path.expanduser("~/.bun/bin/bun")
 EMU_ROM = os.path.join(HERE, "..", "..", "..", "fx870p-emulator", "public", "roms", "rom1.bin")
 AREAS = [f"P{i}" for i in range(10)] + [f"F{i}" for i in range(10)]
+PROGRAMS_ALL = AREAS[:10]
 BAUD = 9600
 MAX = 256
 
-INFO, READ, WRITE, MOVE, CALL, QUIT = 1, 2, 3, 4, 5, 6
+INFO, READ, WRITE, MOVE, CALL, QUIT, RUN = 1, 2, 3, 4, 5, 6, 7
 STATUS = {0: "OK", 1: "checksum error", 2: "timeout", 3: "unknown command",
           4: "bad length or bank", 5: "UART error"}
 
@@ -71,6 +77,8 @@ class EmuSerial:
     """The monitor in the emulator (emuserve.ts), behind a serial-port-like API."""
 
     def __init__(self, image=None):
+        if not os.path.exists(BUN):
+            raise MonitorError(f"bun not found ({BUN}); it is needed for --emu")
         args = [BUN, os.path.join(HERE, "emuserve.ts")] + ([image] if image else [])
         self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.buf = bytearray()
@@ -191,6 +199,26 @@ class Monitor:
     def quit(self):
         self.transact(QUIT)
 
+    def run(self, area):
+        """Run program area 0-9. The monitor hands over to BASIC's RUN."""
+        self.transact(RUN, bytes([area]))
+
+    def ping(self, timeout=0.5):
+        """True if the monitor answers right now (one quick try)."""
+        old = self.timeout
+        self.timeout = timeout
+        try:
+            self.ser.reset_input_buffer()
+            body = bytes([INFO, 0, 0])
+            self.ser.write(b"\xA5" + body + sums(body))
+            self.ser.flush()
+            status, _ = self._reply()
+            return status == 0
+        except MonitorError:
+            return False
+        finally:
+            self.timeout = old
+
     def table(self):
         """The 21 area pointers (P0-P9, F0-F9, MEMEN) and the other system words."""
         raw = self.info()
@@ -206,18 +234,27 @@ class Monitor:
 
 
 def tokenize(path):
+    if not os.path.exists(BUN):
+        raise MonitorError(f"bun not found ({BUN}); it is needed to convert BASIC")
     r = subprocess.run([BUN, os.path.join(HERE, "basic.ts"), "tok", path],
                        capture_output=True, text=True, check=True)
     return bytes.fromhex(r.stdout.strip())
 
 
 def detokenize(data):
+    if not os.path.exists(BUN):
+        raise MonitorError(f"bun not found ({BUN}); it is needed to convert BASIC")
     r = subprocess.run([BUN, os.path.join(HERE, "basic.ts"), "detok"], input=data.hex(),
                        capture_output=True, text=True, check=True)
     return r.stdout.splitlines()
 
 
+PROGRESS = None   # optional callback(done, total) for a GUI
+
+
 def progress(done, total, t0):
+    if PROGRESS:
+        PROGRESS(done, total)
     if not sys.stdout.isatty():
         return
     rate = done / max(time.monotonic() - t0, 1e-6)
@@ -321,6 +358,13 @@ def cmd_del(m, name, backup_dir, force=False):
     print(f"{name.upper()} is empty")
 
 
+def cmd_launcher(m, backup_dir):
+    """Replace P9 (normally the installer, MONINST.BAS) with the launcher MON.BAS."""
+    data = tokenize(os.path.join(HERE, "MON.BAS"))
+    put_area(m, "P9", data, backup_dir, force=True)
+    print(f"P9 is now the launcher ({len(data)} bytes): S then 9 from CAL mode starts the monitor")
+
+
 def cmd_restore(m, path, backup_dir):
     with open(path + ".json") as f:
         meta = json.load(f)
@@ -348,6 +392,23 @@ def cmd_restore(m, path, backup_dir):
         raise MonitorError("pointers did not read back correctly")
     print(f"restored {len(block)} bytes of program and file areas from {path} (saved {meta['saved']}); "
           "RUN or CLEAR before using variables")
+
+
+def cmd_run(m, name, wait=False):
+    name = name.upper()
+    if name not in PROGRAMS_ALL:
+        raise MonitorError(f"{name}: run takes a program area P0-P9")
+    start, size = m.area(name)
+    if size <= 1:
+        raise MonitorError(f"{name} is empty")
+    m.run(PROGRAMS_ALL.index(name))
+    print(f"{name} is running on the calculator. When it ends, S then 9 (from CAL mode) "
+          "brings the monitor back.")
+    if wait:
+        print("waiting for the monitor ...", flush=True)
+        while not m.ping():
+            time.sleep(0.5)
+        print("the monitor is back")
 
 
 def cmd_ls(m):
@@ -419,6 +480,9 @@ def main(argv=None):
     pu = sub.add_parser("put"); pu.add_argument("area"); pu.add_argument("file")
     de = sub.add_parser("del"); de.add_argument("area")
     rs = sub.add_parser("restore"); rs.add_argument("file")
+    la = sub.add_parser("launcher")
+    ru = sub.add_parser("run"); ru.add_argument("area")
+    ru.add_argument("--wait", action="store_true", help="wait until the monitor is back (S then 9)")
     for sp in (pu, de, rs):
         sp.add_argument("--no-backup", action="store_true", help="skip the safety copy")
     for sp in (pu, de):
@@ -451,6 +515,10 @@ def main(argv=None):
             cmd_del(m, a.area, None if a.no_backup else a.backups, a.force)
         elif a.cmd == "restore":
             cmd_restore(m, a.file, None if a.no_backup else a.backups)
+        elif a.cmd == "launcher":
+            cmd_launcher(m, a.backups)
+        elif a.cmd == "run":
+            cmd_run(m, a.area, a.wait)
         elif a.cmd == "peek":
             addr, n = int(a.addr, 16), int(a.count, 0)
             t0 = time.monotonic()

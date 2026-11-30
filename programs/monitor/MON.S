@@ -2,8 +2,11 @@
 ; MON.S - VX-4 monitor, driven from the PC over COM0 at 9600 baud
 ; (HD61700), lives at &HF800-&HFFFF above a lowered RAMTOP.
 ;
-; Started by the P9 launcher (MON.BAS) after it has opened COM0 with
-; BASIC's OPEN, via MODE110(&HF800). See DESIGN.md.
+; Started with MODE110(63488), from the P9 launcher (MON.BAS) or typed in
+; direct mode. It sets the UART up itself (the hardware part of the ROM's
+; RSOPN, at 9600 baud), shows its status on the LCD through the ROM's
+; character output, and on exit switches the UART off with the ROM's own
+; reset routine before leaving through END's code. See DESIGN.md.
 ;
 ; Packets (PC -> calculator, then one reply back):
 ;   request: A5 cmd    len_lo len_hi payload ck_a ck_b
@@ -21,6 +24,9 @@
 ;   05 CALL   addr(2) -> $0-$7 as the called code returns them. The code
 ;             runs with UA=&H55 and must keep $30=1, $31=0 and the stack
 ;   06 QUIT   -> reply, then back to BASIC through END's code
+;   07 RUN    area (0-9) -> reply, then BASIC runs that program area through
+;             its own RUN code. When the program ends, BASIC is back in the
+;             mode it was in (S then 9 from CAL mode restarts the monitor)
 ; Status: 00 OK, 01 checksum, 02 timeout, 03 unknown command,
 ;         04 bad length/bank, 05 UART error (parity/overrun/framing)
 ;
@@ -40,9 +46,11 @@ TIMEO:	EQU	&H0C00		;byte timeout, roughly 0.1-0.2 s of polling
 
 	JP	MAIN
 SIG:	DB	&H56,&H58,&H4D,&H4F,&H4E	;&HF803 "VXMON"
-VER:	DB	2		;&HF808 version
+VER:	DB	5		;&HF808 version
 BUILD:	DB	0,0		;&HF809 build id, filled in by build.ts
 SAVEIE:	DB	0		;&HF80B IE before MODE110 cleared it
+LASTCMD:DB	0		;command shown on the LCD
+CMDLEN:	DB	0,0,0		;command and length, kept across a display call
 
 ;---------------------------------------------------------------
 ; Entry from MODE110: its stack frame holds the return address and,
@@ -55,9 +63,8 @@ MAIN:	PPSW	$2		;MODE110's return address (not used)
 	ST	$4,(ix+$31)
 	PST	ie,&H00		;interrupts stay off: we poll the UART
 	PST	ua,&HD5		;code, stack, IX in bank 1; IZ in the I/O bank
-	PRE	iz,&H0002
-	LD	$0,&HC0		;TX and RX enabled, baud bits 0 = 9600
-	ST	$0,(iz+&H02)
+	CAL	UINIT
+	CAL	SCREEN		;title, help and READY on the LCD
 
 ;---------------------------------------------------------------
 ; Command loop
@@ -106,6 +113,8 @@ PAYEND:	LD	$24,$16		;the checksum we computed
 	SBC	$0,$25
 	JR	NZ,BADCK
 
+	CAL	SHOWCMD		;LCD: what is happening (only when it changes)
+
 	SBC	$18,&H01
 	JP	Z,CINFO
 	SBC	$18,&H02
@@ -118,6 +127,8 @@ PAYEND:	LD	$24,$16		;the checksum we computed
 	JP	Z,CCALL
 	SBC	$18,&H06
 	JP	Z,CQUIT
+	SBC	$18,&H07
+	JP	Z,CRUN
 	LD	$19,&H03	;unknown command
 	JR	ERRREP
 
@@ -299,12 +310,63 @@ CQUIT:	LD	$19,$31
 	LDW	$10,&H0200	;then about 2 byte times for it to go out
 QD:	SBW	$10,$30
 	JR	NZ,QD
-EXIT:	PRE	ix,SAVEIE
+EXIT:	LDW	$2,&H8342	;ROM: reset the gate array (UART off), as CLOSE does
+	CAL	RCALLIO
+	LDW	$2,&H2ADF	;ROM: clear the screen
+	CAL	RCALL
+	PRE	ix,SAVEIE
 	LD	$0,(ix+$31)
 	PST	ie,$0		;IE as it was before MODE110
 	PRE	us,&H1CD0	;as MODE110's own return path does
 	PST	ua,&H54		;takes effect after the next fetch
 	JP	&H3523		;END: close files, reset the stacks, Ready
+
+;---------------------------------------------------------------
+; 07 RUN area: select the program area as the ROM does (&H3402, &H3428:
+; &H16C7 and NOWFL &H16C9 <- its entry in the table at &H18A7, NOWLN
+; &H16CB <- 0), leave as QUIT does, then enter BASIC's RUN command after
+; its syntax checks (&H3538) with the start line $17,$18 = 0, as RUN
+; without a line number has it. RUN itself resets the stacks, clears the
+; variables and runs the first line.
+;---------------------------------------------------------------
+CRUN:	SBC	$20,$30		;one byte: the area
+	JP	NZ,BADLEN
+	ANC	$21,$21
+	JP	NZ,BADLEN
+	PRE	ix,BUF
+	LD	$22,(ix+$31)
+	SBC	$22,&H0A
+	JP	NC,BADLEN
+	LD	$19,$31
+	XRW	$26,$26
+	CAL	REPLY
+	CAL	TXIDLE
+	LDW	$10,&H0200	;let the reply go out
+RN1:	SBW	$10,$30
+	JR	NZ,RN1
+	LD	$4,$22		;$4,$5 <- &H18A7 + 2 * area
+	AD	$4,$4
+	LD	$5,$31
+	LDW	$2,&H18A7
+	ADW	$4,$2
+	PRE	ix,&H16C7
+	STI	$4,(ix+$31)	;&H16C7
+	STI	$5,(ix+$31)
+	STI	$4,(ix+$31)	;&H16C9 NOWFL
+	STI	$5,(ix+$31)
+	STI	$31,(ix+$31)	;&H16CB NOWLN
+	ST	$31,(ix+$31)
+	LDW	$2,&H8342	;UART off
+	CAL	RCALLIO
+	LDW	$2,&H2ADF	;clear the screen
+	CAL	RCALL
+	PRE	ix,SAVEIE
+	LD	$0,(ix+$31)
+	PST	ie,$0		;IE as it was before MODE110
+	PRE	us,&H1CD0
+	XRW	$17,$17		;start line 0: the first line
+	PST	ua,&H54		;takes effect after the next fetch
+	JP	&H3538		;RUN, after its syntax checks
 
 ;---------------------------------------------------------------
 ; REPLY: send 5A, status $19, length $26,$27, then $26,$27 bytes from
@@ -375,6 +437,16 @@ GB1:	CAL	STAT
 GB2:	LD	$2,$0
 	AN	$2,&H38		;parity, overrun, framing
 	LD	$0,(iz+$31)	;the byte (reading clears "received")
+	ANC	$2,$2
+	RTN	Z
+; The error flags are sticky, as on an 8251: they stay set until a
+; command with the error-reset bit (&H10) is written to register 3. The
+; ROM's receive interrupt does this (&H83AD); without it, one bad byte
+; makes every later byte look bad.
+ERRCLR:	PHS	$0
+	LD	$0,&H37		;TX+RX command, with error reset
+	ST	$0,(iz+$30)
+	PPS	$0
 	RTN
 
 GETCK:	CAL	GETB
@@ -394,7 +466,215 @@ WAITA5:	CAL	STAT
 	ANC	$0,&H80
 	JP	NZ,EXIT
 	JR	WAITA5
-WA2:	LD	$0,(iz+$31)
+WA2:	ANC	$0,&H38		;a bad byte while idle: clear the error, skip it
+	JR	Z,WA3
+	LD	$0,(iz+$31)
+	CAL	ERRCLR
+	JR	WAITA5
+WA3:	LD	$0,(iz+$31)
 	SBC	$0,&HA5
 	JR	NZ,WAITA5
 	RTN
+
+;---------------------------------------------------------------
+; UINIT: the hardware part of the ROM's RSOPN (&H84EC) for 8N1 with
+; transmit and receive, but at 9600 baud, which BASIC can't ask for:
+; register 4 = baud, register 5 = &H08, &H0A, 3 ms, &H2A (as &H8328),
+; format register = &H6E then &H37, register 4 = &HC0 (TX+RX, 9600).
+; Leaves IZ on the data register.
+;---------------------------------------------------------------
+UINIT:	PRE	iz,&H0004
+	ST	$31,(iz+$31)		;register 4: baud bits 0, disabled
+	LD	$4,&H08
+	ST	$4,(iz+$30)		;register 5
+	OR	$4,&H02
+	ST	$4,(iz+$30)
+	LD	$1,&H98			;3 ms, as the ROM waits
+UI1:	SB	$1,$30
+	JR	NZ,UI1
+	OR	$4,&H20
+	ST	$4,(iz+$30)
+	PRE	iz,&H0003
+	LD	$0,&H6E			;8 data bits, 1 stop bit, no parity
+	ST	$0,(iz+$31)
+	LD	$0,&H37			;transmit and receive
+	ST	$0,(iz+$31)
+	LD	$0,&HC0			;register 4: TX+RX enabled, 9600 baud
+	ST	$0,(iz+$30)
+	PRE	iz,&H0002
+	RTN
+
+;---------------------------------------------------------------
+; Calling the ROM (bank 0) from here (bank 1): push &H5323, the ROM's
+; own way back (&H5324: PST ua,&H55 / RTN), then jump with UA=&H54
+; (RCALL) or &HD4 (RCALLIO, IZ in the I/O bank, as the UART code
+; expects). $2,$3 = routine. The ROM may use any of $0-$29, IX, IZ.
+; Afterwards UA, IE and IZ are put back for the monitor.
+;---------------------------------------------------------------
+RCALL:	LDW	$0,&H5323
+	PHSW	$1
+	PST	ua,&H54
+	JP	$2
+RCALLIO:CAL	RCIO
+	PST	ua,&HD5
+	PST	ie,&H00
+	PRE	iz,&H0002
+	RTN
+RCIO:	LDW	$0,&H5323
+	PHSW	$1
+	PST	ua,&HD4
+	JP	$2
+
+; ROMCALL: RCALL and then restore the monitor's state
+ROMCALL:CAL	RCALL
+	PST	ua,&HD5
+	PST	ie,&H00
+	PRE	iz,&H0002
+	RTN
+
+;---------------------------------------------------------------
+; LCD. The VX-4 screen is 4 lines of 32 characters; &H1101 holds the
+; cursor as line * 32 + column, as LOCATE sets it. Printing costs about
+; 3500 cycles a character, so the activity line is only redrawn when the
+; command changes: a backup shows READ once, not 256 times.
+;---------------------------------------------------------------
+; SCREEN: clear, then title, help and READY
+SCREEN:	LDW	$2,&H2ADF
+	CAL	ROMCALL
+	LD	$5,&H00
+	LDW	$6,MTITLE
+	CAL	PLINE
+	LD	$5,&H20
+	LDW	$6,MHELP
+	CAL	PLINE
+	LD	$5,&H60
+	LDW	$6,MHINT
+	CAL	PLINE
+	PRE	ix,LASTCMD
+	ST	$31,(ix+$31)
+	LD	$5,&H40
+	LDW	$6,MREADY
+	JR	PLINE
+
+; SHOWCMD: if command $18 differs from the last one shown, put its name
+; and the address from the request on line 3. Keeps $18, $20, $21.
+SHOWCMD:PRE	ix,LASTCMD
+	LD	$0,(ix+$31)
+	SBC	$0,$18
+	RTN	Z
+	ST	$18,(ix+$31)
+	PRE	ix,CMDLEN
+	STI	$18,(ix+$31)
+	STI	$20,(ix+$31)
+	ST	$21,(ix+$31)
+	LDW	$6,MINFO	;message and where its address is in BUF
+	XRW	$8,$8
+	SBC	$18,&H01
+	JR	Z,SC2
+	PRE	ix,&HFE01	;READ: bank, then the address
+	LDW	$6,MREAD
+	SBC	$18,&H02
+	JR	Z,SC1
+	PRE	ix,BUF		;WRITE, MOVE, CALL: address first
+	LDW	$6,MWRITE
+	SBC	$18,&H03
+	JR	Z,SC1
+	LDW	$6,MMOVE
+	SBC	$18,&H04
+	JR	Z,SC1
+	LDW	$6,MCALL
+	SBC	$18,&H05
+	JR	Z,SC1
+	LDW	$6,MQUIT
+	SBC	$18,&H06
+	JR	Z,SC2
+	LDW	$6,MRUN
+	JR	SC2
+SC1:	LDI	$8,(ix+$31)
+	LDI	$9,(ix+$31)
+	LD	$10,$30		;show the address
+	JR	SC3
+SC2:	LD	$10,$31
+SC3:	LD	$5,&H40
+	CAL	PLINEA
+	PRE	ix,CMDLEN
+	LDI	$18,(ix+$31)
+	LDI	$20,(ix+$31)
+	LD	$21,(ix+$31)
+	RTN
+
+; PLINE: print the 0-terminated text at $6,$7 on the line whose cursor
+; position is $5, padded with spaces to 31 characters (the last column
+; would scroll). PLINEA also appends " &H" and the address $8,$9 when
+; $10 is non-zero.
+PLINE:	LD	$10,$31
+PLINEA:	PRE	ix,&H1101
+	ST	$5,(ix+$31)
+	LD	$11,&H1F	;characters left on the line
+PL1:	PRE	ix,$6
+	LDI	$16,(ix+$31)
+	GRE	ix,$6
+	ANC	$16,$16
+	JR	Z,PL2
+	CAL	PCHAR
+	JR	PL1
+PL2:	ANC	$10,$10
+	JR	Z,PL3
+	LD	$16,&H20
+	CAL	PCHAR
+	LD	$16,&H26	;&
+	CAL	PCHAR
+	LD	$16,&H48	;H
+	CAL	PCHAR
+	LD	$0,$9
+	CAL	PHEX
+	LD	$0,$8
+	CAL	PHEX
+PL3:	ANC	$11,$11
+	RTN	Z
+	LD	$16,&H20
+	CAL	PCHAR
+	JR	PL3
+
+; PHEX: print $0 as two hex digits
+PHEX:	LD	$12,$0
+	DIU	$12		;high digit (shift right 4)
+	CAL	PDIG
+	LD	$12,$0
+	AN	$12,&H0F
+PDIG:	AD	$12,&H30
+	SBC	$12,&H3A
+	JR	C,PD1
+	AD	$12,&H07
+PD1:	LD	$16,$12
+; PCHAR: print $16 through the ROM, counting down $11; keeps $0 and
+; $5-$12 (the ROM may use the rest)
+PCHAR:	ANC	$11,$11
+	RTN	Z
+	SB	$11,$30
+	PHSM	$12,8		;$5-$12
+	PHS	$0
+	LDW	$2,&H2AF1	;ROM: display character $16
+	CAL	ROMCALL
+	PPS	$0
+	PPSM	$5,8
+	RTN
+
+; Texts (0-terminated; plain ASCII)
+MTITLE:	DB	&H56,&H58,&H2D,&H34,&H20,&H4D,&H4F,&H4E,&H49,&H54,&H4F,&H52,&H20,&H56
+MTVER:	DB	&H3F,&H20,&H20,&H39,&H36,&H30,&H30,&H20,&H42,&H41,&H55,&H44,0
+				;"VX-4 MONITOR V?  9600 BAUD", with the ? set
+				;to the version digit by build.ts
+MHELP:	DB	&H48,&H4F,&H4C,&H44,&H20,&H42,&H52,&H4B,&H20,&H54,&H4F,&H20,&H51,&H55,&H49,&H54,0
+				;"HOLD BRK TO QUIT"
+MHINT:	DB	&H50,&H43,&H3A,&H20,&H56,&H58,&H34,&H47,&H55,&H49,&H20,&H4F,&H52,&H20,&H56,&H58
+	DB	&H34,&H4D,&H4F,&H4E,&H2E,&H50,&H59,0
+				;"PC: VX4GUI OR VX4MON.PY"
+MREADY:	DB	&H52,&H45,&H41,&H44,&H59,0		;"READY"
+MINFO:	DB	&H49,&H4E,&H46,&H4F,0			;"INFO"
+MREAD:	DB	&H52,&H45,&H41,&H44,0			;"READ"
+MWRITE:	DB	&H57,&H52,&H49,&H54,&H45,0		;"WRITE"
+MMOVE:	DB	&H4D,&H4F,&H56,&H45,0			;"MOVE"
+MCALL:	DB	&H43,&H41,&H4C,&H4C,0			;"CALL"
+MQUIT:	DB	&H51,&H55,&H49,&H54,0			;"QUIT"
+MRUN:	DB	&H52,&H55,&H4E,0			;"RUN"

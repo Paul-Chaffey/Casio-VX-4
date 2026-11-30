@@ -117,6 +117,23 @@ def main():
     except v.MonitorError as e:
         check("del P9 refused without --force", snapshot(m)[1] == before, str(e))
 
+    # 8. RUN: a program that leaves a mark and calls the monitor again, as
+    #    S then 9 would; the monitor coming back proves BASIC ran it
+    prog = os.path.join(backups, "mark.bas")
+    with open(prog, "w") as f:
+        f.write("10 POKE &H8000,123:MODE110(63488)\r\n")
+    run(v.cmd_put, m, "P1", prog, backups)
+    m.write(0x8000, b"\x00")
+    m.run(1)
+    back = False
+    for _ in range(40):
+        if m.ping():
+            back = True
+            break
+    check("run P1: the program ran and called the monitor back", back and m.read(0x8000, 1) == b"\x7b",
+          f"&H8000 = {m.read(0x8000, 1).hex() if back else '?'}")
+    check("run P1: memory intact afterwards", snapshot(m)[1]["P9"] == before["P9"])
+
     m.quit()
     m.ser.close()
     print(f"\n{failures} FAILED" if failures else "\nall passed")

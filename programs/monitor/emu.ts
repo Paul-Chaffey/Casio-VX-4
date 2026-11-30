@@ -1,10 +1,8 @@
 // emu.ts - the monitor running in fx870p-emulator, with its UART connected to
 // a byte queue, for test.ts and emuserve.ts.
 //
-// A preamble puts the UART in the state BASIC's OPEN "COM0:6,..." AS #1 leaves
-// (RSOPN &H84EC: format &H4E then &H37, register 4 = &HC1, register 5 = &H2A)
-// and builds MODE110's stack frame (saved IE and IZ, return address &H5312),
-// then jumps to &HF800. step() runs the CPU one bit time at a time and calls
+// A preamble builds MODE110's stack frame (saved IE and IZ, return address
+// &H5312) and jumps to &HF800; the monitor sets the UART up itself. step() runs the CPU one bit time at a time and calls
 // the UART's onSerialTick in between, as the emulator's main loop does.
 
 import { buildMonitor, ORG } from './build.ts';
@@ -25,13 +23,10 @@ export const CLOCK = def.XTAL * 1000;
 
 export async function startMonitor(ramImage?: Uint8Array) {
   const { bin, id } = await buildMonitor();
+  // MODE110's stack frame (saved IE and IZ, return address &H5312), then the
+  // jump. The UART is left as the emulator resets it: the monitor sets it up.
   const pre = assemble([
     ['ORG', '&H1500'],
-    ['PST', 'ua,&HD5'], ['PRE', 'iz,&H0003'],
-    ['LD', '$0,&H4E'], ['ST', '$0,(iz+$31)'],   // format: 8 data bits, 1 stop, no parity
-    ['LD', '$0,&H37'], ['ST', '$0,(iz+$31)'],   // then the TX+RX enable value RSOPN writes
-    ['LD', '$0,&HC1'], ['ST', '$0,(iz+$30)'],   // register 4: TX+RX, 4800
-    ['LD', '$0,&H2A'], ['ST', '$0,(iz+&H02)'],  // register 5: RS-232
     ['PST', 'ua,&H55'],
     ['LD', `$0,&H${SAVED_IE.toString(16)}`], ['LD', '$1,&H34'], ['LD', '$2,&H12'],
     ['PHSM', '$2,3'],                           // MODE110: saved IE, IZ
@@ -68,6 +63,6 @@ export async function startMonitor(ramImage?: Uint8Array) {
       if (until?.()) return;
     }
   }
-  step(20_000); // start-up: pop MODE110's frame, switch to 9600
+  step(600_000); // start-up: UART set-up and the status screen (about 0.5 s)
   return { sess, id, toCalc, fromCalc, step, state };
 }

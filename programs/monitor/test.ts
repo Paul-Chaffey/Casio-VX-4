@@ -46,14 +46,15 @@ const hex = (a: number[] | Uint8Array) => Array.from(a, x => x.toString(16).padS
 const eq = (a: number[] | Uint8Array, b: number[] | Uint8Array) => a.length === b.length && Array.from(a).every((x, i) => x === b[i]);
 
 // ── Tests ───────────────────────────────────────────────────────────────────
-check('switched to 9600 baud', port.SerialRate === Math.round(def.XTAL * 1000 / 9600), `bit time ${port.SerialRate} cycles`);
+check('set the UART up itself at 9600 baud', port.SerialRate === Math.round(def.XTAL * 1000 / 9600) && (port.getUartRegs().rd[4] & 0xc0) === 0xc0, `bit time ${port.SerialRate} cycles, register 4 = &H${port.getUartRegs().rd[4].toString(16)}`);
+check('status screen drawn (cursor moved by the ROM)', sess.getMemory(0x1101, 1)[0] !== 0, `&H1101 = ${sess.getMemory(0x1101, 1)[0]}`);
 
 let r = transact(0x01);
 const sysvars = sess.getMemory(0x1895, 62);
 check('INFO returns &H1895-&H18D2', r.status === 0 && eq(r.data, sysvars), `status ${r.status}, ${r.data.length} bytes`);
 
 r = transact(0x02, [1, 0x03, 0xf8, 8, 0]);
-check('READ the signature and build id', r.status === 0 && eq(r.data, [0x56, 0x58, 0x4d, 0x4f, 0x4e, 2, id & 0xff, id >> 8]), hex(r.data));
+check('READ the signature and build id', r.status === 0 && eq(r.data, [0x56, 0x58, 0x4d, 0x4f, 0x4e, 5, id & 0xff, id >> 8]), hex(r.data));
 
 const pattern = Array.from({ length: 200 }, (_, i) => (i * 37 + 11) & 0xff);
 r = transact(0x03, [0x00, 0x80, ...pattern]);
@@ -121,6 +122,8 @@ check('QUIT replies OK', r.status === 0);
 runFor(def.XTAL * 1000);
 check('QUIT leaves through END (&H3523)', state.exited);
 check('IE restored', state.exited && def.ie === SAVED_IE, `ie=&H${def.ie?.toString(16)}`);
+const regs = port.getUartRegs().rd;
+check('UART switched off on exit (ROM reset &H8342)', state.exited && (regs[4] & 0xc0) === 0, `register 4 = &H${regs[4].toString(16)}`);
 
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');
 process.exit(failures ? 1 : 0);

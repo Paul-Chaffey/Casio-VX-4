@@ -188,6 +188,64 @@ Expected speed at 9600, at about 900 bytes/s after protocol overhead: Wumpus
 - From All Reset to a working monitor is one `LOAD` (MON.BAS into P9) and one
   `RUN`. The launcher lowers RAMTOP itself.
 
+## Version 3 (2026-11-30): its own UART set-up, a status screen, a tiny P9
+
+- **No BASIC `OPEN` needed.** The monitor does the hardware part of the ROM's
+  RSOPN itself (register 4 = baud, register 5 = &H08, &H0A, 3 ms, &H2A, format
+  &H6E then &H37, register 4 = &HC0 for TX+RX at 9600). So it can be started
+  from direct mode with `MODE110(63488)`, and P9 shrinks to a 2-line launcher
+  (91 bytes, was 3.6 KB). On exit it switches the UART off with the ROM's own
+  reset routine (&H8342), as `CLOSE` does.
+- **Calling the ROM.** The monitor runs in bank 1 and the ROM is in bank 0. A
+  call pushes &H5323, so the ROM routine's RTN lands on &H5324 (`PST ua,&H55` /
+  `RTN`), the ROM's own way back to RAM code, and jumps with UA = &H54 (or
+  &HD4 for the UART code, which needs IZ in the I/O bank).
+- **Status screen** through the ROM's character output (&H2AF1), with the
+  cursor set at &H1101 (line × 32 + column) as `LOCATE` does. It costs about
+  3500 cycles a character, so the activity line is only redrawn when the
+  command changes: transfers are no slower.
+- **Install flow.** `MONINST.BAS` (installer) → it starts the monitor → the
+  PC (`vx4mon.py launcher`, or `vx4gui` automatically) swaps it for `MON.BAS`.
+- Emulator tests: the harness no longer prepares the UART; the monitor sets it
+  up from the reset state, and the tests check the UART is off after QUIT
+  (27 checks).
+- **Tokenizing with the ROM.** The first `put` of the installer gave `SN error
+  P9-100`: the emulator's TypeScript tokenizer had stored `MODE110(63488)` as
+  plain letters, where the ROM tokenizes `MODE` followed by `110`. The earlier
+  "byte-exact" check had compared only sizes. `basic.ts` now runs the ROM's
+  own line tokenizer (&H1D07: text through IZ, tokens at &H1000, count in
+  $14) in the emulator. It needs interrupts off during the call, the `JP`
+  directly after the bank switch, and the stack pointer reset for each line.
+  It reproduces `LOAD`-stored programs byte for byte (619 and 2850 bytes
+  compared).
+- On the VX-4 (2026-11-30): the monitor set the UART up itself and answered at
+  9600; P9 is now the 91-byte launcher (40.5 KB free, up from 35.3 KB) and
+  S + 9 starts version 3 directly.
+
+## Versions 4 and 5 (2026-11-30)
+
+- **RUN (version 4).** Command 07 runs a program area: the monitor selects
+  the area as the ROM does (&H16C7 and NOWFL &H16C9 to its entry in the table
+  at &H18A7, NOWLN &H16CB to 0), leaves as QUIT does, and enters BASIC's own
+  RUN command after its syntax checks (&H3538) with start line 0. RUN resets
+  the stacks, clears the variables and runs the program. A program started
+  from CAL mode ends in CAL mode, so S + 9 brings the monitor back (tested on
+  the VX-4). `vx4mon.py run P1`; in the GUI, double-click a program on the LCD,
+  or select it and press F9 or *Run*. The GUI then polls once a second and
+  reconnects when the monitor is back.
+- **Sticky UART errors (version 5).** The UART behaves like an 8251: parity,
+  overrun and framing flags stay set until a command with the error-reset bit
+  (&H10) is written to register 3. The ROM's receive interrupt does that
+  (&H83AD); version 4 didn't. A PC polling while the monitor restarted left a
+  framing error latched, and every later byte was reported as bad (status 5)
+  until the monitor was restarted. Version 5 writes &H37 (the TX+RX command
+  with error reset) after any receive error, idle or mid-packet. On the VX-4,
+  64 bytes of junk at 2400 baud now cost one retried request (0.25 s). The
+  emulator's UART model clears the flags on every read, so only the hardware
+  showed this.
+- The LCD title's version digit is now filled in by `build.ts` from the
+  header, so it can't go stale.
+
 ## Decisions (Paul, 2026-11-30)
 
 1. **Launch with S + 9** from CAL mode (or `RUN` in P9). P9 is the launcher and

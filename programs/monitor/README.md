@@ -9,11 +9,22 @@ possible next phase. See [`DESIGN.md`](DESIGN.md) for how it works.
 ## Using the monitor
 
 1. Once (or after an All Reset): in BASIC mode select P9 with **S** then **9**,
-   `LOAD "COM0:6,N,8,1,N,N,N,N,N"`, send `MON.BAS`
-   (`vx4_transfer.py send programs/monitor/MON.BAS`), and `RUN`. It lowers
+   `LOAD "COM0:6,N,8,1,N,N,N,N,N"`, send the installer `MONINST.BAS`
+   (`vx4_transfer.py send programs/monitor/MONINST.BAS`), and `RUN`. It lowers
    RAMTOP to &HF7FF if needed, installs the monitor at &HF800 and starts it.
-2. From then on, start it with **S** then **9** from CAL mode. The screen shows
-   `VX-4 MONITOR 9600`.
+   Then `vx4mon.py launcher` (or simply starting `vx4gui`) replaces the
+   installer in P9 with the 2-line launcher `MON.BAS`, 91 bytes.
+2. From then on, start it with **S** then **9** from CAL mode, or type
+   `MODE110(63488)` in BASIC. It sets the serial port up itself and shows its
+   status on the LCD:
+
+```
+VX-4 MONITOR V5  9600 BAUD
+HOLD BRK TO QUIT
+READ &H4533              <- the current command and address
+PC: VX4GUI OR VX4MON.PY
+```
+
 3. On the PC:
 
 ```
@@ -27,6 +38,8 @@ python3 programs/monitor/vx4mon.py backup backups/ram.bin    # 64 KB, about 77 s
 python3 programs/monitor/vx4mon.py rom backups/rom1.bin      # 128 KB, about 2.5 min
 python3 programs/monitor/vx4mon.py peek F800 64   # RAM; --bank 0 or 2 reads the ROM
 python3 programs/monitor/vx4mon.py poke 8000 12 34
+python3 programs/monitor/vx4mon.py launcher       # P9 <- MON.BAS after installing
+python3 programs/monitor/vx4mon.py run P1 --wait  # run P1; S then 9 afterwards returns
 python3 programs/monitor/vx4mon.py quit           # back to Ready (or hold BRK)
 ```
 
@@ -49,8 +62,37 @@ Testing: `bun test.ts` checks the monitor's commands in the emulator;
 starting from the newest RAM backup in `backups/`. Any `vx4mon.py` command
 runs against the emulator with `--emu` (and `--emu-image ram.bin`).
 
-To rebuild after changing `MON.S`: `bun build.ts` (writes MON.BAS), then
+To rebuild after changing `MON.S`: `bun build.ts` (writes MONINST.BAS and MON.BAS), then
 `bun test.ts` to run it in the emulator.
+
+## Program Manager (GUI)
+
+`vx4gui.py` (started with `./vx4gui` from the repository root) is a Qt front
+end to the same commands:
+
+- **Calculator view.** The LCD lists P0–P9 with each program's name (the file
+  it was loaded from, or its first line, such as a REM title) and size. Click a
+  line, or press Alt+0–9, to select an area. A lamp shows whether the monitor
+  is answering.
+- **Memory map.** All 64 KB: the system and work area, each program in its own
+  colour, the file areas, free space, and the monitor's 2 KB.
+- **Files and groups.** Select one or several files and press Enter (or *Load
+  selected*): a plan assigns them to areas, filling empty ones first, and each
+  assignment can be changed. A selection can be saved as a named group and
+  loaded again with Ctrl+G. If the plan needs more memory than is free, a popup
+  says how much is missing, and nothing is changed.
+- **Run.** Double-click a program on the LCD (or select it and press F9 or
+  *Run on the calculator*): it runs on the calculator. When it ends, S then 9
+  brings the monitor back and the window reconnects by itself.
+- **Area actions.** Save an area to a file, delete it (P9, the launcher, is
+  protected), back up the RAM, restore the program areas.
+- **Keys** along the bottom: F9 run, F5 refresh, Enter load, Ctrl+G group, Ctrl+S save,
+  Del delete, Ctrl+B backup, Ctrl+R restore, F2 connect, Ctrl+Q quit the
+  monitor, F1 help.
+
+Long operations run in the background with a progress bar. Groups and the
+remembered file names are kept in `~/.config/vx4gui/`. `--emu` (with
+`--emu-image backups/ram.bin`) runs it against the emulated calculator.
 
 ## Phase 0 results (tested on a VX-4, 2026-11-30)
 
@@ -58,7 +100,7 @@ To rebuild after changing `MON.S`: `bun build.ts` (writes MON.BAS), then
 |---|---|
 | Faster than 4800 baud? | **9600 works both ways.** The UART's baud field (gate-array register 4, bits 0–2) has 9600 as its fastest setting; BASIC's `COM0:` parser just refuses it (codes 0 and 7). After a BASIC `OPEN`, one register write switches the open channel to 9600. |
 | Where are programs stored? | 21 little-endian pointers at &H18A7: P0–P9, F0–F9, then MEMEN (end of used memory). The areas are contiguous in that order; an empty area takes 1 byte. |
-| Can the PC prepare programs in the calculator's format? | Yes. fx870p-emulator's `tokenizeProgram()` matches the ROM's `LOAD` byte for byte (BAUD96.BAS: 272 bytes on both). |
+| Can the PC prepare programs in the calculator's format? | Yes, by running the ROM's own tokenizer (&H1D07) in the emulator: it reproduces programs stored by `LOAD` byte for byte. (An earlier check compared only sizes and wrongly passed the emulator's TypeScript tokenizer, which leaves `MODE110` as plain letters.) |
 | Where can the monitor live? | Above a lowered RAMTOP (&H18D1). The ROM writes RAMTOP only at All Reset, and program/file growth, C/CASL work space and the RAM test all stop below it. With RAMTOP = &HF7FF, marker bytes at &HF800 and &HFFFF survived LOAD, RUN, NEW, `CLEAR 4096,8192` and a power cycle. |
 
 Other things learned on the way:
@@ -83,15 +125,17 @@ Other things learned on the way:
 | `phase0/BAUD96R.BAS` | Prints 5 lines the PC sends at 9600. |
 | `RMON.BAS` | A stand-in monitor in BASIC: answers read and write requests from the PC over COM0 at 4800 baud. |
 | `rmon.py` | The PC side: `status` (RAMTOP, MEMEN, IOBF, program table, markers), `peek`, `poke`, `quit`. |
-| `MON.S` | The monitor (machine code, 817 bytes at &HF800). |
-| `build.ts` | Assembles it, stamps the build id, writes the P9 launcher `MON.BAS`. |
-| `MON.BAS` | The launcher and installer for P9. |
+| `MON.S` | The monitor (machine code, 1522 bytes at &HF800, version 5). |
+| `build.ts` | Assembles it, stamps the build id, writes the installer `MONINST.BAS` and the launcher `MON.BAS`. |
+| `MONINST.BAS` | The installer: lowers RAMTOP, POKEs the monitor in, starts it. |
+| `MON.BAS` | The 2-line launcher that stays in P9. |
 | `test.ts` | Runs the monitor in the emulator and plays the PC through the emulator's UART. |
 | `vx4mon.py` | The PC side of the monitor. |
-| `basic.ts` | Tokenizes and detokenizes BASIC for `vx4mon.py`, using the emulator's tables. |
+| `basic.ts` | Tokenizes BASIC by running the calculator's own ROM routine (&H1D07) in the emulator, so `put` stores exactly what `LOAD` would; detokenizes with the emulator's tables. |
 | `emu.ts` | Runs the monitor in the emulator with its UART on byte queues (shared by the tests). |
 | `emuserve.ts` | The monitor in the emulator on stdin/stdout, for `vx4mon.py --emu`. |
 | `test_vx4mon.py` | End-to-end test of put, del and restore in the emulator. |
+| `vx4gui.py` | The Program Manager GUI (PySide6; `../../vx4gui` starts it). |
 
 ## Using RMON
 

@@ -50,7 +50,14 @@ cd programs/monitor
 ./vx4mon.py quit                     # back to BASIC (MODE 1 if you started from CAL mode)
 ```
 
-It runs at 9600 baud (the UART's real maximum, which BASIC's `COM0:` won't
+Or use the desktop **Program Manager** (`./vx4gui`): the calculator with its
+program areas on the LCD, a memory map, a file browser that loads one file or a
+whole group of them into P0–P8, and the keyboard commands along the bottom.
+Anything too big for the free memory is refused with a popup before the
+calculator is touched. First time:
+`python3 -m venv --system-site-packages .venv && .venv/bin/pip install -r requirements-gui.txt`.
+
+The monitor runs at 9600 baud (the UART's real maximum, which BASIC's `COM0:` won't
 select) and moves programs as raw tokenized bytes, so there is no per-line
 pause: Wumpus goes in about 4 s of transfer, and a full 64 KB RAM backup takes
 77 s. It needs bun and a checkout of
