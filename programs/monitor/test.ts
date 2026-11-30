@@ -80,7 +80,7 @@ function transact(cmd: number, payload: number[] = [], raw?: number[]): { status
   fromCalc.length = 0;
   toCalc.push(...(raw ?? packet(0xa5, cmd, payload)));
   const complete = () => fromCalc.length >= 4 && fromCalc.length >= 6 + (fromCalc[2]! | fromCalc[3]! << 8);
-  runFor(def.XTAL * 1000 * 2, complete); // up to 2 s
+  runFor(def.XTAL * 1000 * 10, complete); // up to 10 s
   if (!complete()) throw new Error(`no reply to cmd ${cmd} (got ${fromCalc.length} bytes)`);
   const len = fromCalc[2]! | fromCalc[3]! << 8;
   const body = fromCalc.slice(1, 4 + len);
@@ -108,7 +108,7 @@ const sysvars = sess.getMemory(0x1895, 62);
 check('INFO returns &H1895-&H18D2', r.status === 0 && eq(r.data, sysvars), `status ${r.status}, ${r.data.length} bytes`);
 
 r = transact(0x02, [1, 0x03, 0xf8, 8, 0]);
-check('READ the signature and build id', r.status === 0 && eq(r.data, [0x56, 0x58, 0x4d, 0x4f, 0x4e, 1, id & 0xff, id >> 8]), hex(r.data));
+check('READ the signature and build id', r.status === 0 && eq(r.data, [0x56, 0x58, 0x4d, 0x4f, 0x4e, 2, id & 0xff, id >> 8]), hex(r.data));
 
 const pattern = Array.from({ length: 200 }, (_, i) => (i * 37 + 11) & 0xff);
 r = transact(0x03, [0x00, 0x80, ...pattern]);
@@ -142,6 +142,34 @@ r = transact(0, [], [0xa5, 0x02, 0x05]); // stalls mid-packet
 check('timeout on a stalled packet', r.status === 2, `status ${r.status}`);
 r = transact(0x01);
 check('still answers afterwards', r.status === 0);
+
+// MOVE: overlapping blocks, both directions
+const block = Array.from({ length: 300 }, (_, i) => (i * 7 + 3) & 0xff);
+transact(0x03, [0x00, 0x90, ...block.slice(0, 254)]);
+transact(0x03, [0xfe, 0x90, ...block.slice(254)]);
+const w16 = (x: number) => [x & 0xff, x >> 8];
+r = transact(0x04, [...w16(0x9000), ...w16(0x9010), ...w16(300)]);
+const firstDiff = (a: Uint8Array, b: number[]) => { const i = b.findIndex((x, k) => a[k] !== x); return i < 0 ? 'none' : `first diff at +${i}: got ${hex(a.slice(Math.max(0, i - 2), i + 6))}, want ${hex(b.slice(Math.max(0, i - 2), i + 6))}`; };
+check('MOVE up 16 bytes, overlapping', r.status === 0 && eq(sess.getMemory(0x9010, 300), block), `status ${r.status}; ${firstDiff(sess.getMemory(0x9010, 300), block)}`);
+r = transact(0x04, [...w16(0x9010), ...w16(0x9000), ...w16(300)]);
+check('MOVE back down 16 bytes, overlapping', r.status === 0 && eq(sess.getMemory(0x9000, 300), block), `status ${r.status}`);
+{ const c0 = cycles; r = transact(0x04, [...w16(0x5000), ...w16(0x5100), ...w16(40000)]);
+  const secs = (cycles - c0) / (def.XTAL * 1000);
+  check('MOVE of 40000 bytes, upwards', r.status === 0, `${secs.toFixed(2)} s including the packets`); }
+r = transact(0x04, [...w16(0x9000), ...w16(0xa000), ...w16(0)]);
+check('MOVE of 0 bytes', r.status === 0);
+r = transact(0x04, [...w16(0x9000), ...w16(0xa000)]);
+check('MOVE with a short request refused', r.status === 4, `status ${r.status}`);
+
+// CALL: a routine that sets $0, $1, $7 and returns
+const rtn = assemble([
+  ['ORG', '&H8100'], ['LD', '$0,&H12'], ['LD', '$1,&H34'], ['LD', '$7,&H99'], ['RTN', ''],
+].map(([mnemonic, operands]) => ({ mnemonic, operands }))).binary;
+transact(0x03, [0x00, 0x81, ...rtn]);
+r = transact(0x05, w16(0x8100));
+check('CALL returns $0-$7', r.status === 0 && r.data.length === 8 && r.data[0] === 0x12 && r.data[1] === 0x34 && r.data[7] === 0x99, hex(r.data));
+r = transact(0x01);
+check('still answers after CALL', r.status === 0 && r.data.length === 62);
 
 r = transact(0x06);
 check('QUIT replies OK', r.status === 0);

@@ -3,8 +3,8 @@
 A PC-driven machine-code monitor for the VX-4: fast raw program load and save,
 memory read and write, backups, all over the serial link at 9600 baud. It is
 being built in phases. Phase 0 (the groundwork experiments) is done. Phase 1,
-the monitor itself, is in progress: milestone M1 (info, peek, poke, quit at
-9600) works on the VX-4. See [`DESIGN.md`](DESIGN.md).
+the monitor itself, is in progress: milestones M1 and M2 (info, ls, get,
+backup, rom, peek, poke, quit at 9600) work on the VX-4. See [`DESIGN.md`](DESIGN.md).
 
 ## Using the monitor
 
@@ -18,10 +18,20 @@ the monitor itself, is in progress: milestone M1 (info, peek, poke, quit at
 
 ```
 python3 programs/monitor/vx4mon.py info           # pointers, program areas, free memory
+python3 programs/monitor/vx4mon.py ls             # programs with sizes and first lines
+python3 programs/monitor/vx4mon.py get P3 prog.bas
+python3 programs/monitor/vx4mon.py backup backups/ram.bin    # 64 KB, about 77 s
+python3 programs/monitor/vx4mon.py rom backups/rom1.bin      # 128 KB, about 2.5 min
 python3 programs/monitor/vx4mon.py peek F800 64   # RAM; --bank 0 or 2 reads the ROM
 python3 programs/monitor/vx4mon.py poke 8000 12 34
 python3 programs/monitor/vx4mon.py quit           # back to Ready (or hold BRK)
 ```
+
+After `quit` the calculator is back in the mode it was in when the monitor
+started; from CAL mode, press MODE 1 before typing BASIC commands.
+
+`ls` and `get` need bun and the emulator checkout (`basic.ts` converts
+between text and tokens). `backups/` is ignored by git.
 
 To rebuild after changing `MON.S`: `bun build.ts` (writes MON.BAS), then
 `bun test.ts` to run it in the emulator.
@@ -57,11 +67,12 @@ Other things learned on the way:
 | `phase0/BAUD96R.BAS` | Prints 5 lines the PC sends at 9600. |
 | `RMON.BAS` | A stand-in monitor in BASIC: answers read and write requests from the PC over COM0 at 4800 baud. |
 | `rmon.py` | The PC side: `status` (RAMTOP, MEMEN, IOBF, program table, markers), `peek`, `poke`, `quit`. |
-| `MON.S` | The monitor (machine code, 613 bytes at &HF800). |
+| `MON.S` | The monitor (machine code, 817 bytes at &HF800). |
 | `build.ts` | Assembles it, stamps the build id, writes the P9 launcher `MON.BAS`. |
 | `MON.BAS` | The launcher and installer for P9. |
 | `test.ts` | Runs the monitor in the emulator and plays the PC through the emulator's UART. |
 | `vx4mon.py` | The PC side of the monitor. |
+| `basic.ts` | Tokenizes and detokenizes BASIC for `vx4mon.py`, using the emulator's tables. |
 
 ## Using RMON
 

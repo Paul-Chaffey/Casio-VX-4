@@ -1,7 +1,7 @@
 # Monitor: Phase 1 design
 
-Status: **agreed** 2026-11-30 (decisions below). **M1 done and working on the
-VX-4** (2026-11-30); M2 next.
+Status: **agreed** 2026-11-30 (decisions below). **M1 and M2 done and working
+on the VX-4** (2026-11-30); M3 (`put`, `del`, `restore`) next.
 
 ## Goal
 
@@ -141,6 +141,23 @@ Expected speed at 9600, at about 900 bytes/s after protocol overhead: Wumpus
   emulator's model, is confirmed on the hardware: polling it works.
 - `test.ts` runs the same commands, plus bad checksums, junk, timeouts and the
   exit, against the monitor in the emulator in under a second (18 checks).
+
+## M2 results on the VX-4 (2026-11-30)
+
+- Monitor version 2 (817 bytes) adds MOVE and CALL. MOVE uses the CPU's
+  block-move instructions BUP/BDN, as the ROM's own block move does (&H00F9)
+  when INT1/INT2 are off: an 8 KB move takes 0.1 s. A byte-by-byte loop was
+  20 times slower. `LDD`/`STD` turned out not to step the index register
+  (they move it by the offset register, which was 0), so they are no use for
+  a downward copy.
+- `backup` read all 64 KB of RAM in 77 s at 848 bytes/s. `get P0` returned
+  RMON.BAS exactly.
+- `rom` read banks 0 and 2 in about 2.5 minutes. From &H0C00 up they are
+  **identical to the emulator's `rom1.bin`**, so the emulator runs this
+  calculator's exact ROM.
+- After QUIT, the calculator is back in the mode the monitor was started from.
+  When it was started with S + 9 from CAL mode, select BASIC (MODE 1) before
+  using BASIC commands; in CAL mode they give FC.
 
 ## Decisions (Paul, 2026-11-30)
 

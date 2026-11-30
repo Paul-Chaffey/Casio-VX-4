@@ -11,11 +11,15 @@
 ; ck_a = sum of cmd/status, length and payload bytes, mod 256
 ; ck_b = sum of the running ck_a values, mod 256
 ;
-; Commands (M1):
+; Commands:
 ;   01 INFO   -> the 62 bytes at &H1895-&H18D2 (IOBF ... RAMTOP)
 ;   02 READ   bank, addr(2), count(2 <= 256) -> the bytes. Bank 1 = RAM,
 ;             0 and 2 = ROM
 ;   03 WRITE  addr(2), bytes -> (nothing)
+;   04 MOVE   src(2), dst(2), count(2) -> (nothing); copy within RAM,
+;             safe when the two blocks overlap
+;   05 CALL   addr(2) -> $0-$7 as the called code returns them. The code
+;             runs with UA=&H55 and must keep $30=1, $31=0 and the stack
 ;   06 QUIT   -> reply, then back to BASIC through END's code
 ; Status: 00 OK, 01 checksum, 02 timeout, 03 unknown command,
 ;         04 bad length/bank, 05 UART error (parity/overrun/framing)
@@ -36,7 +40,7 @@ TIMEO:	EQU	&H0C00		;byte timeout, roughly 0.1-0.2 s of polling
 
 	JP	MAIN
 SIG:	DB	&H56,&H58,&H4D,&H4F,&H4E	;&HF803 "VXMON"
-VER:	DB	1		;&HF808 version
+VER:	DB	2		;&HF808 version
 BUILD:	DB	0,0		;&HF809 build id, filled in by build.ts
 SAVEIE:	DB	0		;&HF80B IE before MODE110 cleared it
 
@@ -108,6 +112,10 @@ PAYEND:	LD	$24,$16		;the checksum we computed
 	JP	Z,CREAD
 	SBC	$18,&H03
 	JP	Z,CWRITE
+	SBC	$18,&H04
+	JP	Z,CMOVE
+	SBC	$18,&H05
+	JP	Z,CCALL
 	SBC	$18,&H06
 	JP	Z,CQUIT
 	LD	$19,&H03	;unknown command
@@ -194,6 +202,90 @@ WR2:	PST	ua,&HD5		;IZ back on the UART
 	PRE	iz,&H0002
 	LD	$19,$31
 	XRW	$26,$26
+	CAL	REPLY
+	JP	IDLE
+
+;---------------------------------------------------------------
+; 04 MOVE src, dst, count: copy within RAM with the CPU's block-move
+; instructions, downwards when the destination is above the source, so
+; overlapping blocks are safe. About 6 cycles per byte.
+;---------------------------------------------------------------
+CMOVE:	SBC	$20,&H06
+	JP	NZ,BADLEN
+	ANC	$21,$21
+	JP	NZ,BADLEN
+	PRE	ix,BUF
+	LDI	$2,(ix+$31)	;source
+	LDI	$3,(ix+$31)
+	LDI	$4,(ix+$31)	;destination
+	LDI	$5,(ix+$31)
+	LDI	$22,(ix+$31)	;count
+	LDI	$23,(ix+$31)
+	PST	ua,&H55		;IZ in bank 1 for the copy
+	LD	$0,$22
+	OR	$0,$23
+	JR	Z,MVDONE
+	SBCW	$4,$2		;destination below the source?
+	JR	C,MVFWD
+	JR	Z,MVDONE	;same address: nothing to do
+; Destination above the source: copy downwards from the last byte with
+; BDN, which copies (IX) -> (IZ), stepping both down until IX = IY. The
+; ROM's own block move (&H00F9) does the same when INT1/INT2 are off,
+; as they are here.
+	SBW	$22,$30		;count - 1
+	PRE	iy,$2		;stop at the first source byte
+	ADW	$2,$22		;last source byte
+	ADW	$4,$22		;last destination byte
+	PRE	ix,$2
+	PRE	iz,$4
+	BDN
+	JR	MVDONE
+; Destination below the source: copy upwards with BUP.
+MVFWD:	PRE	ix,$2
+	PRE	iz,$4
+	SBW	$22,$30
+	ADW	$2,$22
+	PRE	iy,$2		;stop at the last source byte
+	BUP
+MVDONE:	PST	ua,&HD5		;IZ back on the UART
+	PRE	iz,&H0002
+	LD	$19,$31
+	XRW	$26,$26
+	CAL	REPLY
+	JP	IDLE
+
+;---------------------------------------------------------------
+; 05 CALL addr: run machine code in RAM, reply with its $0-$7.
+; RTN returns to the pushed address + 1, so push CRETM, the byte
+; before CRET (MODE110 does the same with &H5312).
+;---------------------------------------------------------------
+CCALL:	SBC	$20,&H02
+	JP	NZ,BADLEN
+	ANC	$21,$21
+	JP	NZ,BADLEN
+	PRE	ix,BUF
+	LDI	$2,(ix+$31)
+	LDI	$3,(ix+$31)
+	LDW	$0,CRETM
+	PHSW	$1		;return address for the called code's RTN
+	PST	ua,&H55		;as MODE110 starts code
+	JP	$2
+CRETM:	NOP
+CRET:	PST	ua,&HD5
+	PST	ie,&H00		;in case the code turned interrupts on
+	PRE	iz,&H0002
+	PRE	ix,BUF
+	STI	$0,(ix+$31)
+	STI	$1,(ix+$31)
+	STI	$2,(ix+$31)
+	STI	$3,(ix+$31)
+	STI	$4,(ix+$31)
+	STI	$5,(ix+$31)
+	STI	$6,(ix+$31)
+	STI	$7,(ix+$31)
+	PRE	ix,BUF
+	LDW	$26,&H0008
+	LD	$19,$31
 	CAL	REPLY
 	JP	IDLE
 
