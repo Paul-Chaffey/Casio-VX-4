@@ -12,3 +12,4 @@ docs/manuals/*.pdf
 
 # RAM and ROM dumps from the calculator
 backups/
+.venv/

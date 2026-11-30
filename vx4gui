@@ -1,0 +1,6 @@
+#!/bin/sh
+# Start the VX-4 Program Manager (programs/monitor/vx4gui.py) with the project's
+# virtual environment. First time: python3 -m venv --system-site-packages .venv
+#                                  .venv/bin/pip install -r requirements-gui.txt
+here=$(dirname "$(readlink -f "$0")")
+exec "$here/.venv/bin/python" "$here/programs/monitor/vx4gui.py" "$@"
