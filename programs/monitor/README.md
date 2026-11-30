@@ -1,0 +1,64 @@
+# Monitor
+
+A PC-driven machine-code monitor for the VX-4: fast raw program load and save,
+memory read and write, backups, all over the serial link at 9600 baud. It is
+being built in phases. Phase 0 (the groundwork experiments) is done. Phase 1,
+the monitor itself, is in progress.
+
+## Phase 0 results (tested on a VX-4, 2026-11-30)
+
+| Question | Answer |
+|---|---|
+| Faster than 4800 baud? | **9600 works both ways.** The UART's baud field (gate-array register 4, bits 0–2) has 9600 as its fastest setting; BASIC's `COM0:` parser just refuses it (codes 0 and 7). After a BASIC `OPEN`, one register write switches the open channel to 9600. |
+| Where are programs stored? | 21 little-endian pointers at &H18A7: P0–P9, F0–F9, then MEMEN (end of used memory). The areas are contiguous in that order; an empty area takes 1 byte. |
+| Can the PC prepare programs in the calculator's format? | Yes. fx870p-emulator's `tokenizeProgram()` matches the ROM's `LOAD` byte for byte (BAUD96.BAS: 272 bytes on both). |
+| Where can the monitor live? | Above a lowered RAMTOP (&H18D1). The ROM writes RAMTOP only at All Reset, and program/file growth, C/CASL work space and the RAM test all stop below it. With RAMTOP = &HF7FF, marker bytes at &HF800 and &HFFFF survived LOAD, RUN, NEW, `CLEAR 4096,8192` and a power cycle. |
+
+Other things learned on the way:
+
+- VX-4 BASIC refuses `FOR`/`NEXT`, `GOTO`, `GOSUB`, `INPUT`, `OPEN` and others in
+  direct mode (FC error). Put loops in a program line.
+- `CLOSE` takes no argument; `CLOSE #1` is a syntax error.
+- BASIC's PEEK/POKE can't reach the UART (they only reach RAM and the upper half
+  of the I/O bank), so the UART needs machine code.
+- The default variable/work areas after All Reset are small (about 512/1536
+  bytes). A program with a 60-element array fills them, and then even `LOAD`
+  fails with OM. `CLEAR 4096,8192` (direct mode) gives plenty of room.
+- After power-on, select BASIC mode (MODE 1) before `RUN`, or you get FC.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `phase0/BAUD96.S` | 17-byte routine that rewrites UART register 4 for 9600 baud. It runs from the user-defined character area at &H153C (put there with `DEFCHR$`, run with `MODE110(&H153C)`), so it needs no EXTCLR. |
+| `phase0/build.ts` | Assembles it twice (transmit and receive enable bits), checks both in the emulator from the UART state the ROM's `OPEN` leaves, and writes the two tests. |
+| `phase0/BAUD96.BAS` | Sends 5 lines to the PC at 9600. |
+| `phase0/BAUD96R.BAS` | Prints 5 lines the PC sends at 9600. |
+| `RMON.BAS` | A stand-in monitor in BASIC: answers read and write requests from the PC over COM0 at 4800 baud. |
+| `rmon.py` | The PC side: `status` (RAMTOP, MEMEN, IOBF, program table, markers), `peek`, `poke`, `quit`. |
+
+## Using RMON
+
+On the calculator, in BASIC mode: `LOAD` `RMON.BAS` (`vx4_transfer.py send
+programs/monitor/RMON.BAS`) and `RUN` it. It shows `RMON ready`. Then from the
+PC:
+
+```
+python3 programs/monitor/rmon.py status
+python3 programs/monitor/rmon.py peek 18A7 42
+python3 programs/monitor/rmon.py poke F800 5A
+python3 programs/monitor/rmon.py quit
+```
+
+Each line the PC sends gets one reply line. Reads come back as hex. A status
+read takes about 4 seconds, because BASIC builds the reply one byte at a time.
+
+## Building the Phase 0 tests
+
+Needs bun and the fx870p-emulator checkout next to this repository, as for
+`programs/sprtest`:
+
+```
+cd programs/monitor/phase0
+bun build.ts
+```
