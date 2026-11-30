@@ -1,7 +1,7 @@
 # Monitor: Phase 1 design
 
-Status: **agreed** 2026-11-30 (decisions below). **M1, M2 and M3 done and
-working on the VX-4** (2026-11-30); M4 (installer polish, docs) is left.
+Status: **done.** Agreed 2026-11-30 (decisions below); M1–M4 built and working
+on the VX-4 the same day.
 
 ## Goal
 
@@ -178,6 +178,15 @@ Expected speed at 9600, at about 900 bytes/s after protocol overhead: Wumpus
 - On the VX-4: `put P1 WUMPUS.BAS` took 13 s, including the safety copy and the
   read-back check (BASIC's `LOAD` took 21–42 s). Wumpus LISTs and runs from
   P1, and P9, moved 3 KB up, still LISTs correctly.
+
+## M4 (2026-11-30)
+
+- `vx4mon.py`: `--no-backup` for quick repeated changes; `put`/`del` refuse P9
+  (the launcher) without `--force`; progress lines only on a terminal.
+- READMEs: the top-level README now covers the programs and the monitor; the
+  monitor README is the everyday reference.
+- From All Reset to a working monitor is one `LOAD` (MON.BAS into P9) and one
+  `RUN`. The launcher lowers RAMTOP itself.
 
 ## Decisions (Paul, 2026-11-30)
 

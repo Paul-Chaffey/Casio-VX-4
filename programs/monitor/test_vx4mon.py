@@ -110,6 +110,13 @@ def main():
         t6, s6 = snapshot(m)
         check("put of a program larger than free memory refused", s6 == before, str(e))
 
+    # 7. P9 holds the launcher: put/del refuse it without --force
+    try:
+        run(v.cmd_del, m, "P9", backups)
+        check("del P9 refused without --force", False)
+    except v.MonitorError as e:
+        check("del P9 refused without --force", snapshot(m)[1] == before, str(e))
+
     m.quit()
     m.ser.close()
     print(f"\n{failures} FAILED" if failures else "\nall passed")

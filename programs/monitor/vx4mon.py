@@ -20,7 +20,8 @@ from CAL mode, or RUN in P9. The screen shows "VX-4 MONITOR 9600".
 
 ls, get and put need bun and the fx870p-emulator checkout (for basic.ts).
 put, del and restore first save the program and file areas to
-backups/auto-<time>.bin, which restore accepts. After them, BASIC's variables
+backups/auto-<time>.bin, which restore accepts (--no-backup skips this).
+put and del refuse P9, which holds the launcher, unless given --force. After them, BASIC's variables
 may refer to moved text: RUN (or CLEAR) before using them.
 
 --emu runs the monitor in the emulator instead (emuserve.ts), for testing;
@@ -217,8 +218,15 @@ def detokenize(data):
 
 
 def progress(done, total, t0):
+    if not sys.stdout.isatty():
+        return
     rate = done / max(time.monotonic() - t0, 1e-6)
     print(f"\r  {done}/{total} bytes, {rate:.0f} bytes/s", end="", flush=True)
+
+
+def progress_end():
+    if sys.stdout.isatty():
+        print()
 
 
 def read_big(m, addr, n, bank=1):
@@ -228,7 +236,7 @@ def read_big(m, addr, n, bank=1):
         k = min(MAX, n - len(out))
         out += m.read(addr + len(out), k, bank)
         progress(len(out), n, t0)
-    print()
+    progress_end()
     return bytes(out)
 
 
@@ -270,11 +278,14 @@ def safety_copy(m, t, backup_dir):
     return path
 
 
-def put_area(m, name, data, backup_dir):
-    """Replace area `name` (P0-P9) with tokenized `data`, moving what is above it."""
+def put_area(m, name, data, backup_dir, force=False):
+    """Replace area `name` (P0-P9) with tokenized `data`, moving what is above it.
+    backup_dir=None skips the safety copy."""
     name = name.upper()
     if name not in AREAS[:10]:
         raise MonitorError(f"{name}: put only writes program areas P0-P9")
+    if name == "P9" and not force:
+        raise MonitorError("P9 holds the monitor's launcher (S+9); use --force to replace it")
     i = AREAS.index(name)
     t = m.table()
     a = t["areas"]
@@ -282,14 +293,15 @@ def put_area(m, name, data, backup_dir):
     delta = len(data) - (end - start)
     if memen + delta > t["ramtop"]:
         raise MonitorError(f"not enough memory: {delta} more bytes needed, {t['ramtop'] - memen} free")
-    safety_copy(m, t, backup_dir)
+    if backup_dir:
+        safety_copy(m, t, backup_dir)
     if delta and memen > end:
         m.move(end, end + delta, memen - end)      # everything above the area
     t0 = time.monotonic()
     for k in range(0, len(data), MAX - 2):
         m.write(start + k, data[k:k + MAX - 2])
         progress(min(k + MAX - 2, len(data)), len(data), t0)
-    print()
+    progress_end()
     new = a[:i + 1] + [p + delta for p in a[i + 1:]]
     m.write(0x18A7 + 2 * (i + 1), words(new[i + 1:]))   # pointers last
     if m.table()["areas"] != new or m.read(start, len(data)) != data:
@@ -297,15 +309,15 @@ def put_area(m, name, data, backup_dir):
     return len(data), delta
 
 
-def cmd_put(m, name, path, backup_dir):
+def cmd_put(m, name, path, backup_dir, force=False):
     data = tokenize(path)
-    size, delta = put_area(m, name, data, backup_dir)
+    size, delta = put_area(m, name, data, backup_dir, force)
     print(f"{name.upper()}: {size} bytes from {path} ({'+' if delta >= 0 else ''}{delta} bytes); "
           "RUN or CLEAR before using variables")
 
 
-def cmd_del(m, name, backup_dir):
-    put_area(m, name, b"\x00", backup_dir)
+def cmd_del(m, name, backup_dir, force=False):
+    put_area(m, name, b"\x00", backup_dir, force)
     print(f"{name.upper()} is empty")
 
 
@@ -323,12 +335,13 @@ def cmd_restore(m, path, backup_dir):
     here = t["areas"][0]
     if here + len(block) > t["ramtop"]:
         raise MonitorError(f"the areas need {len(block)} bytes from P0 at &H{here:04X}: past RAMTOP")
-    safety_copy(m, t, backup_dir)
+    if backup_dir:
+        safety_copy(m, t, backup_dir)
     t0 = time.monotonic()
     for k in range(0, len(block), MAX - 2):
         m.write(here + k, block[k:k + MAX - 2])
         progress(min(k + MAX - 2, len(block)), len(block), t0)
-    print()
+    progress_end()
     new = [meta["areas"][n] - p0 + here for n in AREAS] + [memen - p0 + here]
     m.write(0x18A7, words(new))
     if m.table()["areas"] != new:
@@ -406,6 +419,10 @@ def main(argv=None):
     pu = sub.add_parser("put"); pu.add_argument("area"); pu.add_argument("file")
     de = sub.add_parser("del"); de.add_argument("area")
     rs = sub.add_parser("restore"); rs.add_argument("file")
+    for sp in (pu, de, rs):
+        sp.add_argument("--no-backup", action="store_true", help="skip the safety copy")
+    for sp in (pu, de):
+        sp.add_argument("--force", action="store_true", help="allow changing P9 (the launcher)")
     pk = sub.add_parser("peek")
     pk.add_argument("addr")
     pk.add_argument("count", nargs="?", default="16")
@@ -429,11 +446,11 @@ def main(argv=None):
         elif a.cmd == "rom":
             cmd_rom(m, a.file)
         elif a.cmd == "put":
-            cmd_put(m, a.area, a.file, a.backups)
+            cmd_put(m, a.area, a.file, None if a.no_backup else a.backups, a.force)
         elif a.cmd == "del":
-            cmd_del(m, a.area, a.backups)
+            cmd_del(m, a.area, None if a.no_backup else a.backups, a.force)
         elif a.cmd == "restore":
-            cmd_restore(m, a.file, a.backups)
+            cmd_restore(m, a.file, None if a.no_backup else a.backups)
         elif a.cmd == "peek":
             addr, n = int(a.addr, 16), int(a.count, 0)
             t0 = time.monotonic()

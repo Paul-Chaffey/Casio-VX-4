@@ -1,10 +1,10 @@
 # Monitor
 
 A PC-driven machine-code monitor for the VX-4: fast raw program load and save,
-memory read and write, backups, all over the serial link at 9600 baud. It is
-being built in phases. Phase 0 (the groundwork experiments) is done. Phase 1,
-the monitor itself, is in progress: milestones M1–M3 (info, ls, get, put, del,
-backup, restore, rom, peek, poke, quit at 9600) work on the VX-4. See [`DESIGN.md`](DESIGN.md).
+memory read and write, backups and ROM dumps, all over the serial link at 9600
+baud. Phase 0 (the groundwork experiments) and Phase 1 (the monitor, milestones
+M1–M4) are done and work on the VX-4. A faster link over the J3 bus is a
+possible next phase. See [`DESIGN.md`](DESIGN.md) for how it works.
 
 ## Using the monitor
 
@@ -20,7 +20,7 @@ backup, restore, rom, peek, poke, quit at 9600) work on the VX-4. See [`DESIGN.m
 python3 programs/monitor/vx4mon.py info           # pointers, program areas, free memory
 python3 programs/monitor/vx4mon.py ls             # programs with sizes and first lines
 python3 programs/monitor/vx4mon.py get P3 prog.bas
-python3 programs/monitor/vx4mon.py put P3 prog.bas   # replaces BASIC's LOAD
+python3 programs/monitor/vx4mon.py put P3 prog.bas   # replaces BASIC's LOAD (Wumpus: 13 s)
 python3 programs/monitor/vx4mon.py del P3
 python3 programs/monitor/vx4mon.py restore backups/ram.bin   # program and file areas only
 python3 programs/monitor/vx4mon.py backup backups/ram.bin    # 64 KB, about 77 s
@@ -35,8 +35,14 @@ started; from CAL mode, press MODE 1 before typing BASIC commands.
 
 `ls`, `get` and `put` need bun and the emulator checkout (`basic.ts` converts
 between text and tokens). `put`, `del` and `restore` save the program and file
-areas to `backups/auto-<time>.bin` first. After them, `RUN` or `CLEAR` before
-using variables. `backups/` is ignored by git.
+areas to `backups/auto-<time>.bin` first (`--no-backup` skips that). After
+them, `RUN` or `CLEAR` before using variables. `put` and `del` refuse P9,
+which holds the launcher, unless given `--force`. `backups/` is ignored by
+git.
+
+The program areas don't depend on where they sit in memory: lines refer to
+each other by line number, so `restore` puts a backup's areas back at the
+current P0 even if `CLEAR` has moved it since.
 
 Testing: `bun test.ts` checks the monitor's commands in the emulator;
 `python3 test_vx4mon.py` checks put/del/restore end to end in the emulator,
