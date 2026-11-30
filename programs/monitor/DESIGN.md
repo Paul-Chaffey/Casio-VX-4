@@ -1,0 +1,133 @@
+# Monitor: Phase 1 design
+
+Status: **agreed** 2026-11-30 (decisions below). Being built, milestone by milestone.
+
+## Goal
+
+A machine-code monitor, driven entirely from the PC over the serial link at
+9600 baud, that reads and writes memory, lists, gets, puts and deletes BASIC
+programs as raw tokenized bytes, backs up and restores the whole RAM, and dumps
+the ROM. No on-calculator user interface beyond a status line.
+
+## Where it lives
+
+- **Code and buffers at &HF800–&HFFFF** (2 KB), protected by lowering RAMTOP
+  (&H18D1) to &HF7FF. Phase 0 showed that this survives LOAD, RUN, NEW, CLEAR
+  and power-off. Only All Reset undoes it.
+- &HF800 starts with a signature and version (`VXMON` + 1 byte), so the
+  launcher can tell whether the monitor is installed.
+- Expected size: about 600–900 bytes of code, plus a 260-byte packet buffer.
+
+## Launch and exit
+
+**Program area P9 holds the launcher and installer**, a BASIC program:
+
+1. If the signature at &HF800 is missing: lower RAMTOP to &HF7FF (unless it
+   already is) and POKE the monitor in from DATA lines.
+2. `OPEN "COM0:6,N,8,1,N,N,N,N,N" AS #1`. The ROM does the full UART set-up,
+   the same proven path as Phase 0.
+3. `MODE110(&HF800)` starts the monitor.
+
+Start it with `RUN` in P9, or from CAL mode with **S** then **9** (the manual:
+S + a digit runs that program area).
+
+**The monitor itself:**
+
+- turns interrupts off (as the Phase 0 player does), switches the open COM0
+  channel to 9600 (UART register 4 = &HC0: transmit and receive enabled,
+  baud bits 0), sends a hello packet, and then polls the UART;
+- **exits through BASIC's END code**: `PST ua,&H54` then `JP &H3523`. That
+  closes COM0, resets both stacks (`PRE ss,&H1BD7` at &H1FB9) and returns to
+  `Ready`. BASIC never resumes the P9 program, so it doesn't matter that `put`
+  may have moved P9 while the monitor ran;
+- also exits that way if BRK is held (key line 1, bit 7, as in SPRTEST and
+  MUSIC).
+
+The UART bits used for polling (from the emulator's gate-array model, matching
+the ROM's driver at &H8400–&H8680): register 3 bit 0 = transmitter ready, bit 1
+= byte received, bit 4 = overrun. Register 2 = data, and reading it clears bit
+1. The registers are reached with UA = &HD5 (IZ data in the I/O bank) and IZ =
+&H0002–&H0005.
+
+## Protocol
+
+Binary packets. The PC always sends one request and waits for one reply.
+
+```
+request:  A5  cmd  len_lo len_hi  payload[len]  ck_lo ck_hi
+reply:    5A  status  len_lo len_hi  payload[len]  ck_lo ck_hi
+```
+
+- **Checksum: Fletcher-16** over cmd/status, the length and the payload. That
+  is two adds per byte, which the HD61700 does easily between bytes at 9600 (one
+  byte every ~1 ms, about 960 CPU cycles). A CRC-16 would need a 512-byte table
+  or ~400 cycles per byte.
+- **Payload: up to 256 bytes.**
+- **Resync:** the monitor discards bytes until A5. If a packet stalls (no byte
+  for about 0.1 s) or its checksum fails, it replies with an error status and
+  waits for the next A5. The PC retries a failed request up to 3 times.
+
+| cmd | Name | Request payload | Reply payload |
+|---|---|---|---|
+| 01 | INFO | — | signature, version, RAMTOP, MEMEN, IOBF, the 21-word program table |
+| 02 | READ | bank, addr (2), count (2, ≤256) | the bytes. Bank 1 = RAM, 0 and 2 = ROM, so the ROM can be dumped and compared with the emulator's images |
+| 03 | WRITE | addr (2), bytes | — |
+| 04 | MOVE | src (2), dst (2), count (2) | — (overlap-safe copy within RAM, for opening and closing gaps) |
+| 05 | CALL | addr (2) | the CPU's $0–$7 on return |
+| 06 | QUIT | — | — (sent before exiting) |
+
+Status: 00 = OK, 01 = bad checksum, 02 = timeout, 03 = unknown command, 04 =
+bad address or length, 05 = UART overrun.
+
+The monitor stays simple. Everything that needs knowledge of BASIC (program
+format, the pointer table) is done on the PC.
+
+## PC side
+
+`vx4mon.py`, grown from `rmon.py`:
+
+| Command | Does |
+|---|---|
+| `info` | RAMTOP, MEMEN, free memory, program areas and sizes |
+| `ls` | the program areas with sizes and first lines (detokenized) |
+| `get P3 out.bas` | READ the area, detokenize to text |
+| `put P3 in.bas` | tokenize on the PC, MOVE everything above P3 up or down by the size difference, WRITE the bytes, fix the pointers from P4 to MEMEN (the same algorithm as fx870p-emulator's `ram-edit.ts`) |
+| `del P3` | the same with an empty program |
+| `backup ram.bin` | READ all 64 KB of RAM plus a JSON sidecar; the image also loads into the emulator as its RAM |
+| `restore ram.bin` | WRITE it back: work area, program and file areas and their pointers, never the system area or the monitor |
+| `rom rom.bin` | READ banks 0 and 2 |
+| `peek` / `poke` | as now |
+
+Tokenizing and detokenizing use the emulator's `tokenize.ts`, which matches
+the ROM byte for byte, through a small bun helper called from Python. Python
+keeps pyserial for the port.
+
+Expected speed at 9600, at about 900 bytes/s after protocol overhead: Wumpus
+`put` about 4 s, a full backup about 75 s, the ROM dump (128 KB) about 2.5 minutes.
+
+## Testing
+
+1. **In the emulator first.** A bun harness loads the monitor at &HF800, plays
+   the PC through the emulator's serial hooks (`registerComm` and
+   `onSerialTick`, advanced every bit time), and checks every command, bad
+   checksums, timeouts and resync, and the END exit back to the ROM.
+2. **Then on the calculator**, with a backup taken first through RMON or the
+   monitor's READ, before anything writes to program memory.
+
+## Milestones
+
+| | Contents | Done when |
+|---|---|---|
+| M1 | Monitor core: INFO, READ, WRITE, QUIT; the P9 launcher; `vx4mon.py info/peek/poke` | `info` works on the calculator at 9600 |
+| M2 | MOVE, CALL, bank reads; `backup`, `rom`, `ls`, `get` | a backup matches what RMON reads |
+| M3 | `put`, `del`, `restore` | Wumpus `put` runs correctly; round-trip `get` is identical |
+| M4 | Installer polish, docs | from All Reset to a working monitor in one `LOAD` and one `RUN` |
+
+## Decisions (Paul, 2026-11-30)
+
+1. **Launch with S + 9** from CAL mode (or `RUN` in P9). P9 is the launcher and
+   installer and does the UART set-up through BASIC's `OPEN`.
+2. **2 KB at &HF800** is the reservation (RAMTOP = &HF7FF).
+3. **`restore` never writes the system area** (below IOBF). It restores the
+   BASIC work area, the program and file areas and the pointers that describe
+   them, and leaves the monitor area alone.
