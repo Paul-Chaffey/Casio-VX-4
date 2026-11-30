@@ -3,7 +3,28 @@
 A PC-driven machine-code monitor for the VX-4: fast raw program load and save,
 memory read and write, backups, all over the serial link at 9600 baud. It is
 being built in phases. Phase 0 (the groundwork experiments) is done. Phase 1,
-the monitor itself, is in progress.
+the monitor itself, is in progress: milestone M1 (info, peek, poke, quit at
+9600) works on the VX-4. See [`DESIGN.md`](DESIGN.md).
+
+## Using the monitor
+
+1. Once (or after an All Reset): in BASIC mode select P9 with **S** then **9**,
+   `LOAD "COM0:6,N,8,1,N,N,N,N,N"`, send `MON.BAS`
+   (`vx4_transfer.py send programs/monitor/MON.BAS`), and `RUN`. It lowers
+   RAMTOP to &HF7FF if needed, installs the monitor at &HF800 and starts it.
+2. From then on, start it with **S** then **9** from CAL mode. The screen shows
+   `VX-4 MONITOR 9600`.
+3. On the PC:
+
+```
+python3 programs/monitor/vx4mon.py info           # pointers, program areas, free memory
+python3 programs/monitor/vx4mon.py peek F800 64   # RAM; --bank 0 or 2 reads the ROM
+python3 programs/monitor/vx4mon.py poke 8000 12 34
+python3 programs/monitor/vx4mon.py quit           # back to Ready (or hold BRK)
+```
+
+To rebuild after changing `MON.S`: `bun build.ts` (writes MON.BAS), then
+`bun test.ts` to run it in the emulator.
 
 ## Phase 0 results (tested on a VX-4, 2026-11-30)
 
@@ -36,6 +57,11 @@ Other things learned on the way:
 | `phase0/BAUD96R.BAS` | Prints 5 lines the PC sends at 9600. |
 | `RMON.BAS` | A stand-in monitor in BASIC: answers read and write requests from the PC over COM0 at 4800 baud. |
 | `rmon.py` | The PC side: `status` (RAMTOP, MEMEN, IOBF, program table, markers), `peek`, `poke`, `quit`. |
+| `MON.S` | The monitor (machine code, 613 bytes at &HF800). |
+| `build.ts` | Assembles it, stamps the build id, writes the P9 launcher `MON.BAS`. |
+| `MON.BAS` | The launcher and installer for P9. |
+| `test.ts` | Runs the monitor in the emulator and plays the PC through the emulator's UART. |
+| `vx4mon.py` | The PC side of the monitor. |
 
 ## Using RMON
 

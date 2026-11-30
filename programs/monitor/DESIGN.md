@@ -1,6 +1,7 @@
 # Monitor: Phase 1 design
 
-Status: **agreed** 2026-11-30 (decisions below). Being built, milestone by milestone.
+Status: **agreed** 2026-11-30 (decisions below). **M1 done and working on the
+VX-4** (2026-11-30); M2 next.
 
 ## Goal
 
@@ -58,10 +59,11 @@ request:  A5  cmd  len_lo len_hi  payload[len]  ck_lo ck_hi
 reply:    5A  status  len_lo len_hi  payload[len]  ck_lo ck_hi
 ```
 
-- **Checksum: Fletcher-16** over cmd/status, the length and the payload. That
-  is two adds per byte, which the HD61700 does easily between bytes at 9600 (one
-  byte every ~1 ms, about 960 CPU cycles). A CRC-16 would need a 512-byte table
-  or ~400 cycles per byte.
+- **Checksum: two running sums mod 256**, a Fletcher-16 variant with
+  modulus 256 instead of 255, over cmd/status, the length and the payload:
+  `a += byte; b += a`. That is two adds per byte, which the HD61700 does easily
+  between bytes at 9600 (one byte every ~1 ms, about 960 CPU cycles). A CRC-16
+  would need a 512-byte table or ~400 cycles per byte.
 - **Payload: up to 256 bytes.**
 - **Resync:** the monitor discards bytes until A5. If a packet stalls (no byte
   for about 0.1 s) or its checksum fails, it replies with an error status and
@@ -122,6 +124,23 @@ Expected speed at 9600, at about 900 bytes/s after protocol overhead: Wumpus
 | M2 | MOVE, CALL, bank reads; `backup`, `rom`, `ls`, `get` | a backup matches what RMON reads |
 | M3 | `put`, `del`, `restore` | Wumpus `put` runs correctly; round-trip `get` is identical |
 | M4 | Installer polish, docs | from All Reset to a working monitor in one `LOAD` and one `RUN` |
+
+## M1 results on the VX-4 (2026-11-30)
+
+- The monitor is 613 bytes at &HF800–&HFA64, installed by MON.BAS from P9 and
+  started with S + 9. A second S + 9 skips the install (the build id matches).
+- `info`, `peek` (RAM and ROM banks 0 and 2), `poke` and `quit` all work at
+  9600. Bulk reads run at **850 bytes/s**, so a full 64 KB backup will take
+  about 77 s.
+- QUIT returns to `Ready` through END's code with the keyboard working, so the
+  saved interrupt enables are restored correctly.
+- The external ROM read through the monitor matches the emulator's `rom1.bin`
+  byte for byte. The CPU's internal ROM (bank 0, &H0000–&H0BFF) can't be read
+  with data reads: every byte comes back as &H1F.
+- The received-byte bit (register 3 bit 1), which until now came only from the
+  emulator's model, is confirmed on the hardware: polling it works.
+- `test.ts` runs the same commands, plus bad checksums, junk, timeouts and the
+  exit, against the monitor in the emulator in under a second (18 checks).
 
 ## Decisions (Paul, 2026-11-30)
 
