@@ -29,15 +29,16 @@ Status: **rev B built and working on a VX-4** (2026-11-29). Tested through the
 board with a CH340 adapter at 4800 baud: LOAD of `programs/examples/WUMPUS.BAS`
 (138 lines, 3.6 KB, `--line-delay 0.3`) loads and runs, and a SAVE back to
 the PC was byte-identical. J3 is still unverified. See *Bring-up results* below.
+Changes planned for the next revision are in [`REV-C-PLAN.md`](REV-C-PLAN.md).
 
 ## Circuit
 
 ```
 Casio 30-pin                        FTDI TTL-232R-5V (6-way socket)
  14 TxD  ──220R──┬──────────────────  5 RXD (yellow)
-                 └─2k2─►|GREEN─ +5V
+                 └─2k2─|◄GREEN─ +5V
   9 RxD  ──220R──┬──────────────────  4 TXD (orange)
-                 └─2k2─►|BLUE ─ +5V
+                 └─2k2─|◄BLUE ─ +5V
  13 RTS  ──220R─────────────────────  2 CTS (brown)
   4 CTS  ──220R─────────────────────  6 RTS (green)
  30 GND  ───────────────────────────  1 GND (black)
@@ -50,10 +51,14 @@ Casio 30-pin                        FTDI TTL-232R-5V (6-way socket)
 - J2 follows the FTDI cable's pin order. Other USB-TTL adapters, such as
   CH340 boards, often use a different 6-pin order (commonly the reverse:
   DTR, RXD, TXD, VCC, CTS, GND), so don't plug one straight in. Wire it by
-  signal: adapter TXD to J2 pin 4, RXD to pin 5, GND to pin 1. On the first
+  signal: adapter TXD to J2 pin 4, RXD to pin 5, GND to pin 1, and the
+  adapter's 5V pin (jumper set to 5 V) to J2 pin 3 for the LEDs. On the first
   build, TX and RX were swapped and LOAD just sat waiting.
 - The LEDs light on the low half of each bit, i.e. they flicker during
-  transfers. They are powered from the cable, not the calculator.
+  transfers. Each LED's anode is on +5V and its cathode goes through the
+  2.2 kΩ to the line, so it conducts while the line is low. They are
+  powered only from J2 pin 3, the cable's 5 V, not from the calculator:
+  with nothing on J2 pin 3 they stay dark, and the link still works.
 
 ### J3 bus header
 
