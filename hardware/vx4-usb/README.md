@@ -21,6 +21,7 @@ for what the bus is and how to drive it from BASIC.
 | `outputs/vx4-usb-gerbers.zip` | Gerber X2 + Excellon drill, ready for JLCPCB/PCBWay/Aisler |
 | `outputs/vx4-usb-bom.csv`, `-pos.csv` | BOM and pick-and-place |
 | `outputs/pcbway/` | the same for PCBWay: Protel-extension gerbers, split PTH/NPTH drill, assembly BOM with part numbers |
+| `outputs/pcbway/vx4-usb-pos-pcbway.csv`, `-assembly-pcbway.pdf`, `-3d-*` | centroid file (origin at the board's bottom-left, no J1), assembly drawing, STEP model and renders. Regenerate with `python3 generate_assembly.py` |
 | `outputs/vx4-usb-schematic.pdf`, `-layout.pdf` | printable schematic and layout |
 | `design.py`, `generate_sch.py`, `generate_pcb.py` | generators — the KiCad files are produced from these |
 | `autoroute.py` → `routes.py` | grid router that produced the track/via data `generate_pcb.py` uses |
