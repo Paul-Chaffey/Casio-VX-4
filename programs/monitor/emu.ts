@@ -5,7 +5,7 @@
 // &H5312) and jumps to &HF400; the monitor sets the UART up itself. step() runs the CPU one bit time at a time and calls
 // the UART's onSerialTick in between, as the emulator's main loop does.
 
-import { buildMonitor, ORG } from './build.ts';
+import { buildMonitor } from './build.ts';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,7 +22,7 @@ export const END_ENTRY = 0x3523;
 export const CLOCK = def.XTAL * 1000;
 
 export async function startMonitor(ramImage?: Uint8Array) {
-  const { bin, id } = await buildMonitor();
+  const { bin, id, load, ramtop } = await buildMonitor();
   // MODE110's stack frame (saved IE and IZ, return address &H5312), then the
   // jump. The UART is left as the emulator resets it: the monitor sets it up.
   const pre = assemble([
@@ -42,10 +42,10 @@ export async function startMonitor(ramImage?: Uint8Array) {
 
   const sess = new EmulatorSession({ mode: 'snapshot' });
   if (ramImage) sess.loadBinary(0, ramImage.subarray(0, 0x10000));
-  // RAMTOP = &HF3FF, as MONINST.BAS sets it
-  sess.loadBinary(0x18d1, Uint8Array.from([0xff, 0xf3]));
+  // RAMTOP, as MONINST.BAS sets it
+  sess.loadBinary(0x18d1, Uint8Array.from([ramtop & 0xff, ramtop >> 8]));
   sess.loadBinary(0x1500, pre.binary);
-  sess.loadBinary(ORG, bin);
+  sess.loadBinary(load, bin);
   def.setUa(0x55); def.setDelayedUa(0x55);
   sess.setEntry(0x1500);
   sess.addBreakpoint(END_ENTRY);

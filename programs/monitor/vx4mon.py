@@ -57,7 +57,7 @@ PROGRAMS_ALL = AREAS[:10]
 BAUD = 9600
 MAX = 256
 
-INFO, READ, WRITE, MOVE, CALL, QUIT, RUN, HELLO, SCROLL, SHOW = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
+INFO, READ, WRITE, MOVE, CALL, QUIT, RUN, HELLO, SHOW, SETTIME = 1, 2, 3, 4, 5, 6, 7, 8, 10, 11   # 9 was SCROLL (to v14)
 STATUS = {0: "OK", 1: "checksum error", 2: "timeout", 3: "unknown command",
           4: "bad length or bank", 5: "UART error"}
 
@@ -203,40 +203,44 @@ class Monitor:
     def quit(self):
         self.transact(QUIT)
 
-    def hello(self, attached):
+    def hello(self, attached, beep=False):
         """Tell the monitor a PC program is attached (PC icon on its screen).
-        Monitors before version 8 don't know the command; that's fine."""
+        beep: and sound a low beep (monitor v15+; older ones just show the
+        icon). Monitors before version 8 don't know the command; that's fine."""
         try:
-            self.transact(HELLO, bytes([1 if attached else 0]))
+            self.transact(HELLO, bytes([(2 if beep else 1) if attached else 0]))
+        except MonitorError:
+            pass
+        if attached:
+            self.set_time()
+
+    def set_time(self):
+        """Set the monitor's clock to the PC's local time (monitor v16+; older
+        ones don't know the command, which is fine)."""
+        t = time.localtime()
+        try:
+            self.transact(SETTIME, bytes([t.tm_sec, t.tm_min, t.tm_hour, t.tm_mday, t.tm_mon,
+                                          t.tm_year & 0xFF, t.tm_year >> 8, t.tm_wday]))
         except MonitorError:
             pass
 
-    def splash(self, frames, columns=b"", step=2):
+    def splash(self, frames):
         """The start-up show (monitor v13+). frames: (offset, image, seconds),
         each image bytes in the dot image's layout (band b, column x at
         192b + x; bit 7 = top dot) put on the screen at offset and held for
         that long; the rest of the screen stays (the status bar and the
-        P0-P9 dots). columns: optionally a picture to scroll across first,
-        4 bytes a column, a frame every `step` columns. Everything goes into
+        P0-P9 dots). Everything goes into
         the middle of the free RAM first (clear of the programs below and
         anything BASIC keeps under RAMTOP), so nothing crosses the line while
         it plays. Returns False (and does nothing) if there isn't room."""
-        data = bytes(columns) + b"".join(bytes(img) for _, img, _ in frames)
+        data = b"".join(bytes(img) for _, img, _ in frames)
         t = self.table()
         lo, hi = t["areas"][20], t["ramtop"] + 1     # MEMEN .. RAMTOP
         if hi - lo < len(data) + 1024:
             return False
         addr = (lo + hi - len(data)) // 2
         self.write(addr, data)
-        n = len(columns) // 4
-        if n:
-            old = self.timeout
-            self.timeout = 5 + n * 0.03 / max(step, 1)  # about 25 ms a frame
-            try:
-                self.transact(SCROLL, bytes([step, addr & 0xFF, addr >> 8, n & 0xFF, n >> 8]))
-            finally:
-                self.timeout = old
-        at = addr + len(columns)
+        at = addr
         for off, img, secs in frames:
             self.transact(SHOW, bytes([at & 0xFF, at >> 8, off & 0xFF, off >> 8,
                                        len(img) & 0xFF, len(img) >> 8]))

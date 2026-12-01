@@ -12,13 +12,15 @@ the ROM. No on-calculator user interface beyond a status line.
 
 ## Where it lives
 
-- **Code and buffers at &HF400–&HFFFF** (3 KB since version 8; 2 KB at
-  &HF800 before), protected by lowering RAMTOP (&H18D1) to &HF3FF. Phase 0
+- **Code at &HF400–&HFFFF, buffers at &HF2C0–&HF3FF** (since version 15;
+  code and buffers in 3 KB at &HF400 from version 8, 2 KB at &HF800
+  before), protected by lowering RAMTOP (&H18D1) to &HF2BF. Phase 0
   showed that this survives LOAD, RUN, NEW, CLEAR and power-off. Only All
   Reset undoes it.
 - The code starts with a signature and version (`VXMON` + version, at
   &HF403), so the launcher can tell whether the monitor is installed.
-- The request buffer is the top 256 bytes, &HFF00–&HFFFF.
+- The request buffer is the 256 bytes under the code, &HF300–&HF3FF (the
+  top 256 bytes, &HFF00–&HFFFF, until version 14).
 
 The sections below are kept as they were written at each milestone, so the
 early ones give the 2 KB addresses.
@@ -296,6 +298,83 @@ Expected speed at 9600, at about 900 bytes/s after protocol overhead: Wumpus
 - **v14** ends the memory bar with the monitor's own block (the 3 KB above
   RAMTOP): solid, with an M cut out. The LCD has no grey, and a dithered
   block breaks the M up at 7 dots high.
+
+## Version 15 (2026-12-01): a program menu on the calculator's keys
+
+- The arrow (▶, left of a dot) starts at P9 with the title. **←** and **→**
+  move it round P0-P9; the title line names the program there: the text of
+  a `REM` (token 04 A9) or `'` (02) at the start of its first line, up to
+  23 characters, else its size ("612 BYTES"), or "EMPTY". `EXE=RUN` then
+  replaces `BRK=QUIT`, and **EXE** runs the program through RUN's code (the
+  same path as command 07), after the key is let go so the program doesn't
+  see it. P9 (the launcher) and empty areas don't run.
+- **Keys and the UART share the idle loop.** The UART holds one byte, and a
+  request's bytes follow the A5 about 1 ms apart, so the loop checks the
+  UART before reading each key line (← line 3 &H10, → line 2 &H08, EXE line
+  9 KY bit 14) and leaves the scan at once when a byte is waiting. A key
+  counts once it has been steady for 10 scans (about 10 ms), so bounce
+  can't step twice. While the screen is redrawn after a key (about 80 ms)
+  the UART isn't read; a request sent then is lost and the PC's retry gets
+  through (the emulator test checks this).
+- The emulator's UART delivers a byte about every 480 cycles, twice the
+  real rate (the session steps the UART as well as the test harness), so
+  the tests are stricter than the hardware.
+- **Faster redraw: 208 ms to 77 ms.** The memory bar divided by repeated
+  subtraction (about 1000 loops, 101 ms); it now spreads 46 x free / space
+  over the 46 steps as it goes (46 additions). Clearing the dot image uses
+  a block move (BUP) of a zero one byte up instead of a byte loop.
+- **Room:** the menu needed about 600 bytes. SCROLL (command 09, unused
+  since v13) is gone, the exit code is shared by QUIT and RUN, and the
+  request buffer and the two text buffers moved below the code: RAMTOP is
+  now &HF2BF, 320 bytes lower. The code is 3071 bytes of &HF400-&HFFFF:
+  1 byte to spare, so the next feature needs room found first.
+- **The menu stays on the calculator.** A key redraws the screen without
+  setting the screen-changed flag (bit 7 of the status), so the PC never
+  reads the screen because of the menu, and vx4gui blanks the arrow
+  columns when it does read it: it shows only which areas are loaded.
+- **HELLO 2** = attached, with a low beep (about 450 Hz for 0.2 s, the
+  buzzer bits of PD toggled as MUSIC does). vx4gui sends it when it
+  connects or reconnects; `vx4mon.py` commands send 1, so they stay quiet.
+  Monitors before v15 treat 2 as attached.
+
+## Version 16 (2026-12-01): a clock and a desk clock
+
+- **The activity line is gone** (the last command and its address, which
+  wasn't useful). Band 2 shows the date and time instead, in the long
+  format: `TUESDAY 1 DECEMBER 2026 14:35`, the day cut to 3 letters when
+  that is over 32 characters (only Wednesdays in September, with a 2-digit
+  day). Commands no longer redraw the screen by themselves.
+- **Time:** the CPU's TM register counts seconds 0-59 in bits 0-5 at 1 Hz
+  (read on the VX-4 with a CALL to `GST tm,$0`: 24, 26, 28 ... 2 s apart);
+  the ROM uses it only to seed RAN#. The idle loop reads it, and each
+  second that has gone by moves the clock on: seconds, minutes, hours,
+  weekday, day of the month (February has 29 days in years divisible by 4:
+  right until 2099), month, year. **SETTIME** (0B: sec, min, hour, day,
+  month, year (2), weekday 0 = Monday) sets it; `vx4mon.py` sends it after
+  every HELLO, so vx4gui's connect and every command set the clock. The
+  time is forgotten when the monitor starts, as nothing counted while it
+  was away.
+- **Redraws stay out of transfers:** the time line is redrawn on its own
+  (band 2 and DOTDS) when the minute changes, but only once the PC has been
+  quiet for 2 s, and not while a full redraw is due (after SHOW). It is
+  flagged as a screen change, so the GUI picks it up with its next request.
+- **Desk clock:** after 60 s with no keys and no PC requests, with the
+  arrow on P9 and the clock set: the day and time in double-size letters
+  across bands 0-1 (the ROM font's 6 x 8 pattern from CHRPAT with every
+  dot doubled through a 16-entry nibble table: 12 x 16 dots a letter, 15
+  letters fit), the date in the normal font in band 3, both centred. It is
+  redrawn each minute and not flagged (the PC never reads it). A key wakes
+  it (that press does nothing else); a PC request brings the status screen
+  back.
+- **Memory:** the clock is 1.3 KB of code and tables, too much for the 3 KB
+  at &HF400. It goes in a part below the work buffers (&HF280-&HF2FF) and
+  the request buffer: build.ts assembles once to size it, puts it on a
+  256-byte boundary (&HED00 now) and pads from its end to &HF400, so the
+  entry, the signature and the P9 launcher are unchanged. RAMTOP = &HECFF.
+  The main part has 250 bytes spare again (the activity line's code went),
+  the clock part about 100.
+- The arrow moves redraw only bands 1 and 3 (MENUD), and clearing uses a
+  block move (CLRW), so the menu keeps up with about 7 presses a second.
 
 ## The screen in RAM (2026-11-30)
 

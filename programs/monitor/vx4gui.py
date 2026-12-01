@@ -131,6 +131,13 @@ class CalculatorView(QWidget):
         self.update()
 
     def set_dots(self, data):
+        if data:
+            # Not the monitor's menu arrow (left of each P0-P9 dot in the
+            # bottom band, from monitor v15): only which areas are loaded
+            data = bytearray(data)
+            for i in range(10):
+                x = 3 * LCD_COLS + 2 + 19 * i
+                data[x:x + 3] = b"\0\0\0"
         self.dots = bytes(data) if data else None
         self.update()
 
@@ -722,7 +729,7 @@ class MainWindow(QMainWindow):
             else:
                 m = mon.Monitor(self.args.port)
             m.info()
-            m.hello(True)                 # the PC icon on the calculator's status bar
+            m.hello(True, beep=True)      # the PC icon on the calculator's status bar, and a low beep
             return m
 
         def opened(m):
@@ -999,7 +1006,7 @@ class MainWindow(QMainWindow):
         def answered(ok):
             if ok and self.away is not None:
                 self.poll.stop()
-                self.m.hello(True)
+                self.m.hello(True, beep=True)
                 self.statusBar().showMessage(f"The monitor is back after {PROGRAMS[self.away]}", 6000)
                 self.away = None
                 self.splash()

@@ -11,7 +11,8 @@ possible next phase. See [`DESIGN.md`](DESIGN.md) for how it works.
 1. Once (or after an All Reset): in BASIC mode select P9 with **S** then **9**,
    `LOAD "COM0:6,N,8,1,N,N,N,N,N"`, send the installer `MONINST.BAS`
    (`vx4_transfer.py send programs/monitor/MONINST.BAS`), and `RUN`. It lowers
-   RAMTOP to &HF3FF if needed, installs the monitor at &HF400 (3 KB) and starts it.
+   RAMTOP to &HECFF if needed, installs the monitor at &HED00-&HFFFF (4.75 KB:
+   the clock, the buffers, then the main part from &HF400) and starts it.
    Then `vx4mon.py launcher` (or simply starting `vx4gui`) replaces the
    installer in P9 with the 2-line launcher `MON.BAS`, 91 bytes.
 2. From then on, start it with **S** then **9** from CAL mode, or type
@@ -20,10 +21,10 @@ possible next phase. See [`DESIGN.md`](DESIGN.md) for how it works.
 
 ```
 [link] 9600  [PC]      [mem] 38074B [##----][M]   [battery]   <- status bar
-VX-4 MONITOR V14                        BRK=QUIT
-READ &H4533                                       <- current command, address
-  ●    ○    ○    ○    ○    ○    ○    ○    ○    ●  <- P0-P9 holding a program
-```
+VX-4 MONITOR V16                        BRK=QUIT
+TUESDAY 1 DECEMBER 2026 14:35                     <- date and time
+  ●    ○    ○    ○    ○    ○    ○    ○    ○   ▶●  <- P0-P9 holding a program,
+```                                                  and the menu arrow
 
    The PC icon is filled while vx4gui or vx4mon.py is attached; the bar shows
    memory in use, with the monitor's own block [M] at the top end; the battery icon shows the ROM's low-battery signal (the
@@ -31,6 +32,41 @@ READ &H4533                                       <- current command, address
    Casio logo in the middle of the screen, then "Made by Paul & Claude" and
    the same in Japanese, with the status bar and the P0-P9 dots kept (it
    sends the pictures; the calculator keeps nothing). The installer beeps when the monitor first starts.
+
+   **Program menu on the calculator's own keys.** The arrow starts at P9
+   with the title as above. **←** and **→** move it along the dots (round
+   from P0 to P9 and back), and the title line names the program there:
+   the text of a `REM` or `'` on its first line (`1 REM BLACKJACK` shows
+   `BLACKJACK`, up to 23 characters), its size (`612 BYTES`) if it has
+   none, or `EMPTY`. On a program, `EXE=RUN` replaces `BRK=QUIT`, and
+   **EXE** runs it, the same as `vx4mon.py run`; when it ends, S then 9
+   brings the monitor back. P9 (the launcher) and empty areas don't run.
+   The PC link keeps working meanwhile: a request that arrives while the
+   screen is redrawn after a key (about 80 ms) is sent again by the PC.
+   The GUI doesn't follow the arrow: it shows only which areas are loaded.
+
+   **Clock.** The date and time line is updated each minute (only once the
+   PC link has been quiet for 2 s, so transfers aren't held up). Long dates
+   shorten the day (`WED 30 SEPTEMBER 2026 12:00`) to fit 32 characters.
+   The PC sets the clock whenever vx4gui or a `vx4mon.py` command connects;
+   the monitor counts on from there with the CPU's 1 Hz timer. Nothing
+   counts while the monitor is away (a program, BRK, power off), so after a
+   restart the line says `CLOCK NOT SET: CONNECT THE PC` until it is set
+   again.
+
+   **Desk clock.** With the arrow on P9 and no keys or PC requests for a
+   minute (and the clock set), the screen clears to a desk clock: the day
+   and the time in double-size letters (`TUESDAY 14:35`) with the date
+   (`1 DECEMBER 2026`) under them, redrawn each minute. Any key brings the
+   status screen back without acting on it; so does any PC request. The
+   calculator stays on while the monitor runs (auto power-off needs the
+   interrupts the monitor keeps off), so mains power or fresh batteries
+   suit a desk clock.
+
+   To update a calculator that has an older version: `vx4mon.py put P9
+   programs/monitor/MONINST.BAS --force`, then `vx4mon.py run P9`; the new
+   monitor starts, and `vx4mon.py launcher` (or vx4gui) puts the launcher
+   back in P9.
 
 3. On the PC:
 
@@ -65,6 +101,9 @@ each other by line number, so `restore` puts a backup's areas back at the
 current P0 even if `CLEAR` has moved it since.
 
 Testing: `bun test.ts` checks the monitor's commands in the emulator;
+`bun clocktest.ts` checks the clock, its rollovers and the desk clock;
+`bun keytest.ts` presses ←, → and EXE through the emulator's key matrix and
+checks the program menu;
 `python3 test_vx4mon.py` checks put/del/restore end to end in the emulator,
 starting from the newest RAM backup in `backups/`. Any `vx4mon.py` command
 runs against the emulator with `--emu` (and `--emu-image ram.bin`).
@@ -80,7 +119,11 @@ end to the same commands:
 - **Calculator view.** A picture of the calculator whose LCD shows exactly
   what the calculator's screen shows: the GUI reads the ROM's dot image of the
   screen (768 bytes at &H123C: 4 rows of 192 columns, bit 7 = top dot) through
-  the monitor every 2.5 s while the link is idle, and draws the 192 × 32 dots.
+  the monitor whenever a reply says it has changed, and draws the 192 × 32
+  dots. The calculator's menu arrow isn't shown, and moving it doesn't
+  count as a change, so browsing on the calculator costs no link traffic.
+  When the GUI connects (or reconnects after a program), the calculator
+  gives a low beep.
   The picture is the emulator's faceplate until a photo is set:
   `./vx4gui --face photo.jpg --lcd x0,y0,x1,y1` (the screen's rectangle in the
   photo, in pixels; `--glass` paints blank glass over the photo's screen) is
@@ -139,12 +182,14 @@ Other things learned on the way:
 | `phase0/BAUD96R.BAS` | Prints 5 lines the PC sends at 9600. |
 | `RMON.BAS` | A stand-in monitor in BASIC: answers read and write requests from the PC over COM0 at 4800 baud. |
 | `rmon.py` | The PC side: `status` (RAMTOP, MEMEN, IOBF, program table, markers), `peek`, `poke`, `quit`. |
-| `MON.S` | The monitor (machine code, 2724 bytes at &HF400, version 14). |
+| `MON.S` | The monitor (machine code, version 16): the clock part from &HED00 (its address set by build.ts), the main part at &HF400. |
 | `build.ts` | Assembles it, stamps the build id, writes the installer `MONINST.BAS` and the launcher `MON.BAS`. |
-| `MONINST.BAS` | The installer: lowers RAMTOP to &HF3FF, POKEs the monitor in, beeps, starts it. |
+| `MONINST.BAS` | The installer: lowers RAMTOP to &HECFF, POKEs the monitor in, beeps, starts it. |
 | `glyphs.py` | The status screen's icons and small digits, as pictures (build.ts includes them). |
 | `MON.BAS` | The 2-line launcher that stays in P9. |
 | `test.ts` | Runs the monitor in the emulator and plays the PC through the emulator's UART. |
+| `keytest.ts` | Tests the program menu in the emulator, pressing keys through its key matrix. |
+| `clocktest.ts` | Tests the clock, the date line and the desk clock in the emulator. |
 | `vx4mon.py` | The PC side of the monitor. |
 | `basic.ts` | Tokenizes BASIC by running the calculator's own ROM routine (&H1D07) in the emulator, so `put` stores exactly what `LOAD` would; detokenizes with the emulator's tables. |
 | `emu.ts` | Runs the monitor in the emulator with its UART on byte queues (shared by the tests). |

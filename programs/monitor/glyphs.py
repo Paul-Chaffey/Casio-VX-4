@@ -81,6 +81,8 @@ ICONS = {
 DOTS = {
     "DOTON": [".###.", "#####", "#####", "#####", ".###."],
     "DOTOFF": [".###.", "#...#", "#...#", "#...#", ".###."],
+    # the program menu's arrow, left of the selected dot
+    "ARROW": ["#..", "##.", "###", "##.", "#.."],
 }
 
 
@@ -110,7 +112,7 @@ def main():
     for name, rows in ICONS.items():
         lines.append(db("I" + name, columns(rows, 0)) + f"\t;{len(rows[0])} columns")
     for name, rows in DOTS.items():
-        lines.append(db("I" + name, columns(rows, 2)) + "\t;5 columns")
+        lines.append(db("I" + name, columns(rows, 2)) + f"\t;{len(rows[0])} columns")
     print("\n".join(lines))
 
 

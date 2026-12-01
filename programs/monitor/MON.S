@@ -1,6 +1,7 @@
 ;---------------------------------------------------------------
 ; MON.S - VX-4 monitor, driven from the PC over COM0 at 9600 baud
-; (HD61700), lives at &HF400-&HFFFF (3 KB) above a lowered RAMTOP.
+; (HD61700), lives at &HF400-&HFFFF (3 KB), with its request buffer and
+; text buffers at &HF2C0-&HF3FF, above a lowered RAMTOP (&HF2BF).
 ;
 ; Started with MODE110(62464), from the P9 launcher (MON.BAS) or typed in
 ; direct mode. It sets the UART up itself (the hardware part of the ROM's
@@ -26,19 +27,17 @@
 ;             runs with UA=&H55 and must keep $30=1, $31=0 and the stack
 ;   06 QUIT   -> reply, then back to BASIC through END's code
 ;   08 HELLO  flag (1 byte): 1 = a PC program is attached (PC icon on the
-;             status bar), 0 = it is leaving
-;   09 SCROLL step, addr(2), count(2): scroll the screen left, bringing
-;             in count columns from RAM at addr (4 bytes each, bands 0-3,
-;             bit 7 = top) on the right, a frame every step columns. The PC
-;             first WRITEs the picture (the start-up logo) into free RAM, so
-;             the animation runs at an even pace with no serial traffic, and
-;             nothing is kept here; the status screen returns with the next
-;             other command
+;             status bar), 2 = the same with a low beep (vx4gui connecting),
+;             0 = it is leaving
+;   09        (SCROLL until version 14; the start-up show uses SHOW)
+;   0B SETTIME sec, min, hour, day, month, year(2), weekday (0 = Monday):
+;             set the clock; it then counts while the monitor runs
 ;   0A SHOW   addr(2), offset(2), count(2): copy count bytes from RAM at
 ;             addr into the dot image at offset (band b, column x is offset
 ;             192b + x) and show it; the rest of the screen stays as it is
 ;             (the start-up pictures go in bands 1-2 between the status bar
-;             and the P0-P9 dots); the status screen returns as after SCROLL
+;             and the P0-P9 dots); the status screen returns with the next
+;             other command
 ;   07 RUN    area (0-9) -> reply, then BASIC runs that program area through
 ;             its own RUN code. When the program ends, BASIC is back in the
 ;             mode it was in (S then 9 from CAL mode restarts the monitor)
@@ -57,21 +56,503 @@
 ; UART. $16/$17 are the checksum sums.
 ;---------------------------------------------------------------
 
-BUF:	EQU	&HFF00		;request payload, up to 256 bytes (the top of RAM)
+BUF:	EQU	&HF300		;request payload, up to 256 bytes, just under the code
+NAMEBUF:EQU	&HF280		;the selected program's name, 0-terminated (24)
+DTBUF:	EQU	&HF2A0		;the time line / the desk clock's big line (40)
+DTEND:	EQU	&HF2C2		;DTBUF + 34: past 32 characters and the 0
+DATEB:	EQU	&HF2C8		;the desk clock's date (24)
+CHBUF:	EQU	&HF2E0		;a character's 6 columns from CHRPAT
+BUF1:	EQU	&HF301
+BUF2:	EQU	&HF302
 TIMEO:	EQU	&H0C00		;byte timeout, roughly 0.1-0.2 s of polling
 
-	ORG	&HF400
+;===============================================================
+; The clock and the desk clock. This part sits below the work buffers;
+; build.ts chooses LOWORG (RAMTOP is one below it) and the padding up to
+; &HF400, where the entry, the signature and the rest of the monitor are.
+;
+; Time comes from the CPU's TM register: seconds 0-59 in bits 0-5,
+; counting at 1 Hz (checked on the VX-4). The PC sets the date and time
+; (SETTIME); the monitor counts on from there while it runs. Nothing
+; counts while it is away (a program, BRK, power off), so a restart
+; forgets the time until the PC sets it again.
+;===============================================================
+	ORG	@LOWORG@
+
+; CLKINIT: at start the time is unknown; nothing idle yet
+CLKINIT:GST	tm,$0
+	AN	$0,&H3F
+	LD	$1,&HFF
+	PRE	ix,TVALID
+	STI	$31,(ix+$31)	;TVALID
+	STI	$0,(ix+$31)	;LASTTM
+	STI	$31,(ix+$31)	;IDLES
+	STI	$1,(ix+$31)	;QUIET
+	STI	$31,(ix+$31)	;CLOCK
+	ST	$1,(ix+$31)	;SHOWNM
+	RTN
+
+; PCACT: a request from the PC: not idle, and the desk clock gives way
+; to the status screen. Keeps $18, $20, $21.
+PCACT:	PRE	ix,IDLES
+	STI	$31,(ix+$31)	;IDLES
+	STI	$31,(ix+$31)	;QUIET
+	LD	$0,(ix+$31)	;CLOCK
+	ANC	$0,$0
+	RTN	Z
+	ST	$31,(ix+$31)
+	PRE	ix,DIRTY	;the status screen comes back with this request
+	ST	$30,(ix+$31)
+	RTN
+
+; KEYACT: keys just pressed ($5). The first press only wakes the desk
+; clock; otherwise they work the program menu (KACT).
+KEYACT:	PRE	ix,IDLES
+	ST	$31,(ix+$31)
+	PRE	ix,CLOCK
+	LD	$0,(ix+$31)
+	ANC	$0,$0
+	JP	Z,KACT
+	ST	$31,(ix+$31)
+	JP	DRAW
+
+; 0B SETTIME sec, min, hour, day, month, year (2), weekday (0 = Monday)
+CSETT:	SBC	$20,&H08
+	JP	NZ,BADLEN
+	ANC	$21,$21
+	JP	NZ,BADLEN
+	LDW	$10,BUF
+	LDW	$12,TSEC
+	LD	$14,&H08
+CS1:	PRE	ix,$10
+	LDI	$0,(ix+$31)
+	GRE	ix,$10
+	PRE	ix,$12
+	STI	$0,(ix+$31)
+	GRE	ix,$12
+	SB	$14,$30
+	JR	NZ,CS1
+	STI	$30,(ix+$31)	;TVALID (it follows TWDAY)
+	GST	tm,$0		;LASTTM: count from now
+	AN	$0,&H3F
+	ST	$0,(ix+$31)
+	PRE	ix,DIRTY	;the time line is redrawn
+	ST	$30,(ix+$31)
+	CAL	STATE
+	LD	$19,$31
+	XRW	$26,$26
+	CAL	REPLY
+	JP	IDLE
+
+; TICK, from the idle loop: when TM's seconds have moved on, count the
+; idle and quiet seconds and (once set) the time. Then the desk clock
+; comes on after 60 s idle with the arrow on P9 and is redrawn each
+; minute; on the status screen the time line is redrawn each minute once
+; the link has been quiet for 2 s, so transfers aren't held up.
+TICK:	GST	tm,$0
+	AN	$0,&H3F
+	PRE	ix,LASTTM
+	LD	$1,(ix+$31)
+	SBC	$0,$1
+	RTN	Z
+	ST	$0,(ix+$31)
+	SB	$0,$1		;seconds gone by, 1-59
+	JR	NC,TK1
+	AD	$0,&H3C
+TK1:	LD	$20,$0
+	PRE	ix,IDLES
+	CAL	SATADD
+	CAL	SATADD		;QUIET
+	PRE	ix,TVALID
+	LD	$0,(ix+$31)
+	ANC	$0,$0
+	RTN	Z
+TK2:	CAL	ADDSEC
+	SB	$20,$30
+	JR	NZ,TK2
+	PRE	ix,CLOCK
+	LD	$0,(ix+$31)
+	ANC	$0,$0
+	JR	NZ,TK4
+	PRE	ix,DIRTY	;a full redraw is due (after SHOW): leave it
+	LD	$0,(ix+$31)
+	ANC	$0,$0
+	RTN	NZ
+	PRE	ix,SEL
+	LD	$0,(ix+$31)
+	SBC	$0,&H09
+	JR	NZ,TK3
+	PRE	ix,IDLES
+	LD	$0,(ix+$31)
+	SBC	$0,&H3C
+	JR	C,TK3
+	PRE	ix,CLOCK	;a minute idle on P9: the desk clock
+	ST	$30,(ix+$31)
+	JR	CLKDRAW
+TK3:	PRE	ix,QUIET
+	LD	$0,(ix+$31)
+	SBC	$0,&H02
+	RTN	C
+	CAL	NEWMIN
+	RTN	Z
+	JR	DTUPD
+TK4:	CAL	NEWMIN
+	RTN	Z
+	JR	CLKDRAW
+
+; NEWMIN: NZ if the minute is not the one on the screen
+NEWMIN:	PRE	ix,TMIN
+	LD	$0,(ix+$31)
+	PRE	ix,SHOWNM
+	LD	$1,(ix+$31)
+	SBC	$0,$1
+	RTN
+
+; SATADD: (ix) + $20, at most 255; IX steps on
+SATADD:	LD	$0,(ix+$31)
+	AD	$0,$20
+	JR	NC,SAT1
+	LD	$0,&HFF
+SAT1:	STI	$0,(ix+$31)
+	RTN
+
+; ADDSEC: one second on: seconds, minutes, hours, then the date
+ADDSEC:	PRE	ix,TSEC
+	LD	$3,$31
+	LD	$2,&H3C
+	CAL	INCF		;seconds
+	RTN	Z
+	LD	$2,&H3C
+	CAL	INCF		;minutes
+	RTN	Z
+	LD	$2,&H18
+	CAL	INCF		;hours
+	RTN	Z
+	PRE	ix,TWDAY	;a new day
+	LD	$2,&H07
+	CAL	INCF
+	CAL	MDAYS
+	PRE	ix,TDAY
+	LD	$3,$30
+	CAL	INCF		;day of the month
+	RTN	Z
+	LD	$2,&H0D
+	CAL	INCF		;month
+	RTN	Z
+	PRE	ix,TYEAR
+	LDIW	$0,(ix+$31)
+	ADW	$0,$30
+	PRE	ix,TYEAR
+	STI	$0,(ix+$31)
+	ST	$1,(ix+$31)
+	RTN
+
+; INCF: (ix) + 1; at $2 it goes back to $3 and NZ says carry on. IX steps.
+INCF:	LD	$4,$31
+	LD	$0,(ix+$31)
+	AD	$0,$30
+	SBC	$0,$2
+	JR	C,IF1
+	LD	$0,$3
+	LD	$4,$30
+IF1:	STI	$0,(ix+$31)
+	ANC	$4,$4
+	RTN
+
+; MDAYS: $2 <- days in this month + 1 (February 29 days when the year
+; divides by 4, right from 1901 to 2099)
+MDAYS:	PRE	ix,TMON
+	LD	$0,(ix+$31)
+	LD	$1,$31
+	LDW	$4,MLEN
+	ADW	$4,$0
+	PRE	ix,$4
+	LD	$2,(ix+$31)
+	AD	$2,$30
+	SBC	$0,&H02
+	RTN	NZ
+	PRE	ix,TYEAR
+	LD	$0,(ix+$31)
+	AN	$0,&H03
+	RTN	NZ
+	AD	$2,$30
+	RTN
+MLEN:	DB	0,31,28,31,30,31,30,31,31,30,31,30,31
+
+; DTUPD: the status screen's time line, redrawn on its own
+DTUPD:	LDW	$8,BAND2
+	LDW	$10,&H00C0
+	CAL	CLRW
+	CAL	DTLINE
+	CAL	SCRSET
+	LDW	$2,DOTDS
+	JP	ROMCALL
+
+; DTLINE: band 2 of the status screen: "TUESDAY 1 DECEMBER 2026 14:35"
+; (the day cut to 3 letters when that is over 32 characters), or the
+; clock isn't set
+DTLINE:	PRE	ix,TVALID
+	LD	$0,(ix+$31)
+	ANC	$0,$0
+	JR	NZ,DL1
+	LDW	$12,DTBUF
+	LDW	$6,MNOCLK
+	CAL	COPYZ
+	JR	DL3
+DL1:	LD	$26,&HFF
+	CAL	DL4
+	LDW	$0,DTEND	;32 characters and the 0 fit
+	SBCW	$12,$0
+	JR	C,DL3
+	LD	$26,&H03
+	CAL	DL4
+DL3:	CAL	SEEN
+	LDW	$8,BAND2
+	LDW	$6,DTBUF
+	JP	TEXT
+DL4:	LDW	$12,DTBUF
+	CAL	PDAY
+	CAL	SPACE
+	CAL	PDATE
+	CAL	SPACE
+	CAL	PTIME
+	JR	ZERO
+
+; CLKDRAW: the desk clock: "TUESDAY 14:35" in double-size letters across
+; bands 0-1, "1 DECEMBER 2026" under it in band 3, both centred
+CLKDRAW:LDW	$12,DTBUF
+	LD	$26,&HFF
+	CAL	PDAY
+	CAL	SPACE
+	CAL	PTIME
+	CAL	ZERO
+	LDW	$12,DATEB
+	CAL	PDATE
+	CAL	ZERO
+	CAL	SEEN
+	LDW	$8,LEDTP
+	LDW	$10,&H0300
+	CAL	CLRW
+	LDW	$6,DTBUF
+	LD	$1,&H0C
+	CAL	CENTX
+	LDW	$8,LEDTP
+	ADW	$8,$0
+	LDW	$6,DTBUF
+	CAL	BIGTXT
+	LDW	$6,DATEB
+	LD	$1,&H06
+	CAL	CENTX
+	LDW	$8,BAND3
+	ADW	$8,$0
+	LDW	$6,DATEB
+	CAL	TEXT
+	LDW	$2,DOTDS	;not flagged: the PC doesn't read the desk clock
+	JP	ROMCALL
+
+; SEEN: note the minute now on the screen
+SEEN:	PRE	ix,TMIN
+	LD	$0,(ix+$31)
+	PRE	ix,SHOWNM
+	ST	$0,(ix+$31)
+	RTN
+
+; PDAY: the weekday's name, at most $26 letters; PDATE: "1 DECEMBER
+; 2026"; PTIME: "14:35"; SPACE and ZERO: one character. All append at
+; $12,$13.
+PDAY:	PRE	ix,TWDAY
+	LD	$0,(ix+$31)
+	LDW	$6,DAYS
+	CAL	NTH
+	LD	$14,$26
+	JR	COPYS
+PDATE:	PRE	ix,TDAY
+	LD	$2,(ix+$31)
+	LD	$3,$31
+	CAL	TNUM
+	CAL	SPACE
+	PRE	ix,TMON
+	LD	$0,(ix+$31)
+	SB	$0,$30
+	LDW	$6,MONTHS
+	CAL	NTH
+	LD	$14,&HFF
+	CAL	COPYS
+	CAL	SPACE
+	PRE	ix,TYEAR
+	LDIW	$2,(ix+$31)
+	JP	TNUM
+PTIME:	PRE	ix,THOUR
+	LD	$0,(ix+$31)
+	CAL	PUT2
+	LD	$0,&H3A
+	CAL	PUTC
+	PRE	ix,TMIN
+	LD	$0,(ix+$31)
+PUT2:	LD	$1,$31		;two digits
+P21:	SBC	$0,&H0A
+	JR	C,P22
+	SB	$0,&H0A
+	AD	$1,$30
+	JR	P21
+P22:	LD	$2,$0
+	LD	$0,$1
+	CAL	PUTDIG
+	LD	$0,$2
+	JP	PUTDIG
+SPACE:	LD	$0,&H20
+	JP	PUTC
+ZERO:	LD	$0,$31
+	JP	PUTC
+
+; NTH: $6,$7 <- the $0th of the 0-terminated texts from $6,$7
+NTH:	ANC	$0,$0
+	RTN	Z
+NT1:	PRE	ix,$6
+	LDI	$1,(ix+$31)
+	GRE	ix,$6
+	ANC	$1,$1
+	JR	NZ,NT1
+	SB	$0,$30
+	JR	NTH
+
+; COPYS: append the text at $6,$7, at most $14 characters, at $12,$13
+COPYS:	PRE	ix,$6
+	LDI	$0,(ix+$31)
+	GRE	ix,$6
+	ANC	$0,$0
+	RTN	Z
+	CAL	PUTC
+	SB	$14,$30
+	JR	NZ,COPYS
+	RTN
+
+; CLRW: clear $10,$11 (at least 2) bytes from $8,$9: a 0 in the first,
+; then a block move one byte up spreads it
+CLRW:	PST	ua,&H55		;IZ in bank 1 for the move
+	PRE	ix,$8
+	ST	$31,(ix+$31)
+	LDW	$0,$8
+	ADW	$0,$30
+	PRE	iz,$0
+	ADW	$8,$10
+	SBW	$8,$30
+	SBW	$8,$30
+	PRE	iy,$8		;the last source byte
+	BUP
+	PST	ua,&HD5
+	PRE	iz,&H0002
+	RTN
+
+; MENUD: the arrow moved: bands 1 and 3 only
+MENUD:	LDW	$8,BAND1
+	LDW	$10,&H00C0
+	CAL	CLRW
+	LDW	$8,BAND3
+	LDW	$10,&H00C0
+	CAL	CLRW
+	JP	DRMENU
+
+; CENTX: $0,$1 <- the column that centres the text at $6,$7, $1 dots a
+; character, on the 192-dot line
+CENTX:	PRE	ix,$6
+	LD	$2,$31
+CX1:	LDI	$0,(ix+$31)
+	ANC	$0,$0
+	JR	Z,CX2
+	AD	$2,$1
+	JR	CX1
+CX2:	LD	$0,$31
+CX3:	SBC	$2,&HC0
+	JR	NC,CX4
+	AD	$2,&H02
+	AD	$0,$30
+	JR	CX3
+CX4:	LD	$1,$31
+	RTN
+
+; BIGTXT: the text at $6,$7 in double-size letters (the ROM's font with
+; every dot doubled: 12 x 16 dots) from band 0, column $8,$9, into band 1
+BIGTXT:	PRE	ix,$6
+	LDI	$16,(ix+$31)
+	GRE	ix,$6
+	ANC	$16,$16
+	RTN	Z
+	PHSM	$9,4		;$6-$9
+	LDW	$2,CHBUF	;CHRPAT: character $16, 6 columns at $2,$3
+	LDW	$4,CHRPAT
+	CAL	ROMC4
+	PPSM	$6,4
+	LDW	$10,CHBUF
+	LD	$14,&H06
+BG1:	PRE	ix,$10
+	LDI	$0,(ix+$31)
+	GRE	ix,$10
+	LD	$2,$0
+	DID	$2		;the top 4 dots
+	CAL	DBLN
+	LD	$12,$2
+	LD	$2,$0
+	AN	$2,&H0F		;the bottom 4
+	CAL	DBLN
+	LD	$13,$2
+	PRE	ix,$8
+	STI	$12,(ix+$31)
+	ST	$12,(ix+$31)
+	LDW	$4,$8
+	LDW	$2,&H00C0	;the same columns in band 1
+	ADW	$4,$2
+	PRE	ix,$4
+	STI	$13,(ix+$31)
+	ST	$13,(ix+$31)
+	ADW	$8,$30
+	ADW	$8,$30
+	SB	$14,$30
+	JR	NZ,BG1
+	JR	BIGTXT
+
+; DBLN: $2 <- the 4 dots in $2 (bit 3 = top), each doubled
+DBLN:	LD	$3,$31
+	LDW	$4,DBLT
+	ADW	$4,$2
+	PRE	ix,$4
+	LD	$2,(ix+$31)
+	RTN
+DBLT:	DB	&H00,&H03,&H0C,&H0F,&H30,&H33,&H3C,&H3F,&HC0,&HC3,&HCC,&HCF,&HF0,&HF3,&HFC,&HFF
+
+MNOCLK:	DB	&H43,&H4C,&H4F,&H43,&H4B,&H20,&H4E,&H4F,&H54,&H20,&H53,&H45,&H54,&H3A,&H20,&H43,&H4F,&H4E,&H4E,&H45,&H43,&H54,&H20,&H54,&H48,&H45,&H20,&H50,&H43,0	;"CLOCK NOT SET: CONNECT THE PC"
+DAYS:	DB	&H4D,&H4F,&H4E,&H44,&H41,&H59,0	;MONDAY
+	DB	&H54,&H55,&H45,&H53,&H44,&H41,&H59,0	;TUESDAY
+	DB	&H57,&H45,&H44,&H4E,&H45,&H53,&H44,&H41,&H59,0	;WEDNESDAY
+	DB	&H54,&H48,&H55,&H52,&H53,&H44,&H41,&H59,0	;THURSDAY
+	DB	&H46,&H52,&H49,&H44,&H41,&H59,0	;FRIDAY
+	DB	&H53,&H41,&H54,&H55,&H52,&H44,&H41,&H59,0	;SATURDAY
+	DB	&H53,&H55,&H4E,&H44,&H41,&H59,0	;SUNDAY
+MONTHS:	DB	&H4A,&H41,&H4E,&H55,&H41,&H52,&H59,0	;JANUARY
+	DB	&H46,&H45,&H42,&H52,&H55,&H41,&H52,&H59,0	;FEBRUARY
+	DB	&H4D,&H41,&H52,&H43,&H48,0	;MARCH
+	DB	&H41,&H50,&H52,&H49,&H4C,0	;APRIL
+	DB	&H4D,&H41,&H59,0	;MAY
+	DB	&H4A,&H55,&H4E,&H45,0	;JUNE
+	DB	&H4A,&H55,&H4C,&H59,0	;JULY
+	DB	&H41,&H55,&H47,&H55,&H53,&H54,0	;AUGUST
+	DB	&H53,&H45,&H50,&H54,&H45,&H4D,&H42,&H45,&H52,0	;SEPTEMBER
+	DB	&H4F,&H43,&H54,&H4F,&H42,&H45,&H52,0	;OCTOBER
+	DB	&H4E,&H4F,&H56,&H45,&H4D,&H42,&H45,&H52,0	;NOVEMBER
+	DB	&H44,&H45,&H43,&H45,&H4D,&H42,&H45,&H52,0	;DECEMBER
+LOWEND:
+	DS	@PAD@		;up to &HF400 (the work buffers sit in here)
+
 	START	MAIN
 
-	JP	MAIN
+	JP	MAIN		;&HF400
 SIG:	DB	&H56,&H58,&H4D,&H4F,&H4E	;&HF403 "VXMON"
-VER:	DB	14		;&HF408 version
+VER:	DB	16		;&HF408 version
 BUILD:	DB	0,0		;&HF409 build id, filled in by build.ts
 SAVEIE:	DB	0		;&HF40B IE before MODE110 cleared it
-LASTCMD:DB	0		;command shown on the LCD
 SCRFLAG:DB	0		;1 = the screen changed since the PC last read it
 CMDLEN:	DB	0,0,0		;command and length, kept across a display call
-DIRTY:	DB	0		;1 = the activity line changed: redraw
+DIRTY:	DB	0		;1 = redraw the whole status screen with the next STATE
 ; What the status screen shows, gathered by STATE (NEWST) and as last
 ; drawn (SHOWN, 6 bytes on); a redraw happens when they differ.
 NEWST:	DB	0,0		;free bytes
@@ -81,8 +562,29 @@ SHOWN:	DB	0,0
 SAREAS:	DB	0,0
 SBATT:	DB	0
 SPCON:	DB	0
-ACTBUF:	DB	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0	;the activity line, 0-terminated
-	DB	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+; The program menu on the calculator's own keys: <- and -> move the arrow
+; under the P0-P9 dots, the title line names the program, EXE runs it.
+SEL:	DB	9		;the area the arrow points at (P9: the monitor's title)
+RUNOK:	DB	0		;1 = the selected area holds a program EXE can run
+; Keys (bit 0 <-, 1 ->, 2 EXE): as last read, the scans left until that
+; counts as settled, and the settled state
+KRAW:	DB	0
+KCNT:	DB	0
+KPREV:	DB	0
+; The clock (set by SETTIME, in this order), then the idle counters
+TSEC:	DB	0
+TMIN:	DB	0
+THOUR:	DB	0
+TDAY:	DB	1
+TMON:	DB	1
+TYEAR:	DB	0,0
+TWDAY:	DB	0		;0 = Monday
+TVALID:	DB	0		;1 = the PC has set the time since the start
+LASTTM:	DB	0		;TM's seconds when last counted
+IDLES:	DB	0		;seconds without keys or the PC (up to 255)
+QUIET:	DB	0		;seconds since the PC's last request (up to 255)
+CLOCK:	DB	0		;1 = the desk clock is showing
+SHOWNM:	DB	0		;the minute the screen shows
 
 ;---------------------------------------------------------------
 ; Entry from MODE110: its stack frame holds the return address and,
@@ -95,6 +597,15 @@ MAIN:	PPSW	$2		;MODE110's return address (not used)
 	ST	$4,(ix+$31)
 	PST	ie,&H00		;interrupts stay off: we poll the UART
 	PST	ua,&HD5		;code, stack, IX in bank 1; IZ in the I/O bank
+	PRE	ix,SEL		;the arrow starts at P9
+	LD	$0,&H09
+	ST	$0,(ix+$31)
+	PRE	ix,KRAW		;count every key as held, so one still down
+	LD	$0,&H07		;from starting (EXE after MODE110) does nothing
+	STI	$0,(ix+$31)
+	STI	$31,(ix+$31)
+	ST	$0,(ix+$31)
+	CAL	CLKINIT
 	CAL	UINIT
 	CAL	SCRINIT		;the status screen
 
@@ -145,11 +656,9 @@ PAYEND:	LD	$24,$16		;the checksum we computed
 	SBC	$0,$25
 	JR	NZ,BADCK
 
-	SBC	$18,&H09	;SCROLL and SHOW draw the screen themselves:
-	JP	Z,CSCROLL	;no status redraw in between
-	SBC	$18,&H0A
-	JP	Z,CSHOW
-	CAL	SHOWCMD		;LCD: what is happening (only when it changes)
+	CAL	PCACT		;not idle; the desk clock gives way
+	SBC	$18,&H0A	;SHOW draws the screen itself:
+	JP	Z,CSHOW		;no status redraw in between
 	CAL	STATE		;redraw if anything shown has changed
 
 	SBC	$18,&H01
@@ -168,6 +677,8 @@ PAYEND:	LD	$24,$16		;the checksum we computed
 	JP	Z,CRUN
 	SBC	$18,&H08
 	JP	Z,CHELLO
+	SBC	$18,&H0B
+	JP	Z,CSETT
 	LD	$19,&H03	;unknown command
 	JR	ERRREP
 
@@ -246,7 +757,7 @@ WROK:	PRE	ix,BUF
 	SBW	$22,$30		;byte count = length - 2
 	SBW	$22,$30
 	PST	ua,&H55		;IZ in bank 1 too, for the copy
-	PRE	iz,&HFF02	;source: BUF+2
+	PRE	iz,BUF2		;source: BUF+2
 	PRE	ix,$2		;destination
 WR1:	LD	$0,$22
 	OR	$0,$23
@@ -360,77 +871,10 @@ CHELLO:	SBC	$20,$30
 	LD	$0,(ix+$31)
 	PRE	ix,PCON
 	ST	$0,(ix+$31)
-	CAL	STATE
-	LD	$19,$31
-	XRW	$26,$26
-	CAL	REPLY
-	JP	IDLE
-
-;---------------------------------------------------------------
-; 09 SCROLL step, addr, count: per column, shift the whole dot image one
-; byte left (BUP, &H123D-&H153B -> &H123C; each band's first column
-; slides into the previous band's last, which is then overwritten), put
-; the 4 new bytes from addr in the last column of each band, and every
-; step columns copy the image to the LCD (DOTDS). The picture is already
-; in RAM, so frames come at an even pace.
-;---------------------------------------------------------------
-CSCROLL:SBC	$20,&H05
-	JP	NZ,BADLEN
-	ANC	$21,$21
-	JP	NZ,BADLEN
-	PRE	ix,BUF
-	LDI	$15,(ix+$31)	;columns a frame
-	LDI	$12,(ix+$31)	;the first column
-	LDI	$13,(ix+$31)
-	LDI	$24,(ix+$31)	;number of columns
-	LD	$25,(ix+$31)
-	ANC	$15,$15
-	JR	NZ,SCL0
-	LD	$15,$30
-SCL0:	LD	$0,$24
-	OR	$0,$25
-	JP	Z,SCL9
-	LD	$16,$31		;columns since the last frame
-SCL1:	PST	ua,&H55		;IZ in bank 1 for the shift
-	PRE	ix,&H123D
-	PRE	iz,&H123C
-	PRE	iy,&H153B
-	BUP
-	PRE	ix,$12
-	LDI	$0,(ix+$31)
-	LDI	$1,(ix+$31)
-	LDI	$2,(ix+$31)
-	LDI	$3,(ix+$31)
-	GRE	ix,$12
-	PRE	ix,&H12FB	;the last column of each band
-	ST	$0,(ix+$31)
-	PRE	ix,&H13BB
-	ST	$1,(ix+$31)
-	PRE	ix,&H147B
-	ST	$2,(ix+$31)
-	PRE	ix,&H153B
-	ST	$3,(ix+$31)
-	PST	ua,&HD5
-	PRE	iz,&H0002
-	AD	$16,$30
-	SBW	$24,$30		;the last column always shows
-	JR	Z,SCL2
-	SBC	$16,$15
-	JR	C,SCL3
-SCL2:	LD	$16,$31
-	PHSM	$16,5		;$12-$16 (the ROM may use any register)
-	PHSW	$25		;and the count
-	LDW	$2,DOTDS
-	CAL	ROMCALL
-	PPSW	$24
-	PPSM	$12,5
-SCL3:	LD	$0,$24
-	OR	$0,$25
-	JR	NZ,SCL1
-SCL9:	PRE	ix,LASTCMD	;the next other command redraws the status
-	LD	$0,&H09
-	ST	$0,(ix+$31)
-	CAL	SCRSET
+	SBC	$0,&H02
+	JR	NZ,HL1
+	CAL	BEEPLO
+HL1:	CAL	STATE
 	LD	$19,$31
 	XRW	$26,$26
 	CAL	REPLY
@@ -468,7 +912,15 @@ CSHOW:	SBC	$20,&H06
 	PRE	iz,&H0002
 SH2:	LDW	$2,DOTDS
 	CAL	ROMCALL
-	JP	SCL9
+	JR	SHWEND
+SHWEND:	PRE	ix,DIRTY	;the next other command redraws the status
+	ST	$30,(ix+$31)
+	CAL	SCRSET
+	LD	$19,$31
+	XRW	$26,$26
+	CAL	REPLY
+	JP	IDLE
+
 
 ;---------------------------------------------------------------
 ; 06 QUIT: reply, let it go out, then leave through END's code
@@ -476,14 +928,7 @@ SH2:	LDW	$2,DOTDS
 CQUIT:	LD	$19,$31
 	XRW	$26,$26
 	CAL	REPLY
-	CAL	TXIDLE		;last byte handed to the UART
-	LDW	$10,&H0200	;then about 2 byte times for it to go out
-QD:	SBW	$10,$30
-	JR	NZ,QD
-EXIT:	LDW	$2,&H8342	;ROM: reset the gate array (UART off), as CLOSE does
-	CAL	RCALLIO
-	LDW	$2,&H2ADF	;ROM: clear the screen
-	CAL	RCALL
+EXIT:	CAL	LEAVE
 	PRE	ix,SAVEIE
 	LD	$0,(ix+$31)
 	PST	ie,$0		;IE as it was before MODE110
@@ -510,11 +955,7 @@ CRUN:	SBC	$20,$30		;one byte: the area
 	LD	$19,$31
 	XRW	$26,$26
 	CAL	REPLY
-	CAL	TXIDLE
-	LDW	$10,&H0200	;let the reply go out
-RN1:	SBW	$10,$30
-	JR	NZ,RN1
-	LD	$4,$22		;$4,$5 <- &H18A7 + 2 * area
+RUNAREA:LD	$4,$22		;$4,$5 <- &H18A7 + 2 * area (EXE on the menu comes here)
 	AD	$4,$4
 	LD	$5,$31
 	LDW	$2,&H18A7
@@ -526,10 +967,7 @@ RN1:	SBW	$10,$30
 	STI	$5,(ix+$31)
 	STI	$31,(ix+$31)	;&H16CB NOWLN
 	ST	$31,(ix+$31)
-	LDW	$2,&H8342	;UART off
-	CAL	RCALLIO
-	LDW	$2,&H2ADF	;clear the screen
-	CAL	RCALL
+	CAL	LEAVE
 	PRE	ix,SAVEIE
 	LD	$0,(ix+$31)
 	PST	ie,$0		;IE as it was before MODE110
@@ -537,6 +975,17 @@ RN1:	SBW	$10,$30
 	XRW	$17,$17		;start line 0: the first line
 	PST	ua,&H54		;takes effect after the next fetch
 	JP	&H3538		;RUN, after its syntax checks
+
+; LEAVE: let the last reply byte go out, switch the UART off with the
+; ROM's gate-array reset (&H8342, as CLOSE does) and clear the screen
+LEAVE:	CAL	TXIDLE		;last byte handed to the UART
+	LDW	$10,&H0200	;then about 2 byte times for it to go out
+LV1:	SBW	$10,$30
+	JR	NZ,LV1
+	LDW	$2,&H8342
+	CAL	RCALLIO
+	LDW	$2,&H2ADF
+	JP	RCALL
 
 ;---------------------------------------------------------------
 ; REPLY: send 5A, status $19, length $26,$27, then $26,$27 bytes from
@@ -575,6 +1024,25 @@ RP2:	PST	ua,&HD5
 	CAL	PUTB
 	LD	$0,$17
 	JR	PUTB
+
+;---------------------------------------------------------------
+; BEEPLO: a low beep, about 440 Hz for 0.2 s: the buzzer bits of port PD
+; (7-6, at medium volume) toggled in a timed loop, as MUSIC does. One half
+; cycle is about 60 + 21 x &H2E CPU cycles at 921.6 kHz
+BEEPLO:	GPO	$17		;PD as it was, for afterwards
+	LD	$16,$17
+	AN	$16,&H7F
+	OR	$16,&H40
+	LDW	$4,&H00B0	;176 half cycles
+BP1:	XR	$16,&HC0
+	PST	pd,$16
+	LD	$6,&H2E
+BP2:	SB	$6,$30
+	JR	NZ,BP2
+	SBW	$4,$30
+	JR	NZ,BP1
+	PST	pd,$17
+	RTN
 
 ;---------------------------------------------------------------
 ; SCRSET: note that the screen changed
@@ -644,7 +1112,7 @@ GETCK:	CAL	GETB
 	RTN
 
 ; WAITA5: wait for the start of a request, with no timeout. Holding
-; BRK leaves the monitor.
+; BRK leaves the monitor; <-, -> and EXE work the program menu (KACT).
 WAITA5:	CAL	STAT
 	ANC	$0,&H02
 	JR	NZ,WA2
@@ -652,6 +1120,30 @@ WAITA5:	CAL	STAT
 	GRE	ky,$0		;BRK = bit 7
 	ANC	$0,&H80
 	JP	NZ,EXIT
+	CAL	TICK		;the clock
+	CAL	KEYS		;$4 <- the menu keys held
+	ANC	$15,$15		;a byte came in meanwhile: take it at once
+	JR	NZ,WA2		;($0 = the UART status)
+	PRE	ix,KRAW
+	LD	$5,(ix+$31)
+	ST	$4,(ix+$31)
+	SBC	$5,$4
+	JR	Z,WA4
+	LD	$5,&H0A		;changed: it counts after 10 steady scans
+	ST	$5,(ix+$30)	;(about 10 ms), so bounce can't step twice
+	JR	WAITA5
+WA4:	LD	$5,(ix+$30)	;KCNT
+	ANC	$5,$5
+	JR	Z,WAITA5	;settled and dealt with already
+	SB	$5,$30
+	ST	$5,(ix+$30)
+	JR	NZ,WAITA5
+	LD	$5,(ix+&H02)	;settled now: the keys newly down
+	ST	$4,(ix+&H02)
+	XR	$5,&HFF
+	AN	$5,$4
+	JR	Z,WAITA5
+	CAL	KEYACT
 	JR	WAITA5
 WA2:	ANC	$0,&H38		;a bad byte while idle: clear the error, skip it
 	JR	Z,WA3
@@ -662,6 +1154,81 @@ WA3:	LD	$0,(iz+$31)
 	SBC	$0,&HA5
 	JR	NZ,WAITA5
 	RTN
+
+;---------------------------------------------------------------
+; KEYS: $4 <- the menu keys held: bit 0 <- (line 3, &H10), bit 1 ->
+; (line 2, &H08), bit 2 EXE (line 9, KY bit 14). The UART is checked
+; before each line; if a byte is waiting it returns at once with $15 = 1
+; and $0 = the UART status ($4 is then not valid): at 9600 baud the next
+; byte follows about 1 ms after the A5, so it must be read promptly.
+;---------------------------------------------------------------
+KEYS:	LD	$15,$31
+	LD	$4,$31
+	LD	$2,&H03
+	CAL	KROW
+	RTN	NZ		;a byte is waiting
+	ANC	$0,&H10
+	JR	Z,KS1
+	OR	$4,&H01
+KS1:	LD	$2,&H02
+	CAL	KROW
+	RTN	NZ
+	ANC	$0,&H08
+	JR	Z,KS2
+	OR	$4,&H02
+KS2:	LD	$2,&H09
+	CAL	KROW
+	RTN	NZ
+	ANC	$1,&H40
+	RTN	Z
+	OR	$4,&H04
+	RTN
+; KROW: $0,$1 <- KY with key line $2 driven (Z set), unless a byte is
+; waiting: then NZ, $15 = 1 and $0 = the UART status
+KROW:	CAL	STAT
+	ANC	$0,&H02
+	JR	Z,KR1
+	LD	$15,$30
+	RTN
+KR1:	PST	ia,$2
+	GRE	ky,$0
+	RTN
+
+; KACT: act on the keys just pressed ($5). <- and -> move the arrow
+; (round from P0 to P9 and back) and redraw; EXE runs the selected area
+; once the key is let go, if it holds a program (not P9, the launcher).
+KACT:	PRE	ix,SEL
+	LD	$0,(ix+$31)
+	ANC	$5,&H01
+	JR	Z,KA1
+	SB	$0,$30
+	JR	NC,KA3
+	LD	$0,&H09
+	JR	KA3
+KA1:	ANC	$5,&H02
+	JR	Z,KA4
+	AD	$0,$30
+	SBC	$0,&H0A
+	JR	C,KA3
+	LD	$0,$31
+KA3:	ST	$0,(ix+$31)
+	JP	MENUD		;not through STATE: the arrow and the name aren't
+				;flagged as a screen change, so the PC doesn't read them
+KA4:	PRE	ix,RUNOK
+	LD	$0,(ix+$31)
+	ANC	$0,$0
+	RTN	Z
+	LD	$2,&H09		;wait for EXE to be let go, so the program
+KA5:	PST	ia,$2		;doesn't see it
+	GRE	ky,$0
+	ANC	$1,&H40
+	JR	NZ,KA5
+	LDW	$10,&H0800	;and for it to stop bouncing (about 45 ms)
+KA6:	SBW	$10,$30
+	JR	NZ,KA6
+	PRE	ix,SEL
+	LD	$22,(ix+$31)
+	JP	RUNAREA		;leaves for BASIC: never returns
 
 ;---------------------------------------------------------------
 ; UINIT: the hardware part of the ROM's RSOPN (&H84EC) for 8N1 with
@@ -742,91 +1309,25 @@ RC4:	LDW	$0,&H5323
 ;   band 0  link + 9600 | PC attached | memory: free bytes + use bar +
 ;           the monitor's block (M) | battery
 ;   band 1  VX-4 MONITOR Vn                         BRK=QUIT
-;   band 2  the current command and its address
-;   band 3  P0-P9: a filled dot for each area holding a program
+;           (with the arrow on P0-P8: that program's name, EXE=RUN)
+;   band 2  the date and time (DTLINE), redrawn each minute
+;   band 3  P0-P9: a filled dot for each area holding a program, and
+;           the menu arrow at the selected one
 ; STATE gathers what the screen shows and redraws only when that has
 ; changed, so an idle link stays quiet and transfers aren't slowed.
 ;---------------------------------------------------------------
 LEDTP:	EQU	&H123C
+LEDTP1:	EQU	&H123D
 BAND1:	EQU	&H12FC
 BAND2:	EQU	&H13BC
+BAND3:	EQU	&H147C
 DOTDS:	EQU	&H930F		;ROM: copy LEDTP to the LCD
 CHRPAT:	EQU	&H0336		;ROM: 6-column dot pattern of $16 at $2,$3
 
 ; SCRINIT: the first screen
-SCRINIT:PRE	ix,LASTCMD
-	ST	$31,(ix+$31)
-	LDW	$6,MREADY
-	LD	$10,$31
-	CAL	SETACT
-	JP	STATE
-
-; SHOWCMD: if command $18 differs from the last one shown, set the
-; activity line to its name and the address in the request. Keeps $18,
-; $20, $21.
-SHOWCMD:PRE	ix,LASTCMD
-	LD	$0,(ix+$31)
-	SBC	$0,$18
-	RTN	Z
-	ST	$18,(ix+$31)
-	LDW	$6,MINFO	;message and where its address is in BUF
-	SBC	$18,&H01
-	JR	Z,SC2
-	PRE	ix,&HFF01	;READ: bank, then the address
-	LDW	$6,MREAD
-	SBC	$18,&H02
-	JR	Z,SC1
-	PRE	ix,BUF		;WRITE, MOVE, CALL: address first
-	LDW	$6,MWRITE
-	SBC	$18,&H03
-	JR	Z,SC1
-	LDW	$6,MMOVE
-	SBC	$18,&H04
-	JR	Z,SC1
-	LDW	$6,MCALL
-	SBC	$18,&H05
-	JR	Z,SC1
-	LDW	$6,MQUIT
-	SBC	$18,&H06
-	JR	Z,SC2
-	LDW	$6,MRUN
-	SBC	$18,&H07
-	JR	Z,SC2
-	LDW	$6,MHELLO
-	JR	SC2
-SC1:	LDI	$8,(ix+$31)
-	LDI	$9,(ix+$31)
-	LD	$10,$30		;show the address
-	JR	SETACT
-SC2:	LD	$10,$31
-
-; SETACT: the activity text: message $6,$7, then " &H" and the address
-; $8,$9 if $10 is non-zero. Marks the screen for a redraw.
-SETACT:	LDW	$12,ACTBUF
-SA1:	PRE	ix,$6
-	LDI	$0,(ix+$31)
-	GRE	ix,$6
-	ANC	$0,$0
-	JR	Z,SA2
-	CAL	PUTC
-	JR	SA1
-SA2:	ANC	$10,$10
-	JR	Z,SA3
-	LD	$0,&H20
-	CAL	PUTC
-	LD	$0,&H26		;&
-	CAL	PUTC
-	LD	$0,&H48		;H
-	CAL	PUTC
-	LD	$0,$9
-	CAL	PUTHEX
-	LD	$0,$8
-	CAL	PUTHEX
-SA3:	LD	$0,$31
-	CAL	PUTC
-	PRE	ix,DIRTY
+SCRINIT:PRE	ix,DIRTY
 	ST	$30,(ix+$31)
-	RTN
+	JP	STATE
 
 ; PUTC: append $0 at $12,$13
 PUTC:	PRE	ix,$12
@@ -834,12 +1335,7 @@ PUTC:	PRE	ix,$12
 	GRE	ix,$12
 	RTN
 
-; PUTHEX: append $0 as two hex digits (DID shifts right 4; DIU left)
-PUTHEX:	LD	$11,$0
-	DID	$0
-	CAL	PUTDIG
-	LD	$0,$11
-	AN	$0,&H0F
+; PUTDIG: append the digit $0
 PUTDIG:	AD	$0,&H30
 	SBC	$0,&H3A
 	JR	C,PUTC
@@ -911,12 +1407,10 @@ ST9:	PRE	ix,CMDLEN
 	LD	$21,(ix+$31)
 	RTN
 
-; DRAW: the whole screen from SHOWN and ACTBUF
-DRAW:	PRE	ix,LEDTP	;clear the dot image
-	LDW	$0,&H0300
-DR1:	STI	$31,(ix+$31)
-	SBW	$0,$30
-	JR	NZ,DR1
+; DRAW: the whole status screen from SHOWN, the menu and the clock
+DRAW:	LDW	$8,LEDTP	;clear the dot image
+	LDW	$10,&H0300
+	CAL	CLRW
 	LDW	$8,LEDTP	;band 0: link and the speed
 	LDW	$6,ILINK
 	LD	$5,&H09
@@ -960,15 +1454,28 @@ DR2:	LD	$5,&H09
 	LDW	$6,IBATOK
 DR3:	LD	$5,&H0D
 	CAL	BLIT
-	LDW	$8,BAND1	;band 1: title, and how to leave
+	CAL	DTLINE		;band 2: the date and time
+; MENUD comes in here after clearing bands 1 and 3: the arrow moved
+DRMENU:	PRE	ix,RUNOK	;band 1: the title, or the selected program
+	ST	$31,(ix+$31)
 	LDW	$6,MTITLE
+	PRE	ix,SEL
+	LD	$0,(ix+$31)
+	SBC	$0,&H09
+	JR	Z,DR6
+	CAL	GETNAME
+	LDW	$6,NAMEBUF
+DR6:	LDW	$8,BAND1
 	CAL	TEXT
-	LDW	$8,&H138C	;band 1, x = 144
+	LDW	$8,&H138C	;band 1, x = 144: how to leave
 	LDW	$6,MBRK
-	CAL	TEXT
-	LDW	$8,BAND2	;band 2: what is happening
-	LDW	$6,ACTBUF
-	CAL	TEXT
+	PRE	ix,RUNOK
+	LD	$0,(ix+$31)
+	ANC	$0,$0
+	JR	Z,DR7
+	LDW	$8,&H1392	;x = 150: or how to run it
+	LDW	$6,MEXE
+DR7:	CAL	TEXT
 	LDW	$8,&H1483	;band 3, x = 7: P0-P9
 	PRE	ix,SAREAS
 	LDI	$12,(ix+$31)
@@ -990,6 +1497,18 @@ DR5:	LD	$5,&H05
 	ADW	$10,$10
 	SB	$14,$30
 	JR	NZ,DR4
+	LDW	$8,&H147E	;band 3, x = 2 + 19 * SEL: the menu arrow
+	PRE	ix,SEL
+	LD	$14,(ix+$31)
+	LDW	$0,&H0013
+DR8:	ANC	$14,$14
+	JR	Z,DR9
+	ADW	$8,$0
+	SB	$14,$30
+	JR	DR8
+DR9:	LDW	$6,IARROW
+	LD	$5,&H03
+	CAL	BLIT
 	LDW	$2,DOTDS	;show it
 	JP	ROMCALL
 
@@ -1016,12 +1535,16 @@ SDIG:	LD	$6,$0
 	ADW	$8,$30
 	RTN
 
-; SNUM: $2,$3 in small decimal digits at $8,$9, no leading zeros
-SNUM:	LDW	$12,DIVS
+; SNUM: $2,$3 in small decimal digits at $8,$9, no leading zeros.
+; TNUM: the same as text appended at $12,$13 (for the menu).
+TNUM:	LD	$25,$30
+	JR	SN0
+SNUM:	LD	$25,$31
+SN0:	LDW	$20,DIVS
 	LD	$17,$31		;no digit printed yet
-SN1:	PRE	ix,$12
+SN1:	PRE	ix,$20
 	LDIW	$14,(ix+$31)	;the next power of ten
-	GRE	ix,$12
+	GRE	ix,$20
 	LD	$16,$31
 SN2:	SBCW	$2,$14
 	JR	C,SN3
@@ -1036,44 +1559,39 @@ SN3:	ANC	$16,$16
 	JR	NZ,SN5
 SN4:	LD	$17,$30
 	LD	$0,$16
-	CAL	SDIG
+	ANC	$25,$25
+	JR	Z,SN6
+	CAL	PUTDIG
+	JR	SN5
+SN6:	CAL	SDIG
 SN5:	SBCW	$14,$30
 	JR	NZ,SN1
 	RTN
 DIVS:	DB	&H10,&H27,&HE8,&H03,&H64,&H00,&H0A,&H00,&H01,&H00	;10000 1000 100 10 1
 
 ; GAUGE: memory use as a bar at x = 102: 46 steps over the space from
-; P0 to RAMTOP (q bytes a step); free / q steps are left empty, the rest
-; (the programs and files) filled
+; P0 to RAMTOP; 46 x free / space steps are left empty, the rest (the
+; programs and files) filled. The division is done as a line is drawn:
+; add free to a running total 46 times, taking space off whenever it
+; reaches it (a total that overflows 16 bits has reached it too).
 GAUGE:	PRE	ix,&H18D1
 	LDIW	$0,(ix+$31)	;RAMTOP
 	PRE	ix,&H18A7
 	LDIW	$2,(ix+$31)	;P0
 	SBW	$0,$2		;program and file space
+	PRE	ix,SHOWN
+	LDIW	$2,(ix+$31)	;free
 	XRW	$4,$4
-	LDW	$6,&H002E
-GA1:	SBCW	$0,$6
+	LD	$10,&H2E	;steps filled
+	LD	$11,$10
+GA1:	ADW	$4,$2
 	JR	C,GA2
-	SBW	$0,$6
-	ADW	$4,$30
-	JR	GA1
-GA2:	PRE	ix,SHOWN
-	LDIW	$0,(ix+$31)	;free
-	LD	$10,$31
-	LD	$2,$4
-	OR	$2,$5
-	JR	NZ,GA3
-	LD	$10,&H2E
-	JR	GA5
-GA3:	SBCW	$0,$4
-	JR	C,GA5
-	SBW	$0,$4
-	AD	$10,$30
-	SBC	$10,&H2E
+	SBCW	$4,$0
 	JR	C,GA3
-GA5:	LD	$0,&H2E	;fill the used part: 46 - free steps
-	SB	$0,$10
-	LD	$10,$0
+GA2:	SBW	$4,$0
+	SB	$10,$30		;one more step free
+GA3:	SB	$11,$30
+	JR	NZ,GA1
 	PRE	ix,&H12A2	;x = 102
 	LD	$0,&H7C
 	STI	$0,(ix+$31)
@@ -1105,18 +1623,78 @@ TEXT:	PRE	ix,$6
 	ADW	$8,$0
 	JR	TEXT
 
+; GETNAME: NAMEBUF <- the name of area SEL (0-8): the text of a REM or '
+; that starts its first line (as in 1 REM BLACKJACK; REM is the token
+; 04 A9), up to 23 characters; without one "nnn BYTES"; "EMPTY" for an
+; empty area. RUNOK <- 1 when the area holds a program.
+GETNAME:PRE	ix,SEL
+	LD	$4,(ix+$31)
+	AD	$4,$4
+	LD	$5,$31
+	LDW	$2,&H18A7
+	ADW	$4,$2
+	PRE	ix,$4
+	LDIW	$2,(ix+$31)	;where it starts
+	LDIW	$6,(ix+$31)	;where the next one starts
+	SBW	$6,$2		;its size
+	LDW	$12,NAMEBUF
+	SBCW	$6,$30		;1 byte: empty
+	JR	NZ,GN1
+	LDW	$6,MEMPTY
+	JR	COPYZ
+GN1:	PRE	ix,RUNOK
+	ST	$30,(ix+$31)
+	PRE	ix,$2
+	LDI	$0,(ix+$31)	;the line's length
+	LDI	$0,(ix+$31)	;and number
+	LDI	$0,(ix+$31)
+GN2:	LDI	$0,(ix+$31)	;skip spaces
+	SBC	$0,&H20
+	JR	Z,GN2
+	SBC	$0,&H02		;'
+	JR	Z,GN4
+	SBC	$0,&H04		;REM
+	JR	NZ,GN8
+	LDI	$0,(ix+$31)
+	SBC	$0,&HA9
+	JR	NZ,GN8
+GN4:	LD	$14,$31		;characters so far
+GN5:	LDI	$0,(ix+$31)	;skip spaces
+	SBC	$0,&H20
+	JR	Z,GN5
+GN6:	SBC	$0,&H20		;stop at the end of the line (00), a colon
+	JR	C,GN7		;(01) or any other code
+	GRE	ix,$10
+	CAL	PUTC
+	PRE	ix,$10
+	AD	$14,$30
+	SBC	$14,&H17	;23 characters fit before EXE=RUN
+	JR	NC,GN7
+	LDI	$0,(ix+$31)
+	JR	GN6
+GN7:	ANC	$14,$14
+	JR	Z,GN8		;an empty comment: use the fallback
+	LD	$0,$31
+	JR	PUTC
+GN8:	LDW	$12,NAMEBUF	;"nnn BYTES" (the arrow shows which area)
+	LDW	$2,$6
+	CAL	TNUM
+	LDW	$6,MBYTES
+; COPYZ: append the 0-terminated text at $6,$7 (and its 0) at $12,$13
+COPYZ:	PRE	ix,$6
+	LDI	$0,(ix+$31)
+	GRE	ix,$6
+	CAL	PUTC
+	ANC	$0,$0
+	JR	NZ,COPYZ
+	RTN
+
 ; Texts (0-terminated; plain ASCII)
 MTITLE:	DB	&H56,&H58,&H2D,&H34,&H20,&H4D,&H4F,&H4E,&H49,&H54,&H4F,&H52,&H20,&H56
 MTVER:	DB	&H3F,&H3F,0	;"VX-4 MONITOR V??", the ?? set to the version by build.ts
 MBRK:	DB	&H42,&H52,&H4B,&H3D,&H51,&H55,&H49,&H54,0	;"BRK=QUIT"
-MREADY:	DB	&H52,&H45,&H41,&H44,&H59,0		;"READY"
-MINFO:	DB	&H49,&H4E,&H46,&H4F,0			;"INFO"
-MREAD:	DB	&H52,&H45,&H41,&H44,0			;"READ"
-MWRITE:	DB	&H57,&H52,&H49,&H54,&H45,0		;"WRITE"
-MMOVE:	DB	&H4D,&H4F,&H56,&H45,0			;"MOVE"
-MCALL:	DB	&H43,&H41,&H4C,&H4C,0			;"CALL"
-MQUIT:	DB	&H51,&H55,&H49,&H54,0			;"QUIT"
-MRUN:	DB	&H52,&H55,&H4E,0			;"RUN"
-MHELLO:	DB	&H50,&H43,&H20,&H4C,&H49,&H4E,&H4B,0	;"PC LINK"
+MEXE:	DB	&H45,&H58,&H45,&H3D,&H52,&H55,&H4E,0	;"EXE=RUN"
+MEMPTY:	DB	&H45,&H4D,&H50,&H54,&H59,0		;"EMPTY"
+MBYTES:	DB	&H20,&H42,&H59,&H54,&H45,&H53,0		;" BYTES"
 
 	INCLUDE	GLYPHS		;icons and small digits, generated by glyphs.py

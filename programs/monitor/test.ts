@@ -56,17 +56,13 @@ const c1 = transact(0x02, [1, 0x3c, 0x12, 0, 1]);
 const c2 = transact(0x02, [1, 0x3c, 0x13, 0, 1]);
 check('reading the dot image clears it; the next READ shows no change', !c1.changed && !c2.changed, `${c1.changed} ${c2.changed}`);
 const c3 = transact(0x01);
-check('a new command type redraws the screen: flagged again', c3.changed);
-const c3b = transact(0x02, [1, 0x3c, 0x12, 0, 1]);
-const c4 = transact(0x01);
-check('a READ of the screen picks up its own redraw (clear); switching back to INFO redraws (flagged)',
-  !c3b.changed && c4.changed, `read reply ${c3b.changed}, INFO after ${c4.changed}`);
+check('another command type no longer redraws the screen (no activity line)', !c3.changed);
 r = transact(0x01);
 const sysvars = sess.getMemory(0x1895, 62);
 check('INFO returns &H1895-&H18D2', r.status === 0 && eq(r.data, sysvars), `status ${r.status}, ${r.data.length} bytes`);
 
 r = transact(0x02, [1, 0x03, 0xf4, 8, 0]);
-check('READ the signature and build id', r.status === 0 && eq(r.data, [0x56, 0x58, 0x4d, 0x4f, 0x4e, 14, id & 0xff, id >> 8]), hex(r.data));
+check('READ the signature and build id', r.status === 0 && eq(r.data, [0x56, 0x58, 0x4d, 0x4f, 0x4e, 16, id & 0xff, id >> 8]), hex(r.data));
 
 const pattern = Array.from({ length: 200 }, (_, i) => (i * 37 + 11) & 0xff);
 r = transact(0x03, [0x00, 0x80, ...pattern]);
@@ -92,7 +88,7 @@ check('READ of 257 bytes refused', r.status === 4, `status ${r.status}`);
 const bad = packet(0xa5, 0x01, []); bad[bad.length - 1] ^= 0xff;
 r = transact(0, [], bad);
 check('bad checksum detected', r.status === 1, `status ${r.status}`);
-r = transact(0x0b);
+r = transact(0x0c);
 check('unknown command', r.status === 3, `status ${r.status}`);
 // SHOW: 4 bytes from RAM at the end of band 0 and the start of band 1; the rest stays
 { transact(0x03, [0x10, 0xa0, 0xde, 0xad, 0xbe, 0xef]);
@@ -104,19 +100,10 @@ check('unknown command', r.status === 3, `status ${r.status}`);
     `${hex(img.slice(190, 194))}, ${changed} other bytes changed`);
   r = transact(0x0a, [0x10, 0xa0, 0, 3, 2, 0]);
   check('SHOW refuses to write past the dot image', r.status !== 0, `status ${r.status}`); }
-// SCROLL: 4 columns with known bytes, written to RAM first, 2 columns a frame
-{ const cols = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xf0, 0x0f];
-  transact(0x03, [0x00, 0xa0, ...cols]);
-  const c0 = cycles();
-  r = transact(0x09, [2, 0x00, 0xa0, 4, 0]);
-  const ms = (cycles() - c0) / (def.XTAL);
-  const img = sess.getMemory(0x123c, 768);
-  const band = (b: number) => Array.from(img.slice(b * 192 + 188, b * 192 + 192));
-  const want = (b: number) => [cols[b], cols[4 + b], cols[8 + b], cols[12 + b]];
-  check('SCROLL brings the columns in on the right of every band', r.status === 0 && [0, 1, 2, 3].every(b => eq(band(b), want(b))),
-    `band 0 ends ${hex(band(0))}; ${ms.toFixed(0)} ms for 4 columns`);
-  r = transact(0x02, [1, 0x00, 0x70, 1, 0]);
-  check('the next command redraws the status screen', r.changed, `flag ${r.changed}`); }
+r = transact(0x09);
+check('SCROLL (gone since version 15) is an unknown command', r.status === 3, `status ${r.status}`);
+r = transact(0x02, [1, 0x00, 0x70, 1, 0]);
+check('the next command after SHOW redraws the status screen', r.changed, `flag ${r.changed}`);
 r = transact(0, [], [0x00, 0x13, 0x5a, ...packet(0xa5, 0x01, [])]); // junk before A5
 check('resync after junk', r.status === 0 && r.data.length === 62, `status ${r.status}`);
 r = transact(0, [], [0xa5, 0x02, 0x05]); // stalls mid-packet
@@ -134,9 +121,9 @@ const firstDiff = (a: Uint8Array, b: number[]) => { const i = b.findIndex((x, k)
 check('MOVE up 16 bytes, overlapping', r.status === 0 && eq(sess.getMemory(0x9010, 300), block), `status ${r.status}; ${firstDiff(sess.getMemory(0x9010, 300), block)}`);
 r = transact(0x04, [...w16(0x9010), ...w16(0x9000), ...w16(300)]);
 check('MOVE back down 16 bytes, overlapping', r.status === 0 && eq(sess.getMemory(0x9000, 300), block), `status ${r.status}`);
-{ const c0 = cycles(); r = transact(0x04, [...w16(0x5000), ...w16(0x5100), ...w16(40000)]);
+{ const c0 = cycles(); r = transact(0x04, [...w16(0x5000), ...w16(0x5100), ...w16(30000)]);
   const secs = (cycles() - c0) / (def.XTAL * 1000);
-  check('MOVE of 40000 bytes, upwards', r.status === 0, `${secs.toFixed(2)} s including the packets`); }
+  check('MOVE of 30000 bytes, upwards', r.status === 0, `${secs.toFixed(2)} s including the packets`); }
 r = transact(0x04, [...w16(0x9000), ...w16(0xa000), ...w16(0)]);
 check('MOVE of 0 bytes', r.status === 0);
 r = transact(0x04, [...w16(0x9000), ...w16(0xa000)]);
