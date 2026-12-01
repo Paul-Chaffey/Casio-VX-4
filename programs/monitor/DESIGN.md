@@ -12,12 +12,16 @@ the ROM. No on-calculator user interface beyond a status line.
 
 ## Where it lives
 
-- **Code and buffers at &HF800–&HFFFF** (2 KB), protected by lowering RAMTOP
-  (&H18D1) to &HF7FF. Phase 0 showed that this survives LOAD, RUN, NEW, CLEAR
-  and power-off. Only All Reset undoes it.
-- &HF800 starts with a signature and version (`VXMON` + 1 byte), so the
-  launcher can tell whether the monitor is installed.
-- Expected size: about 600–900 bytes of code, plus a 260-byte packet buffer.
+- **Code and buffers at &HF400–&HFFFF** (3 KB since version 8; 2 KB at
+  &HF800 before), protected by lowering RAMTOP (&H18D1) to &HF3FF. Phase 0
+  showed that this survives LOAD, RUN, NEW, CLEAR and power-off. Only All
+  Reset undoes it.
+- The code starts with a signature and version (`VXMON` + version, at
+  &HF403), so the launcher can tell whether the monitor is installed.
+- The request buffer is the top 256 bytes, &HFF00–&HFFFF.
+
+The sections below are kept as they were written at each milestone, so the
+early ones give the 2 KB addresses.
 
 ## Launch and exit
 
@@ -245,6 +249,64 @@ Expected speed at 9600, at about 900 bytes/s after protocol overhead: Wumpus
   showed this.
 - The LCD title's version digit is now filled in by `build.ts` from the
   header, so it can't go stale.
+- **Version 6:** the hex digits on the status line were wrong (`&H123C`
+  showed as `&HW2£C`): `DIU` shifts a byte left by a digit, not right; the
+  ROM uses `DID` for that. Found by the GUI's live copy of the screen.
+
+## Versions 7-10 (2026-11-30 to 12-01): the graphic status screen
+
+- **v7** marks each reply with bit 7 of the status when the screen has
+  changed since the PC last read the dot image (a READ starting at &H123C
+  clears it). The GUI reads the screen only then: an idle link is silent.
+  The request buffer moved to &HFF00-&HFFFF.
+- **v8** draws its own 192 x 32 screen into the dot image and shows it with
+  the ROM's DOTDS (&H930F), text from the ROM's font (&H0336, 6 columns a
+  character). Band 0: link and 9600, PC attached (HELLO, command 08), free
+  bytes and a bar, battery (the ROM's low-battery bit: GPO bit 0; there is
+  no level). Band 1: title and BRK=QUIT. Band 2: the current command. Band
+  3: a dot for each of P0-P9 that holds a program. It redraws only when one
+  of these changes. Icons and small digits are pictures in `glyphs.py`.
+  The monitor grew to 3 KB: &HF400-&HFFFF, RAMTOP = &HF3FF.
+- **v9** fills the bar with the memory in use (it showed free memory and
+  looked full).
+- **v10** adds SCROLL (command 09): the PC streams columns, the monitor
+  shifts the dot image left and shows a frame every few columns. The GUI
+  renders `Casio_logo.svg` (138 x 26 dots) and scrolls it across whenever it
+  connects; nothing is kept on the calculator. The installer beeps (high,
+  low) before starting the monitor.
+- **v11** makes the scroll smooth. In v10 each packet carried 63 columns, so
+  the logo moved for about 0.8 s, then stopped while the next packet came
+  over the line. Now the PC WRITEs the whole picture (1320 bytes) into the
+  middle of the free RAM first, and SCROLL (step, addr, count) animates it
+  from there with no serial traffic, so every frame takes the same time.
+  The space is only borrowed for the scroll; with too little free memory
+  the PC skips the logo.
+- **v12** adds SHOW (command 0A: addr, offset, count): clear the screen and
+  copy a picture from RAM into the dot image in one frame. After the logo
+  the GUI shows "Made by Paul & Claude" for 2 s, then 制作：ポール＆クロード
+  for 1.5 s, drawn on the PC (DejaVu Sans Bold 15, Noto Sans CJK JP 16, no
+  anti-aliasing) and written to free RAM with the logo. The PC times the
+  holds; the next command brings the status screen back.
+- **v13** keeps the status bar and the P0-P9 dots during the start-up show:
+  SHOW no longer clears the screen, and the GUI sends only the middle two
+  bands (384 bytes a frame). The logo no longer scrolls: it stands in the
+  middle (16 dots high) for 2 s, then "Made by Paul & Claude" (DejaVu Sans
+  Bold 14) for 2 s, then 制作：ポール＆クロード (Noto Sans CJK JP 15) for
+  1.5 s. SCROLL stays in the monitor, unused by the GUI.
+- **v14** ends the memory bar with the monitor's own block (the 3 KB above
+  RAMTOP): solid, with an M cut out. The LCD has no grey, and a dithered
+  block breaks the M up at 7 dots high.
+
+## The screen in RAM (2026-11-30)
+
+The ROM keeps two copies of what is on the LCD, found by searching the
+emulator's RAM after the monitor drew its status screen:
+
+- **&H113B–&H123A:** the text, 8 lines of 32 characters (the 8 lines
+  `LOCATE` allows; 4 are visible).
+- **&H123C–&H153B (LEDTP):** the dot image, 4 rows of 192 columns, one byte
+  per column, bit 7 = top dot. It matches the LCD pixel for pixel, text
+  included, so the GUI draws the real screen from it.
 
 ## Decisions (Paul, 2026-11-30)
 

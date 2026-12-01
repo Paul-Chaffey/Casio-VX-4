@@ -2,7 +2,7 @@
 // a byte queue, for test.ts and emuserve.ts.
 //
 // A preamble builds MODE110's stack frame (saved IE and IZ, return address
-// &H5312) and jumps to &HF800; the monitor sets the UART up itself. step() runs the CPU one bit time at a time and calls
+// &H5312) and jumps to &HF400; the monitor sets the UART up itself. step() runs the CPU one bit time at a time and calls
 // the UART's onSerialTick in between, as the emulator's main loop does.
 
 import { buildMonitor, ORG } from './build.ts';
@@ -32,7 +32,7 @@ export async function startMonitor(ramImage?: Uint8Array) {
     ['PHSM', '$2,3'],                           // MODE110: saved IE, IZ
     ['LDW', '$0,&H5312'], ['PHSW', '$1'],       // its return address
     ['PST', 'ie,&H00'],
-    ['JP', '&HF800'],
+    ['JP', '&HF400'],
   ].map(([mnemonic, operands]) => ({ mnemonic, operands })));
   if (pre.errors?.length) throw new Error(JSON.stringify(pre.errors));
 
@@ -42,8 +42,8 @@ export async function startMonitor(ramImage?: Uint8Array) {
 
   const sess = new EmulatorSession({ mode: 'snapshot' });
   if (ramImage) sess.loadBinary(0, ramImage.subarray(0, 0x10000));
-  // RAMTOP = &HF7FF, as MON.BAS sets it
-  sess.loadBinary(0x18d1, Uint8Array.from([0xff, 0xf7]));
+  // RAMTOP = &HF3FF, as MONINST.BAS sets it
+  sess.loadBinary(0x18d1, Uint8Array.from([0xff, 0xf3]));
   sess.loadBinary(0x1500, pre.binary);
   sess.loadBinary(ORG, bin);
   def.setUa(0x55); def.setDelayedUa(0x55);

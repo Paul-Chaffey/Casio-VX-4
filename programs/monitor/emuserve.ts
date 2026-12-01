@@ -6,7 +6,7 @@
 //
 // With a RAM image (for example a backup from the calculator), the emulator
 // starts from that memory instead of its own snapshot; the monitor itself and
-// RAMTOP = &HF7FF are then put on top, as MON.BAS would.
+// RAMTOP = &HF3FF are then put on top, as MONINST.BAS would.
 
 import { startMonitor, CLOCK } from './emu.ts';
 import { readFileSync } from 'node:fs';

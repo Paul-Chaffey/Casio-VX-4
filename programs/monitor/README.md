@@ -11,19 +11,26 @@ possible next phase. See [`DESIGN.md`](DESIGN.md) for how it works.
 1. Once (or after an All Reset): in BASIC mode select P9 with **S** then **9**,
    `LOAD "COM0:6,N,8,1,N,N,N,N,N"`, send the installer `MONINST.BAS`
    (`vx4_transfer.py send programs/monitor/MONINST.BAS`), and `RUN`. It lowers
-   RAMTOP to &HF7FF if needed, installs the monitor at &HF800 and starts it.
+   RAMTOP to &HF3FF if needed, installs the monitor at &HF400 (3 KB) and starts it.
    Then `vx4mon.py launcher` (or simply starting `vx4gui`) replaces the
    installer in P9 with the 2-line launcher `MON.BAS`, 91 bytes.
 2. From then on, start it with **S** then **9** from CAL mode, or type
-   `MODE110(63488)` in BASIC. It sets the serial port up itself and shows its
-   status on the LCD:
+   `MODE110(62464)` in BASIC. It sets the serial port up itself and draws a
+   status screen on the LCD:
 
 ```
-VX-4 MONITOR V5  9600 BAUD
-HOLD BRK TO QUIT
-READ &H4533              <- the current command and address
-PC: VX4GUI OR VX4MON.PY
+[link] 9600  [PC]      [mem] 38074B [##----][M]   [battery]   <- status bar
+VX-4 MONITOR V14                        BRK=QUIT
+READ &H4533                                       <- current command, address
+  ●    ○    ○    ○    ○    ○    ○    ○    ○    ●  <- P0-P9 holding a program
 ```
+
+   The PC icon is filled while vx4gui or vx4mon.py is attached; the bar shows
+   memory in use, with the monitor's own block [M] at the top end; the battery icon shows the ROM's low-battery signal (the
+   VX-4 has no level, only OK or low). When vx4gui connects it shows the
+   Casio logo in the middle of the screen, then "Made by Paul & Claude" and
+   the same in Japanese, with the status bar and the P0-P9 dots kept (it
+   sends the pictures; the calculator keeps nothing). The installer beeps when the monitor first starts.
 
 3. On the PC:
 
@@ -70,10 +77,17 @@ To rebuild after changing `MON.S`: `bun build.ts` (writes MONINST.BAS and MON.BA
 `vx4gui.py` (started with `./vx4gui` from the repository root) is a Qt front
 end to the same commands:
 
-- **Calculator view.** The LCD lists P0–P9 with each program's name (the file
-  it was loaded from, or its first line, such as a REM title) and size. Click a
-  line, or press Alt+0–9, to select an area. A lamp shows whether the monitor
-  is answering.
+- **Calculator view.** A picture of the calculator whose LCD shows exactly
+  what the calculator's screen shows: the GUI reads the ROM's dot image of the
+  screen (768 bytes at &H123C: 4 rows of 192 columns, bit 7 = top dot) through
+  the monitor every 2.5 s while the link is idle, and draws the 192 × 32 dots.
+  The picture is the emulator's faceplate until a photo is set:
+  `./vx4gui --face photo.jpg --lcd x0,y0,x1,y1` (the screen's rectangle in the
+  photo, in pixels; `--glass` paints blank glass over the photo's screen) is
+  remembered. A lamp shows whether the monitor is answering.
+- **Program areas.** P0–P9 with name (the file it was loaded from, or its
+  first line, such as a REM title) and size. Click to select, double-click to
+  run, right-click for Run / Save / Delete. Alt+0–9 also selects.
 - **Memory map.** All 64 KB: the system and work area, each program in its own
   colour, the file areas, free space, and the monitor's 2 KB.
 - **Files and groups.** Select one or several files and press Enter (or *Load
@@ -81,8 +95,8 @@ end to the same commands:
   assignment can be changed. A selection can be saved as a named group and
   loaded again with Ctrl+G. If the plan needs more memory than is free, a popup
   says how much is missing, and nothing is changed.
-- **Run.** Double-click a program on the LCD (or select it and press F9 or
-  *Run on the calculator*): it runs on the calculator. When it ends, S then 9
+- **Run.** Double-click a program in the Program areas panel (or select it
+  and press F9 or *Run*): it runs on the calculator. When it ends, S then 9
   brings the monitor back and the window reconnects by itself.
 - **Area actions.** Save an area to a file, delete it (P9, the launcher, is
   protected), back up the RAM, restore the program areas.
@@ -125,9 +139,10 @@ Other things learned on the way:
 | `phase0/BAUD96R.BAS` | Prints 5 lines the PC sends at 9600. |
 | `RMON.BAS` | A stand-in monitor in BASIC: answers read and write requests from the PC over COM0 at 4800 baud. |
 | `rmon.py` | The PC side: `status` (RAMTOP, MEMEN, IOBF, program table, markers), `peek`, `poke`, `quit`. |
-| `MON.S` | The monitor (machine code, 1522 bytes at &HF800, version 5). |
+| `MON.S` | The monitor (machine code, 2724 bytes at &HF400, version 14). |
 | `build.ts` | Assembles it, stamps the build id, writes the installer `MONINST.BAS` and the launcher `MON.BAS`. |
-| `MONINST.BAS` | The installer: lowers RAMTOP, POKEs the monitor in, starts it. |
+| `MONINST.BAS` | The installer: lowers RAMTOP to &HF3FF, POKEs the monitor in, beeps, starts it. |
+| `glyphs.py` | The status screen's icons and small digits, as pictures (build.ts includes them). |
 | `MON.BAS` | The 2-line launcher that stays in P9. |
 | `test.ts` | Runs the monitor in the emulator and plays the PC through the emulator's UART. |
 | `vx4mon.py` | The PC side of the monitor. |

@@ -20,14 +20,14 @@ import sys
 import time
 import traceback
 
-from PySide6.QtCore import QDir, QObject, QRectF, QRunnable, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QDir, QObject, QRectF, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QFontDatabase, QKeySequence, QLinearGradient,
-                           QPainter, QPainterPath, QPen)
+                           QPainter, QPainterPath, QPen, QPixmap)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QDialogButtonBox,
                                QFileDialog, QFileSystemModel, QFrame, QGridLayout, QHBoxLayout,
                                QHeaderView, QInputDialog, QLabel, QListWidget, QMainWindow, QMessageBox,
-                               QProgressBar, QPushButton, QSplitter, QStyleFactory, QTableWidget,
-                               QTableWidgetItem, QTreeView, QVBoxLayout, QWidget)
+                               QMenu, QProgressBar, QPushButton, QSizePolicy, QSplitter, QStyleFactory,
+                               QTableWidget, QTableWidgetItem, QTreeView, QVBoxLayout, QWidget)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -41,6 +41,14 @@ LOADABLE = PROGRAMS[:9]           # P9 holds the monitor's launcher
 AREA_COLOURS = ["#e8743b", "#19a979", "#ed4a7b", "#945ecf", "#13a4b4",
                 "#525df4", "#bf399e", "#6c8893", "#ee6868", "#2f6497"]
 BAS_FILTERS = ["*.BAS", "*.bas", "*.FX", "*.fx", "*.TXT", "*.txt"]
+LEDTP, LCD_COLS, LCD_ROWS = 0x123C, 192, 32   # the ROM's dot image of the screen: 4 rows x 192
+                                              # columns, one byte per column, bit 7 = top dot
+# The picture: an image and the rectangle (pixels in that image) where its
+# LCD is. The default is fx870p-emulator's faceplate, read from the emulator
+# checkout; --face/--lcd (remembered) switch to a photo of the real calculator.
+EMU_FACE = os.path.join(REPO, "..", "fx870p-emulator", "public", "images", "face-large.png")
+LOGO = os.path.join(REPO, "Casio_logo.svg")    # scrolled across the calculator when the monitor starts
+DEFAULT_FACE = {"image": EMU_FACE, "lcd": [94, 56, 890, 216], "glass": True}
 
 
 # ── Small persistent stores ──────────────────────────────────────────────────
@@ -94,171 +102,152 @@ class Job(QRunnable):
             mon.PROGRESS = None
 
 
-# ── The calculator picture, with the program areas on its LCD ────────────────
+# ── The calculator picture, with the calculator's real screen on its LCD ─────
 
 class CalculatorView(QWidget):
-    areaClicked = Signal(int)
-    areaDoubleClicked = Signal(int)
+    """The face image, with the 192 x 32 dots of the calculator's screen drawn into
+    its LCD rectangle from the ROM's dot image (LEDTP, read through the monitor)."""
 
-    def __init__(self):
+    def __init__(self, face):
         super().__init__()
-        self.setMinimumHeight(250)
-        self.areas = []           # [(name, size, title)] for P0-P9
+        self.pix = QPixmap(face["image"]) if os.path.exists(face["image"]) else QPixmap()
+        x0, y0, x1, y1 = face["lcd"]
+        self.box = QRectF(x0, y0, x1 - x0, y1 - y0)
+        self.glass = face.get("glass", True)
+        self.dots = None
+        self.connected = False
         self.status = "NOT CONNECTED"
         self.free = None
-        self.selected = 0
-        self.connected = False
-        self.mono = QFontDatabase.systemFont(QFontDatabase.FixedFont)
-        self.setCursor(Qt.PointingHandCursor)
+        self.setMinimumHeight(170)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+
+    def sizeHint(self):
+        if self.pix.isNull():
+            return QSize(1000, 300)
+        return QSize(1000, int(1000 * self.pix.height() / self.pix.width()))
 
     def set_state(self, areas, free, connected, status):
-        self.areas, self.free, self.connected, self.status = areas, free, connected, status
+        self.free, self.connected, self.status = free, connected, status
         self.update()
 
-    def set_selected(self, i):
-        self.selected = i
+    def set_dots(self, data):
+        self.dots = bytes(data) if data else None
         self.update()
-
-    def _geometry(self):
-        w, h = self.width(), self.height()
-        body = QRectF(12, 10, w - 24, h - 20)
-        lcd = QRectF(body.left() + 70, body.top() + 52, body.width() - 140, body.height() - 98)
-        return body, lcd
-
-    def _row_rect(self, lcd, i):
-        col, row = divmod(i, 5)
-        cw = (lcd.width() - 24) / 2
-        rh = (lcd.height() - 34) / 5
-        return QRectF(lcd.left() + 12 + col * cw, lcd.top() + 28 + row * rh, cw - 8, rh)
-
-    def _row_at(self, pos):
-        _, lcd = self._geometry()
-        for i in range(10):
-            if self._row_rect(lcd, i).contains(pos):
-                return i
-        return None
-
-    def mousePressEvent(self, e):
-        i = self._row_at(e.position())
-        if i is not None:
-            self.areaClicked.emit(i)
-
-    def mouseDoubleClickEvent(self, e):
-        i = self._row_at(e.position())
-        if i is not None:
-            self.areaDoubleClicked.emit(i)
 
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        body, lcd = self._geometry()
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        w, h = self.width(), self.height()
+        if self.pix.isNull():
+            pw, ph = 1418, 560
+        else:
+            pw, ph = self.pix.width(), self.pix.height()
+        k = min(w / pw, h / ph)
+        ox, oy = (w - pw * k) / 2, (h - ph * k) / 2
+        if self.pix.isNull():
+            p.fillRect(QRectF(ox, oy, pw * k, ph * k), QColor("#2b2d31"))
+        else:
+            p.drawPixmap(QRectF(ox, oy, pw * k, ph * k), self.pix, QRectF(0, 0, pw, ph))
+        lcd = QRectF(ox + self.box.x() * k, oy + self.box.y() * k, self.box.width() * k, self.box.height() * k)
 
-        # Body: dark top panel with a silver lower edge, as on the VX-4
-        g = QLinearGradient(body.topLeft(), body.bottomLeft())
-        g.setColorAt(0, QColor("#2b2d31"))
-        g.setColorAt(0.82, QColor("#1c1d20"))
-        g.setColorAt(0.83, QColor("#a9adb3"))
-        g.setColorAt(1, QColor("#d7dadf"))
-        path = QPainterPath()
-        path.addRoundedRect(body, 14, 14)
-        p.fillPath(path, g)
-        p.setPen(QPen(QColor("#0d0d0f"), 2))
-        p.drawPath(path)
+        # Glass
+        if self.glass:
+            g = QLinearGradient(lcd.topLeft(), lcd.bottomRight())
+            g.setColorAt(0, QColor("#c3cdb6"))
+            g.setColorAt(1, QColor("#aebb9f"))
+            path = QPainterPath()
+            path.addRoundedRect(lcd, 4 * k, 4 * k)
+            p.fillPath(path, g)
 
-        # Name plate
-        f = QFont(self.font())
-        f.setBold(True)
-        f.setPointSizeF(20)
-        p.setFont(f)
-        p.setPen(QColor("#e9eaec"))
-        p.drawText(QRectF(body.left() + 22, body.top() + 8, 150, 38), Qt.AlignVCenter | Qt.AlignLeft, "CASIO")
-        f.setPointSizeF(7)
-        f.setBold(False)
-        p.setFont(f)
-        p.drawText(QRectF(body.left() + 130, body.top() + 14, 160, 30), Qt.AlignLeft | Qt.AlignVCenter,
-                   "SUPER COLLEGE\nPERSONAL COMPUTER")
-        f.setPointSizeF(20)
-        f.setBold(True)
-        f.setItalic(True)
-        p.setFont(f)
-        p.setPen(QColor("#5aa0e0"))
-        p.drawText(QRectF(body.left() + 245, body.top() + 8, 120, 38), Qt.AlignVCenter | Qt.AlignLeft, "VX-4")
-        f.setItalic(False)
-        f.setPointSizeF(10)
-        p.setFont(f)
-        p.setPen(QColor("#58b3e8"))
-        p.drawText(QRectF(body.right() - 240, body.top() + 12, 220, 30), Qt.AlignRight | Qt.AlignVCenter,
-                   "PROGRAM MANAGER")
-
-        # Link lamp
-        lamp = QRectF(body.right() - 50, lcd.top() + 6, 14, 14)
+        # The dot matrix, centred, with square dots
+        pitch = min(lcd.width() / (LCD_COLS + 6), lcd.height() / (LCD_ROWS + 4))
+        mx = lcd.left() + (lcd.width() - pitch * LCD_COLS) / 2
+        my = lcd.top() + (lcd.height() - pitch * LCD_ROWS) / 2
+        size = pitch * 0.86
         p.setPen(Qt.NoPen)
+        off = QColor(0, 0, 0, 14 if self.glass else 0)
+        on = QColor("#232a20") if self.connected else QColor(35, 42, 32, 110)
+        for row in range(4):
+            for x in range(LCD_COLS):
+                col = self.dots[row * LCD_COLS + x] if self.dots else 0
+                for b in range(8):
+                    lit = col & (0x80 >> b)
+                    if lit or off.alpha():
+                        p.fillRect(QRectF(mx + x * pitch, my + (row * 8 + b) * pitch, size, size), on if lit else off)
+        if not self.dots:
+            f = QFont(self.font())
+            f.setPointSizeF(max(8, 11 * k * 2))
+            p.setFont(f)
+            p.setPen(QColor(35, 42, 32, 150))
+            p.drawText(lcd, Qt.AlignCenter, self.status)
+
+        # Link lamp in the top right corner
+        r = QRectF(w - 64, 8, 12, 12)
         p.setBrush(QColor("#44d16a") if self.connected else QColor("#d14444"))
-        p.drawEllipse(lamp)
-        f.setPointSizeF(6.5)
-        f.setBold(False)
+        p.setPen(QPen(QColor("#202020"), 1))
+        p.drawEllipse(r)
+        f = QFont(self.font())
+        f.setPointSizeF(8)
         p.setFont(f)
-        p.setPen(QColor("#c9cbcf"))
-        p.drawText(QRectF(lamp.left() - 14, lamp.bottom() + 2, 42, 12), Qt.AlignHCenter, "LINK")
+        p.setPen(self.palette().text().color())
+        p.drawText(QRectF(r.right() + 4, 4, 60, 20), Qt.AlignVCenter | Qt.AlignLeft, "LINK")
 
-        # LCD bezel and glass
-        bezel = lcd.adjusted(-8, -8, 8, 8)
-        p.setBrush(QColor("#0b0b0c"))
-        p.drawRoundedRect(bezel, 6, 6)
-        lg = QLinearGradient(lcd.topLeft(), lcd.bottomRight())
-        lg.setColorAt(0, QColor("#bccab0"))
-        lg.setColorAt(1, QColor("#a2b294"))
-        p.setBrush(lg)
-        p.drawRoundedRect(lcd, 3, 3)
-        ink = QColor("#2a3226")
 
-        # Status line
-        mono = QFont(self.mono)
-        mono.setPointSizeF(10.5)
-        mono.setBold(True)
-        p.setFont(mono)
-        p.setPen(ink)
-        free = f"FREE {self.free}B" if self.free is not None else ""
-        p.drawText(QRectF(lcd.left() + 12, lcd.top() + 4, lcd.width() - 24, 20),
-                   Qt.AlignVCenter | Qt.AlignLeft, self.status)
-        p.drawText(QRectF(lcd.left() + 12, lcd.top() + 4, lcd.width() - 24, 20),
-                   Qt.AlignVCenter | Qt.AlignRight, free)
-        p.setPen(QPen(ink, 1))
-        p.drawLine(int(lcd.left() + 10), int(lcd.top() + 25), int(lcd.right() - 10), int(lcd.top() + 25))
+class ProgramTable(QTableWidget):
+    """P0-P9: name, size, first line. Click selects, double-click runs."""
+    selected = Signal(int)
+    runRequested = Signal(int)
 
-        # Program areas, two columns of five
-        mono.setBold(False)
-        mono.setPointSizeF(10)
-        p.setFont(mono)
-        fm = p.fontMetrics()
-        for i in range(10):
-            r = self._row_rect(lcd, i)
-            name, size, title = self.areas[i] if i < len(self.areas) else (PROGRAMS[i], 0, "")
-            inverse = i == self.selected
-            if inverse:
-                p.fillRect(r.adjusted(-3, 1, 3, -1), ink)
-            p.setPen(QColor("#bccab0") if inverse else ink)
+    def __init__(self):
+        super().__init__(10, 3)
+        self.setHorizontalHeaderLabels(["Area", "Program", "Size"])
+        self.verticalHeader().hide()
+        self.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        hh = self.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(1, QHeaderView.Stretch)
+        hh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        self.itemSelectionChanged.connect(self._sel)
+        self.cellDoubleClicked.connect(lambda r, _c: self.runRequested.emit(r))
+        self.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.menu_actions = []
+        self.customContextMenuRequested.connect(self._menu)
+
+    def set_areas(self, areas):
+        for i, (name, size, title) in enumerate(areas):
             used = size > 1
-            label = title if used else "-"
-            right = f"{size}B" if used else ""
-            text_w = r.width() - fm.horizontalAdvance("P0  ") - fm.horizontalAdvance("00000B ")
-            p.drawText(r, Qt.AlignVCenter | Qt.AlignLeft,
-                       f"{name}  {fm.elidedText(label, Qt.ElideRight, int(text_w))}")
-            p.drawText(r, Qt.AlignVCenter | Qt.AlignRight, right)
+            for c, text in enumerate([name, title if used else "—", f"{size} B" if used else ""]):
+                item = QTableWidgetItem(text)
+                if c == 2:
+                    item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                if c == 0:
+                    item.setForeground(QBrush(QColor(AREA_COLOURS[i])))
+                    f = item.font()
+                    f.setBold(True)
+                    item.setFont(f)
+                if not used and c:
+                    item.setForeground(QBrush(QColor("#9a9ca1")))
+                if name == "P9" and used:
+                    item.setToolTip("The monitor's launcher: S then 9 from CAL mode starts the monitor")
+                self.setItem(i, c, item)
 
-        # A strip of keys under the display, for the look of it
-        keys = ["OFF", "MEMO", "IN", "OUT", "CALC", "▲", "▼", "◀", "▶", "INS", "S"]
-        kw = (lcd.width() + 16) / len(keys)
-        f.setPointSizeF(7)
-        f.setBold(True)
-        p.setFont(f)
-        for k, label in enumerate(keys):
-            kr = QRectF(lcd.left() - 8 + k * kw + 3, body.bottom() - 30, kw - 6, 16)
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor("#c4372e") if label == "S" else QColor("#efe9d8"))
-            p.drawRoundedRect(kr, 3, 3)
-            p.setPen(QColor("#ffffff") if label == "S" else QColor("#202020"))
-            p.drawText(kr, Qt.AlignCenter, label)
+    def _sel(self):
+        rows = self.selectionModel().selectedRows()
+        if rows:
+            self.selected.emit(rows[0].row())
+
+    def _menu(self, pos):
+        row = self.rowAt(pos.y())
+        if row < 0:
+            return
+        self.selectRow(row)
+        m = QMenu(self)
+        for text, fn in self.menu_actions:
+            m.addAction(text, fn)
+        m.exec(self.viewport().mapToGlobal(pos))
 
 
 # ── Memory map ───────────────────────────────────────────────────────────────
@@ -404,6 +393,71 @@ class PlanDialog(QDialog):
         self.accept()
 
 
+# The start-up show, in the middle two bands (rows 8-23) between the
+# status bar and the P0-P9 dots: the Casio logo, then who made it in English
+# and in Japanese (制作 = "made by", the usual credit wording), and how long
+# each stays up
+CREDITS = [("Made by Paul & Claude", "DejaVu Sans", 14, QFont.Bold, 2.0),
+           ("制作：ポール＆クロード", "Noto Sans CJK JP", 15, QFont.Normal, 1.5)]
+LOGO_SECS = 2.0
+MIDDLE = LCD_COLS            # offset of band 1 in the dot image
+
+
+def middle_frame(draw):
+    """A 192 x 16 picture for bands 1-2: draw(painter) paints it black on
+    white; returns 384 bytes in the dot image's layout (bit 7 = top dot)."""
+    from PySide6.QtGui import QImage
+    img = QImage(LCD_COLS, 16, QImage.Format_ARGB32)
+    img.fill(Qt.white)
+    p = QPainter(img)
+    draw(p)
+    p.end()
+    out = bytearray(2 * LCD_COLS)
+    for y in range(16):
+        for x in range(LCD_COLS):
+            if img.pixelColor(x, y).lightness() < 140:
+                out[(y // 8) * LCD_COLS + x] |= 0x80 >> (y % 8)
+    return bytes(out)
+
+
+def text_frame(text, family, px, weight):
+    """Text centred in the middle bands, drawn without anti-aliasing so
+    every dot is a clean on or off."""
+    from PySide6.QtCore import QRect
+    def draw(p):
+        f = QFont(family)
+        f.setPixelSize(px)
+        f.setWeight(weight)
+        f.setStyleStrategy(QFont.NoAntialias)
+        f.setHintingPreference(QFont.PreferFullHinting)
+        p.setFont(f)
+        p.setPen(QColor(0, 0, 0))
+        p.drawText(QRect(0, 0, LCD_COLS, 16), Qt.AlignCenter, text)
+    return middle_frame(draw)
+
+
+def logo_frame(height=16):
+    """The Casio logo centred in the middle bands, or None without the SVG."""
+    from PySide6.QtSvg import QSvgRenderer
+    r = QSvgRenderer(LOGO)
+    if not r.isValid():
+        return None
+    size = r.defaultSize()
+    w = size.width() * height / size.height()
+    return middle_frame(lambda p: r.render(p, QRectF((LCD_COLS - w) / 2, (16 - height) / 2, w, height)))
+
+
+def splash_frames():
+    """(offset, image, seconds) for Monitor.splash: logo, English, Japanese."""
+    frames = []
+    logo = logo_frame() if os.path.exists(LOGO) else None
+    if logo:
+        frames.append((MIDDLE, logo, LOGO_SECS))
+    for t, fam, px, w, secs in CREDITS:
+        frames.append((MIDDLE, text_frame(t, fam, px, w), secs))
+    return frames
+
+
 def too_big(parent, need, free, files):
     rows = "".join(f"<tr><td>{n}</td><td width=16></td><td align=right>{s} bytes</td></tr>" for n, s in files)
     box = QMessageBox(parent)
@@ -442,16 +496,45 @@ class MainWindow(QMainWindow):
         outer = QVBoxLayout(central)
         outer.setContentsMargins(10, 10, 10, 6)
 
-        self.calc = CalculatorView()
-        self.calc.areaClicked.connect(self.select_area)
-        self.calc.areaDoubleClicked.connect(self.run_area)
+        face = dict(DEFAULT_FACE)
+        face.update(load_json("face.json", {}))
+        if args.face:
+            face = {"image": os.path.abspath(args.face), "lcd": [int(v) for v in args.lcd.split(",")],
+                    "glass": args.glass}
+            save_json("face.json", face)
+        self.calc = CalculatorView(face)
         outer.addWidget(self.calc, 3)
+        self.lcd_busy = False         # the screen is only read when a reply says it changed
 
         self.mem = MemoryBar()
         outer.addWidget(self.mem)
 
         split = QSplitter(Qt.Horizontal)
         outer.addWidget(split, 4)
+
+        # Program areas
+        progs = QWidget()
+        pl = QVBoxLayout(progs)
+        pl.setContentsMargins(0, 0, 0, 0)
+        pl.addWidget(QLabel("<b>Program areas</b> (double-click runs)"))
+        self.ptable = ProgramTable()
+        self.ptable.selected.connect(self.select_area)
+        self.ptable.runRequested.connect(self.run_area)
+        self.ptable.menu_actions = [("▶  Run on the calculator", lambda: self.run_area(self.sel)),
+                                    ("Save to file…", lambda: self.save_area()),
+                                    ("Delete", lambda: self.delete_area())]
+        pl.addWidget(self.ptable)
+        row = QHBoxLayout()
+        run = QPushButton("▶  Run")
+        run.setStyleSheet("font-weight: 600")
+        run.clicked.connect(lambda: self.run_area(self.sel))
+        row.addWidget(run)
+        for text, fn in (("Save to file…", self.save_area), ("Delete", self.delete_area)):
+            b = QPushButton(text)
+            b.clicked.connect(fn)
+            row.addWidget(b)
+        pl.addLayout(row)
+        split.addWidget(progs)
 
         # File browser
         left = QWidget()
@@ -505,21 +588,15 @@ class MainWindow(QMainWindow):
         row.addWidget(b)
         rl.addLayout(row)
         rl.addSpacing(8)
-        self.area_label = QLabel()
-        rl.addWidget(self.area_label)
+        rl.addWidget(QLabel("<b>Whole calculator</b>"))
         grid = QGridLayout()
-        run = QPushButton("▶  Run on the calculator")
-        run.setStyleSheet("font-weight: 600")
-        run.clicked.connect(lambda: self.run_area(self.sel))
-        grid.addWidget(run, 0, 0, 1, 2)
-        for k, (text, fn) in enumerate([("Save area to file…", self.save_area), ("Delete area", self.delete_area),
-                                        ("Backup RAM…", self.backup), ("Restore…", self.restore)]):
+        for k, (text, fn) in enumerate([("Backup RAM…", self.backup), ("Restore…", self.restore)]):
             b = QPushButton(text)
             b.clicked.connect(fn)
-            grid.addWidget(b, 1 + k // 2, k % 2)
+            grid.addWidget(b, 0, k)
         rl.addLayout(grid)
         split.addWidget(right)
-        split.setSizes([620, 440])
+        split.setSizes([380, 420, 320])
         self.refresh_groups()
 
         # Key legend
@@ -581,6 +658,7 @@ class MainWindow(QMainWindow):
         def finish():
             self.busy = False
             self.progress.hide()
+            QTimer.singleShot(0, self.after_comms)
 
         def done(result):
             finish()
@@ -625,15 +703,16 @@ class MainWindow(QMainWindow):
         return [self.fs.filePath(i) for i in rows if not self.fs.isDir(i)]
 
     def select_area(self, i):
-        self.calc.set_selected(i)
-        name, size, title = self.areas[i]
-        self.area_label.setText(f"<b>Selected: {name}</b> — " + (f"{title}, {size} bytes" if size > 1 else "empty")
-                                + (" (launcher)" if name == "P9" else ""))
         self.sel = i
+        if self.ptable.currentRow() != i:
+            self.ptable.blockSignals(True)
+            self.ptable.selectRow(i)
+            self.ptable.blockSignals(False)
 
     # ── Monitor ──
     def connect_monitor(self):
         if self.m:
+            self.calc.set_state(self.areas, None, True, "")
             self.refresh()
             return
 
@@ -643,11 +722,12 @@ class MainWindow(QMainWindow):
             else:
                 m = mon.Monitor(self.args.port)
             m.info()
+            m.hello(True)                 # the PC icon on the calculator's status bar
             return m
 
         def opened(m):
             self.m = m
-            self.refresh()
+            self.splash()
 
         def failed_quietly(msg):
             self.calc.set_state(self.areas, None, False, "NOT CONNECTED")
@@ -684,7 +764,7 @@ class MainWindow(QMainWindow):
                         for prefix in ("REM ", "'"):
                             if first.upper().startswith(prefix):
                                 first = first[len(prefix):]
-                        if "PEEK(63491)" in first:
+                        if "PEEK(62467)" in first or "PEEK(63491)" in first:
                             first = "monitor launcher"
                         titles[i] = first.strip() or "?"
             return t, {i: (heads[i][0], titles[i]) for i in heads}
@@ -697,7 +777,9 @@ class MainWindow(QMainWindow):
             free = t["ramtop"] - t["areas"][20]
             self.calc.set_state(self.areas, free, True, "MONITOR 9600" + ("  (EMULATOR)" if self.args.emu else ""))
             self.mem.set_table(t)
+            self.ptable.set_areas(self.areas)
             self.select_area(self.sel)
+            self.after_comms()
             if self.areas[9][2].upper().startswith("MONINST"):
                 # The installer has done its job: swap it for the 2-line launcher
                 self.statusBar().showMessage("P9 holds the installer: replacing it with the launcher (MON.BAS)")
@@ -706,9 +788,52 @@ class MainWindow(QMainWindow):
                                                       lambda _: self.refresh()))
                 return
             if self.args.screenshot:
-                QTimer.singleShot(200, self.take_screenshot)
+                QTimer.singleShot(1500, self.take_screenshot)
 
         self.run("Reading the calculator", read_state, show)
+
+    # ── The start-up logo ──
+    def splash(self):
+        """The Casio logo and the credits in the middle of the calculator's
+        screen, then read the screen (the status screen is back by then)."""
+        frames = splash_frames()
+        m = self.m
+        self.run("Saying hello on the calculator", lambda: m.splash(frames), lambda _: self.refresh())
+
+    # ── The live screen ──
+    # The monitor sets bit 7 in a reply's status when its screen has changed
+    # (vx4mon records it as m.screen_changed); only then is the dot image read.
+    def after_comms(self):
+        if self.m and self.m.screen_changed and self.away is None and not self.busy:
+            self.read_lcd()
+
+    def read_lcd(self):
+        """Read the calculator's dot image (768 bytes) in the background."""
+        if not self.m or self.away is not None or self.lcd_busy:
+            return
+        self.lcd_busy = True
+        m = self.m
+        m.screen_changed = False
+
+        def get():
+            return m.read(LEDTP, LCD_COLS * 4)
+
+        def got(data):
+            self.lcd_busy = False
+            self.calc.set_dots(data)
+            self.after_comms()            # in case it changed again meanwhile
+
+        def lost(_msg):
+            self.lcd_busy = False
+            if self.away is None and self.m:
+                self.calc.set_state(self.areas, None, False, "NOT ANSWERING")
+                self.statusBar().showMessage("The monitor stopped answering (BRK?). Start it with S then 9, "
+                                             "then press F2.")
+
+        sig = JobSignals(self)
+        sig.done.connect(got)
+        sig.failed.connect(lost)
+        self.pool.start(Job(get, sig))
 
     def remember(self, path, data):
         self.names[area_key(len(data), data[:96])] = os.path.basename(path)
@@ -874,9 +999,10 @@ class MainWindow(QMainWindow):
         def answered(ok):
             if ok and self.away is not None:
                 self.poll.stop()
+                self.m.hello(True)
                 self.statusBar().showMessage(f"The monitor is back after {PROGRAMS[self.away]}", 6000)
                 self.away = None
-                self.refresh()
+                self.splash()
 
         sig = JobSignals(self)
         sig.done.connect(answered)
@@ -910,6 +1036,11 @@ class MainWindow(QMainWindow):
         QApplication.quit()
 
     def closeEvent(self, e):
+        if self.m and self.away is None and not self.busy:
+            try:
+                self.m.hello(False)       # the PC icon goes out
+            except Exception:   # noqa: BLE001
+                pass
         if self.m and self.args.emu:
             try:
                 self.m.ser.close()
@@ -924,6 +1055,10 @@ def main():
     p.add_argument("--emu", action="store_true", help="use the monitor in the emulator")
     p.add_argument("--emu-image", help="with --emu: start from this RAM image")
     p.add_argument("--screenshot", help="render the window to this PNG once loaded, then exit")
+    p.add_argument("--face", help="picture of the calculator to use (remembered)")
+    p.add_argument("--lcd", default="0,0,1,1", help="with --face: the LCD rectangle in that image, x0,y0,x1,y1")
+    p.add_argument("--glass", action="store_true",
+                   help="with --face: paint LCD glass over the photo's screen (hides what was on it)")
     args = p.parse_args()
     app = QApplication(sys.argv[:1])
     app.setStyle(QStyleFactory.create("Fusion"))

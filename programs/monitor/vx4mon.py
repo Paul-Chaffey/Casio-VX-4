@@ -16,7 +16,7 @@ from CAL mode, or RUN in P9. The screen shows "VX-4 MONITOR 9600".
                                     (after MONINST.BAS has installed the monitor)
     vx4mon.py restore ram.bin       put back all program and file areas from a
                                     backup (never the system area or variables)
-    vx4mon.py peek F800 32          hex dump (add --bank 0 or 2 for the ROM)
+    vx4mon.py peek F400 32          hex dump (add --bank 0 or 2 for the ROM)
     vx4mon.py poke 8000 12 34 56    write bytes (hex)
     vx4mon.py run P1 [--wait]       run a program on the calculator; S then 9
                                     afterwards returns to the monitor (--wait
@@ -34,7 +34,8 @@ may refer to moved text: RUN (or CLEAR) before using them.
 
 Packets: A5 cmd len(2) payload ck_a ck_b, reply 5A status len(2) payload
 ck_a ck_b, with ck_a/ck_b two running sums mod 256 over cmd/status, length and
-payload. See DESIGN.md.
+payload. Bit 7 of the status says the calculator's screen has changed since
+the PC last read its dot image (&H123C). See DESIGN.md.
 """
 import argparse
 import json
@@ -56,7 +57,7 @@ PROGRAMS_ALL = AREAS[:10]
 BAUD = 9600
 MAX = 256
 
-INFO, READ, WRITE, MOVE, CALL, QUIT, RUN = 1, 2, 3, 4, 5, 6, 7
+INFO, READ, WRITE, MOVE, CALL, QUIT, RUN, HELLO, SCROLL, SHOW = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
 STATUS = {0: "OK", 1: "checksum error", 2: "timeout", 3: "unknown command",
           4: "bad length or bank", 5: "UART error"}
 
@@ -125,6 +126,7 @@ class EmuSerial:
 class Monitor:
     def __init__(self, port=PORT, retries=3, timeout=3.0, ser=None):
         self.ser = ser or serial.Serial(port, BAUD, timeout=0.05)
+        self.screen_changed = False   # set by a reply with status bit 7 (monitor v7+)
         self.retries = retries
         self.timeout = timeout
         self.ser.reset_input_buffer()
@@ -145,7 +147,9 @@ class Monitor:
                     body = bytes(buf[1:4 + n])
                     if bytes(buf[4 + n:6 + n]) != sums(body):
                         raise MonitorError("reply checksum error")
-                    return buf[1], bytes(buf[4:4 + n])
+                    if buf[1] & 0x80:            # the monitor redrew its screen
+                        self.screen_changed = True
+                    return buf[1] & 0x7F, bytes(buf[4:4 + n])
         raise MonitorError("no reply (is the monitor running?)")
 
     def transact(self, cmd, payload=b""):
@@ -198,6 +202,47 @@ class Monitor:
 
     def quit(self):
         self.transact(QUIT)
+
+    def hello(self, attached):
+        """Tell the monitor a PC program is attached (PC icon on its screen).
+        Monitors before version 8 don't know the command; that's fine."""
+        try:
+            self.transact(HELLO, bytes([1 if attached else 0]))
+        except MonitorError:
+            pass
+
+    def splash(self, frames, columns=b"", step=2):
+        """The start-up show (monitor v13+). frames: (offset, image, seconds),
+        each image bytes in the dot image's layout (band b, column x at
+        192b + x; bit 7 = top dot) put on the screen at offset and held for
+        that long; the rest of the screen stays (the status bar and the
+        P0-P9 dots). columns: optionally a picture to scroll across first,
+        4 bytes a column, a frame every `step` columns. Everything goes into
+        the middle of the free RAM first (clear of the programs below and
+        anything BASIC keeps under RAMTOP), so nothing crosses the line while
+        it plays. Returns False (and does nothing) if there isn't room."""
+        data = bytes(columns) + b"".join(bytes(img) for _, img, _ in frames)
+        t = self.table()
+        lo, hi = t["areas"][20], t["ramtop"] + 1     # MEMEN .. RAMTOP
+        if hi - lo < len(data) + 1024:
+            return False
+        addr = (lo + hi - len(data)) // 2
+        self.write(addr, data)
+        n = len(columns) // 4
+        if n:
+            old = self.timeout
+            self.timeout = 5 + n * 0.03 / max(step, 1)  # about 25 ms a frame
+            try:
+                self.transact(SCROLL, bytes([step, addr & 0xFF, addr >> 8, n & 0xFF, n >> 8]))
+            finally:
+                self.timeout = old
+        at = addr + len(columns)
+        for off, img, secs in frames:
+            self.transact(SHOW, bytes([at & 0xFF, at >> 8, off & 0xFF, off >> 8,
+                                       len(img) & 0xFF, len(img) >> 8]))
+            at += len(img)
+            time.sleep(secs)          # how long it stays up
+        return True
 
     def run(self, area):
         """Run program area 0-9. The monitor hands over to BASIC's RUN."""
@@ -280,7 +325,7 @@ def read_big(m, addr, n, bank=1):
 def show_info(m):
     raw = m.info()
     w = lambda a: raw[a - 0x1895] | raw[a - 0x1895 + 1] << 8
-    sig = m.read(0xF803, 8)
+    sig = m.read(0xF403, 8)
     print(f"monitor {sig[:5].decode('ascii', 'replace')} v{sig[5]}, build {sig[6] | sig[7] << 8}")
     table = [w(0x18A7 + 2 * i) for i in range(21)]
     ramtop, iobf, memen = w(0x18D1), w(0x1895), table[20]
@@ -435,7 +480,7 @@ def cmd_get(m, name, path):
 
 def cmd_backup(m, path):
     t = m.table()
-    sig = m.read(0xF803, 8)
+    sig = m.read(0xF403, 8)
     data = read_big(m, 0x0000, 0x10000)
     with open(path, "wb") as f:
         f.write(data)
@@ -498,6 +543,8 @@ def main(argv=None):
     a = p.parse_args(argv)
 
     m = Monitor(ser=EmuSerial(a.emu_image)) if a.emu else Monitor(a.port)
+    if a.cmd not in ("quit", "run"):
+        m.hello(True)            # PC icon on the calculator while this runs
     try:
         if a.cmd == "info":
             show_info(m)
@@ -542,6 +589,9 @@ def main(argv=None):
     except MonitorError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
+    finally:
+        if a.cmd not in ("quit", "run"):
+            m.hello(False)
 
 
 if __name__ == "__main__":

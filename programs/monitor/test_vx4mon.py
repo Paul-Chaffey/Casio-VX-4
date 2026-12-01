@@ -121,7 +121,7 @@ def main():
     #    S then 9 would; the monitor coming back proves BASIC ran it
     prog = os.path.join(backups, "mark.bas")
     with open(prog, "w") as f:
-        f.write("10 POKE &H8000,123:MODE110(63488)\r\n")
+        f.write("10 POKE &H8000,123:MODE110(62464)\r\n")
     run(v.cmd_put, m, "P1", prog, backups)
     m.write(0x8000, b"\x00")
     m.run(1)
