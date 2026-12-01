@@ -471,8 +471,10 @@ CX3:	SBC	$2,&HC0
 CX4:	LD	$1,$31
 	RTN
 
-; BIGTXT: the text at $6,$7 in double-size letters (the ROM's font with
-; every dot doubled: 12 x 16 dots) from band 0, column $8,$9, into band 1
+; BIGTXT: the text at $6,$7 in double-size bold letters (the ROM's font
+; with every dot doubled: 12 x 16 dots, then each column also ORed into
+; the next, so strokes are 3 dots wide with a 1-dot gap between letters)
+; from band 0, column $8,$9, into band 1
 BIGTXT:	PRE	ix,$6
 	LDI	$16,(ix+$31)
 	GRE	ix,$6
@@ -485,6 +487,8 @@ BIGTXT:	PRE	ix,$6
 	PPSM	$6,4
 	LDW	$10,CHBUF
 	LD	$14,&H06
+	LD	$18,$31		;the column before, for the bold
+	LD	$19,$31
 BG1:	PRE	ix,$10
 	LDI	$0,(ix+$31)
 	GRE	ix,$10
@@ -497,14 +501,20 @@ BG1:	PRE	ix,$10
 	CAL	DBLN
 	LD	$13,$2
 	PRE	ix,$8
-	STI	$12,(ix+$31)
+	LD	$0,$12		;bold: the first of the two columns takes in
+	OR	$0,$18		;the one before
+	STI	$0,(ix+$31)
 	ST	$12,(ix+$31)
 	LDW	$4,$8
 	LDW	$2,&H00C0	;the same columns in band 1
 	ADW	$4,$2
 	PRE	ix,$4
-	STI	$13,(ix+$31)
+	LD	$0,$13
+	OR	$0,$19
+	STI	$0,(ix+$31)
 	ST	$13,(ix+$31)
+	LD	$18,$12
+	LD	$19,$13
 	ADW	$8,$30
 	ADW	$8,$30
 	SB	$14,$30
@@ -547,7 +557,7 @@ LOWEND:
 
 	JP	MAIN		;&HF400
 SIG:	DB	&H56,&H58,&H4D,&H4F,&H4E	;&HF403 "VXMON"
-VER:	DB	16		;&HF408 version
+VER:	DB	17		;&HF408 version
 BUILD:	DB	0,0		;&HF409 build id, filled in by build.ts
 SAVEIE:	DB	0		;&HF40B IE before MODE110 cleared it
 SCRFLAG:DB	0		;1 = the screen changed since the PC last read it

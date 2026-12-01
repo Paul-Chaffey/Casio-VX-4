@@ -14,6 +14,7 @@ const { sess, id, toCalc, fromCalc, step, state } = await startMonitor();
 const runFor = step;
 const cycles = () => state.cycles;
 
+const VERSION = Number(/^VER:\s+DB\s+(\d+)/m.exec(readFileSync(resolve(import.meta.dir, 'MON.S'), 'utf8'))![1]);
 const sums = (bytes: number[]) => bytes.reduce(([a, b], x) => { a = (a + x) & 0xff; return [a, (b + a) & 0xff]; }, [0, 0]);
 
 function packet(lead: number, code: number, payload: number[]): number[] {
@@ -62,7 +63,7 @@ const sysvars = sess.getMemory(0x1895, 62);
 check('INFO returns &H1895-&H18D2', r.status === 0 && eq(r.data, sysvars), `status ${r.status}, ${r.data.length} bytes`);
 
 r = transact(0x02, [1, 0x03, 0xf4, 8, 0]);
-check('READ the signature and build id', r.status === 0 && eq(r.data, [0x56, 0x58, 0x4d, 0x4f, 0x4e, 16, id & 0xff, id >> 8]), hex(r.data));
+check('READ the signature and build id', r.status === 0 && eq(r.data, [0x56, 0x58, 0x4d, 0x4f, 0x4e, VERSION, id & 0xff, id >> 8]), hex(r.data));
 
 const pattern = Array.from({ length: 200 }, (_, i) => (i * 37 + 11) & 0xff);
 r = transact(0x03, [0x00, 0x80, ...pattern]);

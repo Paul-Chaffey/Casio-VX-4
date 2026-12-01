@@ -376,6 +376,13 @@ Expected speed at 9600, at about 900 bytes/s after protocol overhead: Wumpus
 - The arrow moves redraw only bands 1 and 3 (MENUD), and clearing uses a
   block move (CLRW), so the menu keeps up with about 7 presses a second.
 
+## Version 17 (2026-12-01): bold desk clock
+
+- The desk clock's big letters are bold: each doubled column is also ORed
+  into the next one, so strokes are 3 dots wide and a 1-dot gap stays
+  between letters. (A cyberpunk face, slanted with cut corners, was tried
+  and dropped in favour of the ROM font.)
+
 ## The screen in RAM (2026-11-30)
 
 The ROM keeps two copies of what is on the LCD, found by searching the

@@ -21,7 +21,7 @@ possible next phase. See [`DESIGN.md`](DESIGN.md) for how it works.
 
 ```
 [link] 9600  [PC]      [mem] 38074B [##----][M]   [battery]   <- status bar
-VX-4 MONITOR V16                        BRK=QUIT
+VX-4 MONITOR V17                        BRK=QUIT
 TUESDAY 1 DECEMBER 2026 14:35                     <- date and time
   ●    ○    ○    ○    ○    ○    ○    ○    ○   ▶●  <- P0-P9 holding a program,
 ```                                                  and the menu arrow
@@ -56,7 +56,7 @@ TUESDAY 1 DECEMBER 2026 14:35                     <- date and time
 
    **Desk clock.** With the arrow on P9 and no keys or PC requests for a
    minute (and the clock set), the screen clears to a desk clock: the day
-   and the time in double-size letters (`TUESDAY 14:35`) with the date
+   and the time in double-size bold letters (`TUESDAY 14:35`) with the date
    (`1 DECEMBER 2026`) under them, redrawn each minute. Any key brings the
    status screen back without acting on it; so does any PC request. The
    calculator stays on while the monitor runs (auto power-off needs the
@@ -182,7 +182,7 @@ Other things learned on the way:
 | `phase0/BAUD96R.BAS` | Prints 5 lines the PC sends at 9600. |
 | `RMON.BAS` | A stand-in monitor in BASIC: answers read and write requests from the PC over COM0 at 4800 baud. |
 | `rmon.py` | The PC side: `status` (RAMTOP, MEMEN, IOBF, program table, markers), `peek`, `poke`, `quit`. |
-| `MON.S` | The monitor (machine code, version 16): the clock part from &HED00 (its address set by build.ts), the main part at &HF400. |
+| `MON.S` | The monitor (machine code, version 17): the clock part from &HED00 (its address set by build.ts), the main part at &HF400. |
 | `build.ts` | Assembles it, stamps the build id, writes the installer `MONINST.BAS` and the launcher `MON.BAS`. |
 | `MONINST.BAS` | The installer: lowers RAMTOP to &HECFF, POKEs the monitor in, beeps, starts it. |
 | `glyphs.py` | The status screen's icons and small digits, as pictures (build.ts includes them). |
