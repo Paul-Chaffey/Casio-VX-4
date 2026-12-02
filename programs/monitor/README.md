@@ -138,7 +138,7 @@ end to the same commands:
 - **Program areas.** P0–P9 with name (the file it was loaded from, or its
   first line, such as a REM title) and size. Click to select, double-click to
   run, right-click for Run / Save / Delete. Alt+0–9 also selects.
-- **Memory map.** All 64 KB: the system and work area, each program in its own
+- **Memory map.** All 64 KB: the ROM's system area, BASIC's work area (set by `CLEAR`), each program in its own
   colour, the file areas, free space, and the monitor's 2 KB.
 - **Files and groups.** Select one or several files and press Enter (or *Load
   selected*): a plan assigns them to areas, filling empty ones first, and each

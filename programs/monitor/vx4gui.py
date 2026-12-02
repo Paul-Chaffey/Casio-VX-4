@@ -309,7 +309,9 @@ class MemoryBar(QWidget):
             if hi > lo:
                 p.fillRect(QRectF(x(lo), bar.top(), max(1.0, x(hi) - x(lo)), bar.height()), QColor(colour))
 
-        seg(0, a[0], "#5b5e66")                                    # system + BASIC work area
+        iobf = min(self.t["iobf"], a[0])
+        seg(0, iobf, "#5b5e66")                                    # the ROM's system area
+        seg(iobf, a[0], "#8a8d95")                                 # BASIC's work area (CLEAR sets it)
         for i in range(10):
             if a[i + 1] - a[i] > 1:
                 seg(a[i], a[i + 1], AREA_COLOURS[i])
@@ -322,7 +324,7 @@ class MemoryBar(QWidget):
         size = lambda i: a[i + 1] - a[i]
         files = sum(size(i) for i in range(10, 20) if size(i) > 1)
         free = ramtop - a[20]
-        items = [("#5b5e66", f"system & work {human(a[0])}")]
+        items = [("#5b5e66", f"system {human(iobf)}"), ("#8a8d95", f"BASIC work {human(a[0] - iobf)}")]
         items += [(AREA_COLOURS[i], f"P{i} {human(size(i))}") for i in range(10) if size(i) > 1]
         items += [("#d4a72c", f"files {human(files)}"), ("#e8eaed", f"free {human(free)}"),
                   ("#7a52c7", f"monitor {human(0x10000 - mon_lo)}")]
