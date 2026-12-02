@@ -42,8 +42,10 @@ on, 00 a key ended it, 02 BRK (the monitor is leaving). See DESIGN.md.
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
+import tempfile
 import sys
 import threading
 import time
@@ -227,6 +229,14 @@ class Monitor:
                 last = e
                 continue
             if status in (1, 2, 5):          # transmission problems: retry
+                last = MonitorError(STATUS[status])
+                continue
+            if status in (3, 4):
+                # our requests are well formed, so these mean the monitor
+                # missed the A5 and framed the packet from a byte in the
+                # middle (seen in the emulator during long writes, and possible
+                # when an event goes out as a request comes in). Nothing was
+                # done: send it again
                 last = MonitorError(STATUS[status])
                 continue
             if status != 0:
@@ -466,6 +476,97 @@ def cmd_put(m, name, path, backup_dir, force=False):
 def cmd_del(m, name, backup_dir, force=False):
     put_area(m, name, b"\x00", backup_dir, force)
     print(f"{name.upper()} is empty")
+
+
+MONITOR_LOW = 0xED00    # the monitor's lowest byte (build.ts): machine code must end below it
+
+
+def read_package(path):
+    """A machine-code package: NAME.BIN and its description NAME.json (load,
+    size, entry, ramtop, launcher area, optional variable_area [from, to]).
+    Returns (description, bytes); MonitorError if it isn't one."""
+    desc_path = os.path.splitext(path)[0] + ".json"
+    if not os.path.exists(desc_path):
+        raise MonitorError(f"{os.path.basename(path)} has no description ({os.path.basename(desc_path)}): "
+                           "only machine-code packages built for the VX-4 can be installed")
+    with open(desc_path) as f:
+        desc = json.load(f)
+    if not str(desc.get("format", "")).startswith("vx4 machine code"):
+        raise MonitorError(f"{os.path.basename(desc_path)} doesn't describe a VX-4 machine-code package")
+    with open(path, "rb") as f:
+        data = f.read()
+    if len(data) != desc["size"]:
+        raise MonitorError(f"{os.path.basename(path)} is {len(data)} bytes; its description says {desc['size']}")
+    return desc, data
+
+
+def launcher_entry(m, area):
+    """The address in a launcher (10 MODE110(address)) in program area `area`, or None."""
+    i = AREAS.index(area.upper())
+    t = m.table()
+    a = t["areas"]
+    size = a[i + 1] - a[i]
+    if size <= 1 or size > 64:
+        return None
+    match = re.search(r"MODE110\((\d+)\)", " ".join(detokenize(m.read(a[i], size))))
+    return int(match.group(1)) if match else None
+
+
+def package_check(t, desc, old_entry=None):
+    """Why the package can't go on a calculator with pointer table t, or None.
+    old_entry: the address the package's launcher area already starts (an
+    earlier copy, which it may replace)."""
+    load, end = desc["load"], desc["load"] + desc["size"] - 1
+    memen, ramtop = t["areas"][20], t["ramtop"]
+    h = lambda x: f"&H{x:04X}"
+    if end >= MONITOR_LOW:
+        return f"it would overlap the monitor ({h(load)}-{h(end)})"
+    earlier = old_entry is not None and ramtop < old_entry < MONITOR_LOW   # its launcher: replaceable
+    if ramtop < end and ramtop != desc["ramtop"] and not earlier:
+        return (f"RAMTOP is {h(ramtop)}, below the package's end ({h(end)}): other machine code is "
+                "installed there")
+    if memen + 64 > load:
+        return (f"the programs and files end at {h(memen)}; the package starts at {h(load)}, so "
+                f"{memen + 64 - load} more bytes are needed: delete or save some programs first")
+    va = desc.get("variable_area")
+    if va and (t["iobf"] > va[0] or t["areas"][0] < va[1]):
+        return (f"it borrows {h(va[0])}-{h(va[1] - 1)} of BASIC's variable area, which is now "
+                f"{h(t['iobf'])}-{h(t['areas'][0] - 1)}: make it bigger with CLEAR first")
+    return None
+
+
+def install_package(m, path, backup_dir):
+    """Install a machine-code package: write it, read it back, lower RAMTOP to
+    below it, and put its launcher (10 MODE110(entry)) in its program area.
+    Returns the launcher's tokenized bytes."""
+    desc, data = read_package(path)
+    why = package_check(m.table(), desc, launcher_entry(m, desc["launcher"]))
+    if why:
+        raise MonitorError(f"{desc.get('name', path)} can't be installed: {why}")
+    load = desc["load"]
+    t0 = time.monotonic()
+    for i in range(0, len(data), 1024):
+        m.write(load + i, data[i:i + 1024])
+        progress(min(i + 1024, len(data)), len(data), t0)
+    progress_end()
+    back = read_big(m, load, len(data))
+    if back != data:
+        bad = next(i for i in range(len(data)) if back[i] != data[i])
+        raise MonitorError(f"it didn't read back the same (first difference at &H{load + bad:04X}); "
+                           "nothing else was changed")
+    with tempfile.NamedTemporaryFile("w", suffix=".bas", delete=False) as f:
+        f.write(f"10 MODE110({desc['entry']})\r\n")
+        launcher_src = f.name
+    try:
+        launcher = tokenize(launcher_src)
+    finally:
+        os.unlink(launcher_src)
+    put_area(m, desc["launcher"], launcher, backup_dir)
+    top = desc["ramtop"]
+    m.write(0x18D1, bytes([top & 0xFF, top >> 8]))
+    print(f"{desc.get('name', path)}: {len(data)} bytes at &H{load:04X}, RAMTOP &H{top:04X}, "
+          f"launcher in {desc['launcher']}")
+    return launcher
 
 
 def cmd_launcher(m, backup_dir):

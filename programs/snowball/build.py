@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """build.py - build the Snowball image for the VX-4.
 
-    python3 build.py [--base 0x5000] [--route] [--store] [-o SNOWBALL.BIN]
+    python3 build.py [--base 0x5000] [--route] [--store] [-o build/IMAGE.BIN]
 
 Compiles rules.py and natives.py (a small Python subset, see rules.py) to
 bytecode for a 16-bit stack machine, compresses the text (byte-pair
 encoding), encodes the vocabulary and the room/object tables, and lays it
 all out as one image at a fixed address. Writes the image and a JSON map of
-its layout (SNOWBALL.json: addresses, opcodes, natives) for the VM and tests.
+its layout (build/IMAGE.json: addresses, opcodes, natives) for the VM and tests.
 
 vm.py (a reference model in Python) and VM.S (the calculator) run it; the
 opcode numbers below are the contract between them.
@@ -989,7 +989,7 @@ if __name__ == "__main__":
     ap.add_argument("--route", action="store_true", help="pin the random values to the winning route's")
     ap.add_argument("--store", action="store_true", help="SAVE / RESTORE use a slot (else 'facility missing')")
     ap.add_argument("--work", help="address of the working arrays (default: just after the image)")
-    ap.add_argument("-o", default=os.path.join(HERE, "SNOWBALL.BIN"))
+    ap.add_argument("-o", default=os.path.join(HERE, "build", "IMAGE.BIN"))
     a = ap.parse_args()
     img, sym, _ = build(int(a.base, 0), a.route, a.store, int(a.work, 0) if a.work else None)
     with open(a.o, "wb") as f:

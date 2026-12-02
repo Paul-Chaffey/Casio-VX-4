@@ -44,7 +44,8 @@ MONITOR_BASE = 0xED00   # the monitor's low part (build.ts); anything between RA
 
 AREA_COLOURS = ["#e8743b", "#19a979", "#ed4a7b", "#945ecf", "#13a4b4",
                 "#525df4", "#bf399e", "#6c8893", "#ee6868", "#2f6497"]
-BAS_FILTERS = ["*.BAS", "*.bas", "*.FX", "*.fx", "*.TXT", "*.txt"]
+BAS_FILTERS = ["*.BAS", "*.bas", "*.FX", "*.fx", "*.TXT", "*.txt",
+               "*.BIN", "*.bin"]    # machine-code packages (with NAME.json), such as Snowball
 LEDTP, LCD_COLS, LCD_ROWS = 0x123C, 192, 32   # the ROM's dot image of the screen: 4 rows x 192
 LCD_SHOWN = 191              # the glass shows columns 0-190; column 191 is hidden (checked on the VX-4)
                                               # columns, one byte per column, bit 7 = top dot
@@ -933,6 +934,14 @@ class MainWindow(QMainWindow):
     def load_files(self, files):
         if not files or not self.need_monitor() or self.busy:
             return
+        bins = [f for f in files if f.lower().endswith(".bin")]
+        if bins:
+            if len(files) > 1:
+                QMessageBox.information(self, "Load", "A binary (.BIN) file is installed on its own: select "
+                                        "just that file, then Load selected.")
+                return
+            self.install_binary(bins[0])
+            return
         try:
             QApplication.setOverrideCursor(Qt.WaitCursor)
             dlg = PlanDialog(self, files, self.t, self.areas)
@@ -955,6 +964,58 @@ class MainWindow(QMainWindow):
             return len(plan)
 
         self.run(f"Loading {len(plan)} program{'s' if len(plan) > 1 else ''}", apply, lambda _: self.refresh())
+
+    def install_binary(self, path):
+        """A machine-code package (NAME.BIN + NAME.json, such as Snowball):
+        warn, then write it above a lowered RAMTOP with its launcher."""
+        name = os.path.basename(path)
+        try:
+            desc, _ = mon.read_package(path)
+        except (OSError, ValueError, KeyError, mon.MonitorError) as e:
+            QMessageBox.warning(self, "Install a binary file", f"{name} can't be installed.\n\n{e}")
+            return
+        i = PROGRAMS.index(desc["launcher"].upper())
+        title = self.areas[i][2]
+        earlier = "MODE110" in title or title.lower().endswith(".bin")    # an earlier copy's launcher
+        why = mon.package_check(self.t, desc, desc["entry"] if earlier else None) if self.t else None
+        if why:
+            QMessageBox.warning(self, "Install a binary file",
+                                f"There isn't room for {desc['name']} ({name}): {why}.")
+            return
+        memen, ramtop = self.t["areas"][20], self.t["ramtop"]
+        area = desc["launcher"].upper()
+        i = PROGRAMS.index(area)
+        size, title = self.areas[i][1], self.areas[i][2]
+        replaces = (f"<p><b>{area} holds {title or 'a program'} ({size} bytes): it will be replaced.</b> "
+                    "Save it first if you want to keep it.</p>" if size > 1 and "MODE110" not in title
+                    and not title.lower().endswith(".bin") else "")
+        left = desc["load"] - memen
+        if earlier:
+            replaces += (f"<p>This replaces the copy already installed (its {area} launcher), and "
+                         "<b>its saved game (SAVE) is lost</b>.</p>")
+        answer = QMessageBox.question(
+            self, "Install a binary file",
+            f"<p><b>{name} is a binary (machine-code) file, not a BASIC program.</b></p>"
+            f"<p>{desc['name']} takes <b>{human(desc['size'])}</b> of memory "
+            f"(&amp;H{desc['load']:04X}-&amp;H{desc['load'] + desc['size'] - 1:04X}). RAMTOP is lowered "
+            f"to below it, which leaves <b>{human(left)}</b> for BASIC programs and files "
+            f"(now {human(ramtop - memen)}).</p>"
+            f"<p>Its launcher goes in {area}: start it with S then {area[1]} from CAL mode.</p>{replaces}"
+            f"<p>Writing it takes about {max(1, round(desc['size'] / 330 / 60))} minutes. Continue?</p>",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if answer != QMessageBox.Yes:
+            return
+
+        def install():
+            return mon.install_package(self.m, path, BACKUPS)
+
+        def installed(launcher):
+            self.remember(path, launcher)        # P8 shows as SNOWBALL.BIN
+            self.statusBar().showMessage(f"{desc['name']} installed: S then {area[1]} from CAL mode starts it",
+                                         10000)
+            self.refresh()
+
+        self.run(f"Installing {desc['name']}", install, installed)
 
     def load_selected(self):
         files = self.selected_files()

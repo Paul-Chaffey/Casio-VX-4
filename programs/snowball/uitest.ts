@@ -23,11 +23,11 @@ const pre = assemble([
   ['PHSM', '$2,3'], ['LDW', '$0,&H5312'], ['PHSW', '$1'], ['PST', 'ie,&H00'], ['JP', `&H${layout.VMORG.toString(16)}`],
 ].map(([mnemonic, operands]) => ({ mnemonic, operands })));
 const sess = new EmulatorSession({ mode: 'snapshot' });
-sess.loadBinary(0x4210, pre.binary);   // between the borrowed area and P0 (&H1500 is the LCD's dot image)
+sess.loadBinary(0x4210, pre.binary);   // between P0 and the image (&H1500 is the LCD's dot image)
 sess.loadBinary(layout.IMGBASE, img);
 sess.loadBinary(layout.VMORG, vm);
-sess.loadBinary(0x1895, Uint8Array.from([0xc0, 0x22]));   // IOBF
-sess.loadBinary(0x18a7, Uint8Array.from([0xc0, 0x42]));   // P0
+sess.loadBinary(0x1895, Uint8Array.from([0xd0, 0x1c]));   // IOBF (as after All Reset)
+sess.loadBinary(0x18a7, Uint8Array.from([0xd0, 0x3c]));   // P0
 sess.addBreakpoint(END);
 
 let exited = false;
@@ -67,7 +67,7 @@ const peek = (a: number) => sess.getMemory(a, 1)[0]!;
 const v = (n: string) => peek(S[n]!);
 function row(i: number): string {      // transcript row i (0 = the oldest kept)
   const phys = (v('NEXTROW') - v('NROWS') + i) & 63;
-  return Buffer.from(sess.getMemory(0x3100 + 32 * phys, 31)).toString('latin1').trimEnd();
+  return Buffer.from(sess.getMemory(S.ROWS + 32 * phys, 31)).toString('latin1').trimEnd();
 }
 function screen(): string[] {          // the 4 rows the view shows, as text
   const out: string[] = [];
@@ -117,7 +117,7 @@ type('PULL LEVR');
 check('typing goes to the prompt line', v('VIEWTOP') === maxtop() && v('INLEN') === 9, `input ${v('INLEN')}`);
 press('BS');
 type('ER');
-check('BS rubs out', v('INLEN') === 10 && Buffer.from(sess.getMemory(0x3000, 10)).toString() === 'PULL LEVER');
+check('BS rubs out', v('INLEN') === 10 && Buffer.from(sess.getMemory(S.INB, 10)).toString() === 'PULL LEVER');
 picture('typing');
 const before = v('NROWS');
 press('EXE');

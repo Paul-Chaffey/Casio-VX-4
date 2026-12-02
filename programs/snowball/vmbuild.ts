@@ -1,7 +1,8 @@
 // vmbuild.ts - lay out and build Snowball for the VX-4: the VM (VM.S) and
 // the image (build.py), placed just under the monitor (&HED00).
 //
-//   bun vmbuild.ts [--route] [--no-store]     -> SNOWVM.BIN, SNOWBALL.BIN, SNOWVM.json
+//   bun vmbuild.ts [--route] [--no-store]     -> build/ (VM.BIN, IMAGE.BIN, LAYOUT.json)
+//                                               and, for play, SNOWBALL.BIN + SNOWBALL.json
 //
 // --route pins the random values to the winning route's and --no-store makes
 // SAVE answer "facility missing", as the remake's text version does (both
@@ -9,16 +10,22 @@
 //
 // Layout, from the top: the VM (with the SAVE slot at its end) ends at
 // &HED00, the image ends where the VM starts, RAMTOP is one below the image.
+//
+// A build for play (no --route, no --no-store) also writes the package the
+// GUI installs: SNOWBALL.BIN, the image and the VM as one block from the
+// image's start to the VM's end, and SNOWBALL.json, which says where it goes
+// (vx4mon.install_package). Test builds leave the package alone.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
+const out = resolve(here, 'build');
 export const emuDir = resolve(process.env.FX870P_EMU ?? resolve(here, '../../../fx870p-emulator'));
 const TOP = 0xed00;          // the monitor's low part starts here
-const WORK = 0x2600;         // the image's working arrays (VM.S, WORKA)
+const WORK = 0x2000;         // the image's working arrays (VM.S, WORKA)
 
 interface AsmLine { label?: string; mnemonic?: string; operands?: string }
 function parseSource(text: string): AsmLine[] {
@@ -107,10 +114,11 @@ async function assembleVM(org: number, imgbase: number, savesize: number, sym: a
 
 export async function buildAll(route = false, store = true) {
   const flags = [...(route ? ['--route'] : []), ...(store ? ['--store'] : [])];
-  const tmp = resolve(here, 'SNOWBALL.BIN');
+  mkdirSync(out, { recursive: true });
+  const tmp = resolve(out, 'IMAGE.BIN');
   // 1. sizes
   python(['--base', '0x5000', '--work', `0x${WORK.toString(16)}`, ...flags, '-o', tmp]);
-  let sym = JSON.parse(readFileSync(resolve(here, 'SNOWBALL.json'), 'utf8'));
+  let sym = JSON.parse(readFileSync(resolve(out, 'IMAGE.json'), 'utf8'));
   const savesize = sym.STATE_END - sym.STATE + 1;
   if (savesize > 0x230) throw new Error(`the state (${savesize - 1} bytes) outgrew the slots in VM.S`);
   const keys = await keyTable();
@@ -119,7 +127,7 @@ export async function buildAll(route = false, store = true) {
   const imgbase = (vmorg - sym.SIZE) & ~0xf;
   // 2. the image at its place, then the VM
   python(['--base', `0x${imgbase.toString(16)}`, '--work', `0x${WORK.toString(16)}`, ...flags, '-o', tmp]);
-  sym = JSON.parse(readFileSync(resolve(here, 'SNOWBALL.json'), 'utf8'));
+  sym = JSON.parse(readFileSync(resolve(out, 'IMAGE.json'), 'utf8'));
   if (sym.BASE + sym.SIZE > vmorg) throw new Error('the image grew');
   const vm = await assembleVM(vmorg, imgbase, savesize, sym, keys);
   if (vmorg + vm.bin.length > TOP) throw new Error('the VM overlaps the monitor');
@@ -129,9 +137,24 @@ export async function buildAll(route = false, store = true) {
     TOP, WORK, ROUTE: route, STORE: store,
     SYMBOLS: Object.fromEntries([...vm.vsym.entries()]),
   };
-  writeFileSync(resolve(here, 'SNOWVM.BIN'), vm.bin);
-  writeFileSync(resolve(here, 'SNOWVM.LST'), vm.listing + '\n');
-  writeFileSync(resolve(here, 'SNOWVM.json'), JSON.stringify(layout, null, 1));
+  writeFileSync(resolve(out, 'VM.BIN'), vm.bin);
+  writeFileSync(resolve(out, 'VM.LST'), vm.listing + '\n');
+  writeFileSync(resolve(out, 'LAYOUT.json'), JSON.stringify(layout, null, 1));
+  if (!route && store) {
+    const pkg = new Uint8Array(vmorg + vm.bin.length - imgbase);
+    pkg.set(img, 0);
+    pkg.set(vm.bin, vmorg - imgbase);
+    writeFileSync(resolve(here, 'SNOWBALL.BIN'), pkg);
+    writeFileSync(resolve(here, 'SNOWBALL.json'), JSON.stringify({
+      format: 'vx4 machine code 1',
+      name: 'Snowball',
+      description: 'The Snowball text adventure (bytecode VM and game image)',
+      load: imgbase, size: pkg.length, entry: vmorg, ramtop: imgbase - 1,
+      launcher: 'P8',
+      // the game borrows BASIC's variable area (IOBF up to P0) for its buffers
+      variable_area: [layout.SYMBOLS.BORROW, layout.SYMBOLS.BORROWEND],
+    }, null, 1) + '\n');
+  }
   return { vm: vm.bin, img, layout, sym };
 }
 

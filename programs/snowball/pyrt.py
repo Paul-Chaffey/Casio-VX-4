@@ -38,6 +38,15 @@ VOCAB = {}          # word -> entry number (1-based)
 ENTRIES = [None]    # entry -> [(kind, value, rooms)]
 MEANING_KINDS = ["verb", "noun", "prep", "then", "filler", "scenery"]   # else mention = 6
 
+# Text this port changes from the remake's (the remake's own wording describes
+# its vector-graphics version). SNOWBALL_TEXT=remake keeps the remake's, for
+# comparing transcripts with snowball_text.
+CASIO_TEXT = {
+    "welcome": "Welcome to Snowball, the first of the Silicon Dreams adventures. These text adventure "
+               "games were initially created by Level 9 Computing. This version has been rewritten "
+               "for the Casio VX-4 pocket computer.",
+}
+
 LITERALS = {"_comma": ", ", "_and": " and ", "_it": "it", "_nothing": "nothing", "_dot": ".",
             "_dotsp": ". ", "_sp": " ", "_colon": ": "}
 
@@ -57,6 +66,8 @@ def load():
         else:
             TEXT[k] = v
     TEXT.update(LITERALS)
+    if os.environ.get("SNOWBALL_TEXT") != "remake":
+        TEXT.update(CASIO_TEXT)
     for r in _load("rooms.json"):
         ROOMS[r["id"]] = r
         TEXT["_room_%d" % r["id"]] = r["text"]

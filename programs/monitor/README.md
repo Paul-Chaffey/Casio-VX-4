@@ -135,6 +135,14 @@ end to the same commands:
   `./vx4gui --face photo.jpg --lcd x0,y0,x1,y1` (the screen's rectangle in the
   photo, in pixels; `--glass` paints blank glass over the photo's screen) is
   remembered. A lamp shows whether the monitor is answering.
+- **Binary (machine-code) programs.** The file browser also lists `.BIN`
+  files. One with a description beside it (`NAME.json`: load address, size,
+  entry, RAMTOP, launcher area), such as `programs/snowball/SNOWBALL.BIN`, is
+  installed by Load selected after a Yes/No warning that it is binary and how
+  much memory it takes: the GUI writes it above a lowered RAMTOP, reads it
+  back, and puts its launcher (`10 MODE110(entry)`) in its program area
+  (`vx4mon.install_package`; `programs/snowball/install.py` does the same from
+  the command line). A `.BIN` without a description is refused.
 - **Program areas.** P0–P9 with name (the file it was loaded from, or its
   first line, such as a REM title) and size. Click to select, double-click to
   run, right-click for Run / Save / Delete. Alt+0–9 also selects.

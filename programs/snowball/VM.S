@@ -20,26 +20,26 @@
 ;---------------------------------------------------------------
 
 IMGBASE:EQU	@IMGBASE@	;the image (vmbuild.ts)
-BORROW:	EQU	&H2300		;the borrowed area: data stack
-RSTACK:	EQU	&H2500		;return stack (5 bytes a call)
-WORKA:	EQU	&H2600		;the image's working arrays (build.py --work)
-LINEB:	EQU	&H27C0		;the line being built
-LINEEND:EQU	&H2DC0
-ARGB:	EQU	&H2DC0		;the argument (a message's {placeholder})
-ARGEND:	EQU	&H2FC0
-PREFB:	EQU	&H2FC0		;the prefix for the next line ("A lamp: ")
-PREFEND:EQU	&H3000
-INB:	EQU	&H3000		;the input line
+BORROW:	EQU	&H1D00		;the borrowed area: data stack
+RSTACK:	EQU	&H1F00		;return stack (5 bytes a call)
+WORKA:	EQU	&H2000		;the image's working arrays (build.py --work)
+LINEB:	EQU	&H21C0		;the line being built
+LINEEND:EQU	&H27C0
+ARGB:	EQU	&H27C0		;the argument (a message's {placeholder})
+ARGEND:	EQU	&H29C0
+PREFB:	EQU	&H29C0		;the prefix for the next line ("A lamp: ")
+PREFEND:EQU	&H2A00
+INB:	EQU	&H2A00		;the input line
 INMAX:	EQU	&H003C		;60 characters
-DSTK:	EQU	&H3050		;the text decoder's stack
-DSTKEND:EQU	&H3100
-ROWS:	EQU	&H3100		;the transcript: 64 rows of 32
-SLOTS:	EQU	&H3900		;RAM, OOPS and BEFORE slots (&H230 each)
-PROMPTB:EQU	&H3F90		;the prompt's text (32)
-WBUF:	EQU	&H3FB0		;lookup: the word asked for (32)
-CURB:	EQU	&H3FD0		;lookup: the entry's word (32)
-JTAB:	EQU	&H4000		;every opcode's handler (256 words), filled by INIT
-BORROWEND:EQU	&H4200
+DSTK:	EQU	&H2A50		;the text decoder's stack
+DSTKEND:EQU	&H2B00
+ROWS:	EQU	&H2B00		;the transcript: 64 rows of 32
+SLOTS:	EQU	&H3300		;RAM, OOPS and BEFORE slots (&H230 each)
+PROMPTB:EQU	&H3990		;the prompt's text (32)
+WBUF:	EQU	&H39B0		;lookup: the word asked for (32)
+CURB:	EQU	&H39D0		;lookup: the entry's word (32)
+JTAB:	EQU	&H3A00		;every opcode's handler (256 words), filled by INIT
+BORROWEND:EQU	&H3C00
 
 LEDTP:	EQU	&H123C		;the ROM's dot image of the LCD
 DOTDS:	EQU	&H930F		;ROM: dot image to the LCD
@@ -232,13 +232,13 @@ VMCALL:	PRE	iz,BORROW
 ;---------------------------------------------------------------
 ; The interpreter
 ;---------------------------------------------------------------
-; NEXT: the next opcode ($2) through JTAB (at &H4000: &H40 + its high bit,
-; twice its low bits)
+; NEXT: the next opcode ($2) through JTAB (at &H3A00: &H3A + its high bit,
+; twice its low bits; JTAB's page is written here by hand: keep them together)
 NEXT:	LDI	$2,(ix+$31)
 	LD	$0,$2
 	LD	$1,$31
 	ADW	$0,$0
-	AD	$1,&H40
+	AD	$1,&H3A
 	LDW	$0,($0)
 	JP	$0
 S_LDL:	LD	$0,$2		;the short forms: the number is in the opcode

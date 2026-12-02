@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """vm.py - the reference model of the Snowball virtual machine.
 
-Runs the image build.py makes (SNOWBALL.BIN + SNOWBALL.json) exactly as
+Runs the image build.py makes (build/IMAGE.BIN + IMAGE.json) exactly as
 VM.S will on the calculator: 64 KB of memory, the bytecode, and the machine
 code natives (text decoding and output, the vocabulary search, random
 numbers, save slots) done the same way. It plays the text front end, so its
 transcript can be compared with the remake's and with pyrt.py's.
 
-    python3 vm.py [--image SNOWBALL.BIN] < commands.txt
+    python3 vm.py [--image build/IMAGE.BIN] < commands.txt
     python3 vm.py --build [--route] [--store] < commands.txt    (build first)
 """
 
@@ -447,7 +447,7 @@ class VM:
 
 def main():
     args = sys.argv[1:]
-    image = os.path.join(HERE, "SNOWBALL.BIN")
+    image = os.path.join(HERE, "build", "IMAGE.BIN")
     if "--image" in args:
         image = args[args.index("--image") + 1]
     if "--build" in args:
