@@ -32,12 +32,14 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDial
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import vx4mon as mon  # noqa: E402
+import deskclock  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 BACKUPS = os.path.join(REPO, "backups")
 CONFIG = os.path.join(os.path.expanduser("~"), ".config", "vx4gui")
 PROGRAMS = [f"P{i}" for i in range(10)]
 LOADABLE = PROGRAMS[:9]           # P9 holds the monitor's launcher
+DESK_NOTE = "Casio Desk Clock in Low power mode. Press a key to wake up"
 MONITOR_BASE = 0xED00   # the monitor's low part (build.ts); anything between RAMTOP and here is other machine code
 
 AREA_COLOURS = ["#e8743b", "#19a979", "#ed4a7b", "#945ecf", "#13a4b4",
@@ -117,6 +119,10 @@ class CalculatorView(QWidget):
         x0, y0, x1, y1 = face["lcd"]
         self.box = QRectF(x0, y0, x1 - x0, y1 - y0)
         self.glass = face.get("glass", True)
+        # The emulator's faceplate has two window buttons (minimise, close)
+        # top left on the bezel: painted over with the bezel's grey
+        self.emu_face = os.path.abspath(face["image"]) == os.path.abspath(EMU_FACE)
+        self.message = ""             # shown on the bezel above the LCD (the desk clock's note)
         self.dots = None
         self.connected = False
         self.status = "NOT CONNECTED"
@@ -133,8 +139,13 @@ class CalculatorView(QWidget):
         self.free, self.connected, self.status = free, connected, status
         self.update()
 
-    def set_dots(self, data):
-        if data:
+    def set_message(self, text):
+        if text != self.message:
+            self.message = text
+            self.update()
+
+    def set_dots(self, data, menu=True):
+        if data and menu:
             # Not the monitor's menu arrow (left of each P0-P9 dot in the
             # bottom band, from monitor v15): only which areas are loaded
             data = bytearray(data)
@@ -160,6 +171,16 @@ class CalculatorView(QWidget):
         else:
             p.drawPixmap(QRectF(ox, oy, pw * k, ph * k), self.pix, QRectF(0, 0, pw, ph))
         lcd = QRectF(ox + self.box.x() * k, oy + self.box.y() * k, self.box.width() * k, self.box.height() * k)
+        if self.emu_face and not self.pix.isNull():
+            p.fillRect(QRectF(ox + 8 * k, oy + 8 * k, 80 * k, 44 * k), QColor("#626262"))
+        if self.message:
+            top = oy + 8 * k
+            f = QFont(self.font())
+            f.setPixelSize(max(9, int((lcd.top() - top) * 0.42)))
+            f.setBold(True)
+            p.setFont(f)
+            p.setPen(QColor("#e9e6dc"))
+            p.drawText(QRectF(lcd.left(), top, lcd.width(), lcd.top() - top), Qt.AlignCenter, self.message)
 
         # Glass
         if self.glass:
@@ -503,6 +524,13 @@ class MainWindow(QMainWindow):
         self.poll = QTimer(self)
         self.poll.setInterval(1000)
         self.poll.timeout.connect(self.check_back)
+        # Events the monitor sends unasked (v20+): the desk clock coming on and
+        # going off, BRK. While the desk clock shows, the window draws it itself.
+        self.desk = None              # the minute drawn, while the desk clock shows
+        self.events = QTimer(self)
+        self.events.setInterval(250)
+        self.events.timeout.connect(self.check_events)
+        self.events.start()
         self.groups = load_json("groups.json", {})
 
         central = QWidget()
@@ -660,6 +688,8 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Busy: wait for the current operation to finish", 3000)
             return
         self.busy = True
+        self.desk = None              # a request ends the desk clock; the reply flags the new screen
+        self.calc.set_message("")
         self.statusBar().showMessage(label + "…")
         self.progress.setRange(0, 0)
         self.progress.show()
@@ -820,14 +850,56 @@ class MainWindow(QMainWindow):
     # The monitor sets bit 7 in a reply's status when its screen has changed
     # (vx4mon records it as m.screen_changed); only then is the dot image read.
     def after_comms(self):
+        self.check_events()
         if self.m and self.m.screen_changed and self.away is None and not self.busy:
             self.read_lcd()
+
+    # ── Events from the monitor ──
+    def check_events(self):
+        """Every 250 ms while the link is free: act on events the monitor
+        sent (vx4mon collects them, also from around replies), and keep the
+        desk clock's minutes up to date."""
+        if not self.m or self.away is not None or self.busy or self.lcd_busy:
+            return
+        try:
+            codes = self.m.poll_events()
+        except Exception:   # noqa: BLE001  (the port went away: the next request reports it)
+            return
+        for code in codes:
+            if code == mon.EV_CLOCK_ON:
+                self.desk = -1
+                self.calc.set_message(DESK_NOTE)
+                self.statusBar().showMessage("The calculator is showing its desk clock (any key on it, "
+                                             "or anything done here, wakes it)", 8000)
+            elif code == mon.EV_CLOCK_OFF:
+                self.desk = None
+                self.calc.set_message("")
+                self.statusBar().showMessage("A key woke the calculator from its desk clock", 5000)
+                self.read_lcd()
+            elif code == mon.EV_LEAVING:
+                self.desk = None
+                self.calc.set_message("")
+                self.m = None
+                self.calc.set_state(self.areas, None, False, "MONITOR LEFT (BRK)")
+                self.calc.set_dots(None)
+                self.statusBar().showMessage("BRK on the calculator: the monitor has left. F2 reconnects after "
+                                             "S then 9.")
+                return
+        if self.desk is None:
+            self.calc.set_message("")
+        else:
+            t = time.localtime()
+            if t.tm_min != self.desk:
+                self.desk = t.tm_min
+                self.calc.set_dots(deskclock.frame_now(t), menu=False)
 
     def read_lcd(self):
         """Read the calculator's dot image (768 bytes) in the background."""
         if not self.m or self.away is not None or self.lcd_busy:
             return
         self.lcd_busy = True
+        self.desk = None
+        self.calc.set_message("")
         m = self.m
         m.screen_changed = False
 

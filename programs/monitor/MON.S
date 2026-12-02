@@ -48,6 +48,17 @@
 ;         only changes when the monitor redraws it or after a CALL, so the
 ;         PC never needs to poll it.
 ;
+; Events (calculator -> PC, unasked, only while a PC program is attached
+; by HELLO and only between requests): 5B event 00 00 ck_a ck_b, framed
+; and summed as a reply, so a PC can tell them from one by the 5B.
+;   01 the desk clock is coming on (the PC can draw the same clock
+;      itself; it needs nothing from the calculator while it shows)
+;   00 a key ended the desk clock: the status screen is back
+;   02 BRK: the monitor is leaving
+; A request from the PC also ends the desk clock, with no event: it is
+; the PC's own doing, and the reply has status bit 7 set. At 1/16 speed
+; the request's A5 is lost; a single byte (00) sent first wakes it.
+;
 ; UART (gate array, I/O bank, reached through IZ with UA=&HD5):
 ;   (IZ+0) &H0002 data      (IZ+1) &H0003 status: bit 0 TX ready,
 ;   bit 1 byte received, &H38 errors   (IZ+2) &H0004 enables + baud
@@ -80,8 +91,7 @@ TIMEO:	EQU	&H0C00		;byte timeout, roughly 0.1-0.2 s of polling
 	ORG	@LOWORG@
 
 ; CLKINIT: at start the time is unknown; nothing idle yet
-CLKINIT:GST	tm,$0
-	AN	$0,&H3F
+CLKINIT:CAL	GETTM
 	LD	$1,&HFF
 	PRE	ix,TVALID
 	STI	$31,(ix+$31)	;TVALID
@@ -107,13 +117,16 @@ PCACT:	PRE	ix,IDLES
 
 ; KEYACT: keys just pressed ($5). The first press only wakes the desk
 ; clock; otherwise they work the program menu (KACT).
-KEYACT:	PRE	ix,IDLES
+KEYACT:	FST			;full speed for the menu and the redraw
+	PRE	ix,IDLES
 	ST	$31,(ix+$31)
 	PRE	ix,CLOCK
 	LD	$0,(ix+$31)
 	ANC	$0,$0
 	JP	Z,KACT
 	ST	$31,(ix+$31)
+	LD	$0,$31		;tell the PC
+	CAL	EVENT
 	JP	DRAW
 
 ; 0B SETTIME sec, min, hour, day, month, year (2), weekday (0 = Monday)
@@ -133,8 +146,7 @@ CS1:	PRE	ix,$10
 	SB	$14,$30
 	JR	NZ,CS1
 	STI	$30,(ix+$31)	;TVALID (it follows TWDAY)
-	GST	tm,$0		;LASTTM: count from now
-	AN	$0,&H3F
+	CAL	GETTM		;LASTTM: count from now
 	ST	$0,(ix+$31)
 	PRE	ix,DIRTY	;the time line is redrawn
 	ST	$30,(ix+$31)
@@ -144,13 +156,23 @@ CS1:	PRE	ix,$10
 	CAL	REPLY
 	JP	IDLE
 
+; GETTM: $0 <- TM's seconds, 0-59. A read can catch the counter at 60
+; just before it goes back to 0; that counts as 0. (Kept as LASTTM, a 60
+; made the next 0 look like 0 seconds gone by, and the count loop in TICK
+; then ran 256 times: the clock jumped 4 min 16 s.)
+GETTM:	GST	tm,$0
+	AN	$0,&H3F
+	SBC	$0,&H3C
+	RTN	C
+	LD	$0,$31
+	RTN
+
 ; TICK, from the idle loop: when TM's seconds have moved on, count the
 ; idle and quiet seconds and (once set) the time. Then the desk clock
 ; comes on after 60 s idle with the arrow on P9 and is redrawn each
 ; minute; on the status screen the time line is redrawn each minute once
 ; the link has been quiet for 2 s, so transfers aren't held up.
-TICK:	GST	tm,$0
-	AN	$0,&H3F
+TICK:	CAL	GETTM
 	PRE	ix,LASTTM
 	LD	$1,(ix+$31)
 	SBC	$0,$1
@@ -188,6 +210,8 @@ TK2:	CAL	ADDSEC
 	JR	C,TK3
 	PRE	ix,CLOCK	;a minute idle on P9: the desk clock
 	ST	$30,(ix+$31)
+	LD	$0,$30		;tell the PC first
+	CAL	EVENT
 	JR	CLKDRAW
 TK3:	PRE	ix,QUIET
 	LD	$0,(ix+$31)
@@ -320,7 +344,8 @@ DL4:	LDW	$12,DTBUF
 
 ; CLKDRAW: the desk clock: "TUESDAY 14:35" in double-size letters across
 ; bands 0-1, "1 DECEMBER 2026" under it in band 3, both centred
-CLKDRAW:LDW	$12,DTBUF
+CLKDRAW:FST			;draw at full speed; WAITA5 slows down again
+	LDW	$12,DTBUF
 	LD	$26,&HFF
 	CAL	PDAY
 	CAL	SPACE
@@ -557,7 +582,7 @@ LOWEND:
 
 	JP	MAIN		;&HF400
 SIG:	DB	&H56,&H58,&H4D,&H4F,&H4E	;&HF403 "VXMON"
-VER:	DB	17		;&HF408 version
+VER:	DB	20		;&HF408 version
 BUILD:	DB	0,0		;&HF409 build id, filled in by build.ts
 SAVEIE:	DB	0		;&HF40B IE before MODE110 cleared it
 SCRFLAG:DB	0		;1 = the screen changed since the PC last read it
@@ -938,7 +963,11 @@ SHWEND:	PRE	ix,DIRTY	;the next other command redraws the status
 CQUIT:	LD	$19,$31
 	XRW	$26,$26
 	CAL	REPLY
-EXIT:	CAL	LEAVE
+BRKX:	FST			;BRK: tell the PC, then leave
+	LD	$0,&H02
+	CAL	EVENT
+EXIT:	FST			;BASIC at full speed
+	CAL	LEAVE
 	PRE	ix,SAVEIE
 	LD	$0,(ix+$31)
 	PST	ie,$0		;IE as it was before MODE110
@@ -1036,6 +1065,28 @@ RP2:	PST	ua,&HD5
 	JR	PUTB
 
 ;---------------------------------------------------------------
+; EVENT: send event $0 to the PC unasked (5B, $0, length 0, the
+; checksums), if a PC program is attached
+EVENT:	PRE	ix,PCON
+	LD	$1,(ix+$31)
+	ANC	$1,$1
+	RTN	Z
+	XR	$16,$16
+	XR	$17,$17
+	LD	$19,$0
+	LD	$0,&H5B
+	CAL	PUTB
+	LD	$0,$19
+	CAL	PUTCK
+	LD	$0,$31
+	CAL	PUTCK
+	CAL	PUTCK
+	LD	$0,$16
+	CAL	PUTB
+	LD	$0,$17
+	JP	PUTB
+
+;---------------------------------------------------------------
 ; BEEPLO: a low beep, about 440 Hz for 0.2 s: the buzzer bits of port PD
 ; (7-6, at medium volume) toggled in a timed loop, as MUSIC does. One half
 ; cycle is about 60 + 21 x &H2E CPU cycles at 921.6 kHz
@@ -1123,13 +1174,25 @@ GETCK:	CAL	GETB
 
 ; WAITA5: wait for the start of a request, with no timeout. Holding
 ; BRK leaves the monitor; <-, -> and EXE work the program menu (KACT).
-WAITA5:	CAL	STAT
+WAITA5:	PRE	ix,CLOCK	;the desk clock waits at 1/16 speed (SLW), the rest at
+	LD	$0,(ix+$31)	;full speed, and so does a key being pressed or let go
+	ANC	$0,$0
+	JR	Z,WA0
+	PRE	ix,KRAW
+	LD	$0,(ix+$31)	;KRAW
+	LD	$1,(ix+$30)	;KCNT
+	OR	$0,$1
+	JR	NZ,WA0
+	SLW
+	JR	WA1
+WA0:	FST
+WA1:	CAL	STAT
 	ANC	$0,&H02
 	JR	NZ,WA2
 	PST	ia,$30		;key line 1
 	GRE	ky,$0		;BRK = bit 7
 	ANC	$0,&H80
-	JP	NZ,EXIT
+	JP	NZ,BRKX
 	CAL	TICK		;the clock
 	CAL	KEYS		;$4 <- the menu keys held
 	ANC	$15,$15		;a byte came in meanwhile: take it at once
@@ -1155,15 +1218,17 @@ WA4:	LD	$5,(ix+$30)	;KCNT
 	JR	Z,WAITA5
 	CAL	KEYACT
 	JR	WAITA5
-WA2:	ANC	$0,&H38		;a bad byte while idle: clear the error, skip it
+WA2:	FST			;a byte: full speed for the request
+	ANC	$0,&H38		;a bad byte while idle: clear the error, skip it
 	JR	Z,WA3
 	LD	$0,(iz+$31)
 	CAL	ERRCLR
-	JR	WAITA5
+	JR	WA5
 WA3:	LD	$0,(iz+$31)
 	SBC	$0,&HA5
-	JR	NZ,WAITA5
-	RTN
+	RTN	Z
+WA5:	CAL	PCACT		;a stray byte: the PC is there, so the desk clock gives
+	JR	WAITA5		;way (an A5 caught at 1/16 speed is lost; the retry works)
 
 ;---------------------------------------------------------------
 ; KEYS: $4 <- the menu keys held: bit 0 <- (line 3, &H10), bit 1 ->

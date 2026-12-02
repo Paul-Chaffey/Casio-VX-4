@@ -95,7 +95,7 @@ Odd pins are the top row, looking into the socket.
 | P0 – MEMEN | Programs P0–P9, then the data bank files. |
 | MEMEN – RAMTOP | Free. |
 | RAMTOP + 1 – &HECFF | Machine code above RAMTOP, such as Snowball when it is installed. |
-| &HED00–&HFFFF | **The monitor** (v17, 4.75 KB): clock and buffers, then its main part from &HF400. It is started from P9 (S then 9) with `MODE110(62464)`. |
+| &HED00–&HFFFF | **The monitor** (v20, 4.8 KB): clock and buffers, then its main part from &HF400. It is started from P9 (S then 9) with `MODE110(62464)`. |
 
 - **RAMTOP:** the ROM sets it only at ALL RESET. Memory above RAMTOP survives LOAD, RUN, NEW, CLEAR and power-off.
 - **After the 2 December 2026 ALL RESET**, with the monitor reinstalled:

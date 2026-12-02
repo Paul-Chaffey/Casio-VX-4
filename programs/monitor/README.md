@@ -21,7 +21,7 @@ possible next phase. See [`DESIGN.md`](DESIGN.md) for how it works.
 
 ```
 [link] 9600  [PC]      [mem] 38074B [##----][M]   [battery]   <- status bar
-VX-4 MONITOR V17                        BRK=QUIT
+VX-4 MONITOR V20                        BRK=QUIT
 TUESDAY 1 DECEMBER 2026 14:35                     <- date and time
   ●    ○    ○    ○    ○    ○    ○    ○    ○   ▶●  <- P0-P9 holding a program,
 ```                                                  and the menu arrow
@@ -57,8 +57,12 @@ TUESDAY 1 DECEMBER 2026 14:35                     <- date and time
    **Desk clock.** With the arrow on P9 and no keys or PC requests for a
    minute (and the clock set), the screen clears to a desk clock: the day
    and the time in double-size bold letters (`TUESDAY 14:35`) with the date
-   (`1 DECEMBER 2026`) under them, redrawn each minute. Any key brings the
-   status screen back without acting on it; so does any PC request. The
+   (`1 DECEMBER 2026`) under them, redrawn each minute, with the CPU at 1/16 speed in between to save power. Any key brings the
+   status screen back without acting on it; so does any PC request.
+   An attached PC is told when the desk clock comes on and when a key ends it
+   (and when BRK leaves): vx4gui then draws the same clock itself, and
+   vx4mon wakes the calculator with a single byte before its next request,
+   so that is answered at once. The
    calculator stays on while the monitor runs (auto power-off needs the
    interrupts the monitor keeps off), so mains power or fresh batteries
    suit a desk clock.
@@ -123,7 +127,10 @@ end to the same commands:
   dots. The calculator's menu arrow isn't shown, and moving it doesn't
   count as a change, so browsing on the calculator costs no link traffic.
   When the GUI connects (or reconnects after a program), the calculator
-  gives a low beep.
+  gives a low beep. While the calculator shows its desk clock, the GUI draws
+  the same clock itself (`deskclock.py`, the ROM's font, dot for dot) from
+  the PC's time, with no link traffic; a key on the calculator, or anything
+  done in the GUI, brings the status screen back.
   The picture is the emulator's faceplate until a photo is set:
   `./vx4gui --face photo.jpg --lcd x0,y0,x1,y1` (the screen's rectangle in the
   photo, in pixels; `--glass` paints blank glass over the photo's screen) is

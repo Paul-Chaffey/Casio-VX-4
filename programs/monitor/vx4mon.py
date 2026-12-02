@@ -35,7 +35,9 @@ may refer to moved text: RUN (or CLEAR) before using them.
 Packets: A5 cmd len(2) payload ck_a ck_b, reply 5A status len(2) payload
 ck_a ck_b, with ck_a/ck_b two running sums mod 256 over cmd/status, length and
 payload. Bit 7 of the status says the calculator's screen has changed since
-the PC last read its dot image (&H123C). See DESIGN.md.
+the PC last read its dot image (&H123C). Between requests monitor v20+ also
+sends events unasked, 5B event 00 00 ck_a ck_b: 01 the desk clock is coming
+on, 00 a key ended it, 02 BRK (the monitor is leaving). See DESIGN.md.
 """
 import argparse
 import json
@@ -58,6 +60,7 @@ BAUD = 9600
 MAX = 256
 
 INFO, READ, WRITE, MOVE, CALL, QUIT, RUN, HELLO, SHOW, SETTIME = 1, 2, 3, 4, 5, 6, 7, 8, 10, 11   # 9 was SCROLL (to v14)
+EV_CLOCK_OFF, EV_CLOCK_ON, EV_LEAVING = 0, 1, 2   # events (monitor v20+)
 STATUS = {0: "OK", 1: "checksum error", 2: "timeout", 3: "unknown command",
           4: "bad length or bank", 5: "UART error"}
 
@@ -111,6 +114,11 @@ class EmuSerial:
             time.sleep(0.002)
         return b""
 
+    @property
+    def in_waiting(self):
+        with self.lock:
+            return len(self.buf)
+
     def reset_input_buffer(self):
         with self.lock:
             self.buf.clear()
@@ -127,9 +135,58 @@ class Monitor:
     def __init__(self, port=PORT, retries=3, timeout=3.0, ser=None):
         self.ser = ser or serial.Serial(port, BAUD, timeout=0.05)
         self.screen_changed = False   # set by a reply with status bit 7 (monitor v7+)
+        self.events = []              # events the monitor sent unasked (v20+), oldest first
+        self.asleep = False           # the desk clock is showing: the CPU is at 1/16 speed
+        self._pending = bytearray()   # the start of an event still coming in
         self.retries = retries
         self.timeout = timeout
         self.ser.reset_input_buffer()
+
+    def _scan(self, buf, final=True):
+        """Note the events in buf (5B code 00 00 ck_a ck_b). final=False keeps
+        an event cut off at the end in _pending for the next call."""
+        buf = self._pending + buf
+        self._pending = bytearray()
+        i = buf.find(0x5B)
+        while i >= 0:
+            pkt = buf[i:i + 6]
+            if len(pkt) < 6:
+                if not final:
+                    self._pending = bytearray(pkt)
+                return
+            if pkt[2] == 0 and pkt[3] == 0 and bytes(pkt[4:6]) == sums(bytes(pkt[1:4])):
+                code = pkt[1]
+                self.events.append(code)
+                if code == EV_CLOCK_ON:
+                    self.asleep = True
+                elif code in (EV_CLOCK_OFF, EV_LEAVING):
+                    self.asleep = False
+                i = buf.find(0x5B, i + 6)
+            else:
+                i = buf.find(0x5B, i + 1)
+
+    def poll_events(self):
+        """Read whatever has come in, without waiting; return the events
+        received since the last call (and clear them)."""
+        n = self.ser.in_waiting
+        if n:
+            self._scan(self.ser.read(n), final=False)
+        out, self.events = self.events, []
+        return out
+
+    def _drain(self):
+        """Before a request: keep any events that came in, drop the rest. If
+        the desk clock is showing, wake it with a single byte first: at 1/16
+        speed the monitor would lose the request's A5."""
+        n = self.ser.in_waiting
+        if n:
+            self._scan(self.ser.read(n))
+        self.ser.reset_input_buffer()
+        if self.asleep:
+            self.ser.write(b"\x00")
+            self.ser.flush()
+            time.sleep(0.15)
+            self.asleep = False
 
     def _reply(self):
         deadline = time.monotonic() + self.timeout
@@ -138,8 +195,12 @@ class Monitor:
             buf += self.ser.read(512)
             start = buf.find(0x5A)
             if start < 0:
+                if buf.rfind(0x5B) >= 0:
+                    self._scan(buf, final=False)
                 buf.clear()
                 continue
+            if start:
+                self._scan(buf[:start])
             del buf[:start]
             if len(buf) >= 4:
                 n = buf[2] | buf[3] << 8
@@ -157,7 +218,7 @@ class Monitor:
         packet = b"\xA5" + body + sums(body)
         last = None
         for _ in range(self.retries):
-            self.ser.reset_input_buffer()
+            self._drain()
             self.ser.write(packet)
             self.ser.flush()
             try:
@@ -257,7 +318,7 @@ class Monitor:
         old = self.timeout
         self.timeout = timeout
         try:
-            self.ser.reset_input_buffer()
+            self._drain()
             body = bytes([INFO, 0, 0])
             self.ser.write(b"\xA5" + body + sums(body))
             self.ser.flush()

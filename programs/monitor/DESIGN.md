@@ -383,6 +383,70 @@ Expected speed at 9600, at about 900 bytes/s after protocol overhead: Wumpus
   between letters. (A cyberpunk face, slanted with cut corners, was tried
   and dropped in favour of the ROM font.)
 
+
+## Version 18 (2026-12-02): clock jump fix
+
+- On the VX-4 the clock was found exactly 256 s ahead. TICK sometimes read
+  TM at 60, just before the counter goes back to 0, and kept it as LASTTM.
+  The next reading of 0 then gave 0 seconds gone by (0 - 60 + 60), so the
+  count loop ran 256 times.
+- **GETTM** now reads TM for TICK, SETTIME and CLKINIT and counts a 60 as 0.
+- clocktest.ts steps TM 59 -> 60 -> 0 and checks the clock moves 1 s. The
+  v17 code fails that check.
+
+## Version 19 (2026-12-02): the desk clock waits at 1/16 speed
+
+- **Why not power off between minutes:** studied in the emulator. The CPU
+  can sleep (OFF) and its minute timer can wake it, but the wake runs the
+  ROM's minute-timer handler (&H0042, counting the auto power-off byte at
+  &H110F) and then its restart path (&H0010 -> &H0D71 -> &H1F4C), which
+  sees the auto power-off flag and powers off again with the interrupts
+  disabled. None of it goes through RAM, so the monitor can't get control
+  back, and the HD61700 has no other wait-for-interrupt instruction.
+- **What it does instead:** while the desk clock shows and no key is held,
+  WAITA5 runs after SLW, which the emulator models as 1/16 of the clock
+  (FST is full speed). Full speed comes back for a key (KEYACT), each
+  minute's redraw (CLKDRAW), any byte from the PC (WA2) and leaving (EXIT).
+- **The PC's first request after the desk clock is lost:** at 1/16 speed
+  the monitor can't read the bytes that follow the A5 in time. The
+  leftover bytes count as stray bytes (WA5), which wake the desk clock to
+  full speed, and the PC's automatic retry gets through. vx4gui and
+  vx4mon.py retry after 3 s. (From v20 the PC is told the desk clock is on
+  and sends a wake-up byte first.)
+- **The A5 path itself is unchanged:** an earlier draft called PCACT
+  there and was then too slow to catch the second byte at 9600 baud
+  (test.ts lost a READ). The wake is on the stray-byte path, which isn't
+  time-critical.
+- clocktest.ts checks the speed: 1/16 with the desk clock, full after a
+  key press.
+- **Not measured on the hardware yet:** how much current SLW saves. The
+  LCD and RAM draw stays the same.
+
+## Version 20 (2026-12-02): the desk clock tells the PC
+
+- **Events:** the monitor now sends a few packets unasked, framed and
+  summed like a reply but starting with 5B: `5B event 00 00 ck_a ck_b`.
+  01 = the desk clock is coming on (sent just before it's drawn), 00 = a key
+  ended it, 02 = BRK, the monitor is leaving. Only while a PC program has
+  said HELLO (PCON), and only from the idle loop, so they never land in the
+  middle of a reply. A PC request also ends the desk clock, with no event:
+  the PC knows, and the reply has status bit 7 set.
+- **vx4mon:** `Monitor.poll_events()` reads what has come in without
+  waiting; events that arrive around a reply are picked out too, so none
+  is dropped by the input flush before a request. After event 01,
+  `Monitor.asleep` is set and the next request first sends one 00 byte
+  and waits 150 ms: the stray-byte path wakes the monitor to full speed,
+  so the request is answered first time instead of after v19's 3 s retry.
+- **vx4gui:** checks for events every 250 ms while the link is free. On 01
+  it draws the desk clock itself with `deskclock.py`, redrawn when the PC's
+  minute changes, and reads nothing from the calculator. On 00 it reads
+  the screen again; on 02 it shows the monitor has left.
+- **deskclock.py** repeats CLKDRAW: the ROM's font (CHRPAT for &H20-&H5F,
+  read out by running it in the emulator), BIGTXT's doubled, bold letters
+  and CENTX's centring. clocktest.ts compares its output with the emulated
+  monitor's dot image byte for byte, and checks the events, the wake-up
+  byte and BRK.
+
 ## The screen in RAM (2026-11-30)
 
 The ROM keeps two copies of what is on the LCD, found by searching the
