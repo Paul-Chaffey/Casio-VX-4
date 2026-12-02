@@ -1,0 +1,1822 @@
+               IMGBASE  EQU  &H43f0
+               BORROW  EQU  &H2300
+               RSTACK  EQU  &H2500
+               WORKA  EQU  &H2600
+               LINEB  EQU  &H27C0
+               LINEEND  EQU  &H2DC0
+               ARGB  EQU  &H2DC0
+               ARGEND  EQU  &H2FC0
+               PREFB  EQU  &H2FC0
+               PREFEND  EQU  &H3000
+               INB  EQU  &H3000
+               INMAX  EQU  &H003C
+               DSTK  EQU  &H3050
+               DSTKEND  EQU  &H3100
+               ROWS  EQU  &H3100
+               SLOTS  EQU  &H3900
+               PROMPTB  EQU  &H3F90
+               WBUF  EQU  &H3FB0
+               CURB  EQU  &H3FD0
+               JTAB  EQU  &H4000
+               BORROWEND  EQU  &H4200
+               LEDTP  EQU  &H123C
+               DOTDS  EQU  &H930F
+               CHRPAT  EQU  &H0336
+               CLS  EQU  &H2ADF
+               ORG  &Hd730
+D730: 37 74 d7     JP  &HD774
+D733: 53 4e 42 01  VSIG: DB  &H53,&H4E,&H42,1
+D737: 00           GSTART: DB  0
+D738: 00           SAVEIE: DB  0
+D739: 0002       DS  2
+D73B: 0002       DS  2
+D73D: 0002       DS  2
+D73F: 0002       DS  2
+D741: 0002       DS  2
+D743: 0002       DS  2
+D745: 0002       DS  2
+D747: 0002       DS  2
+D749: 0002       DS  2
+D74B: 0002       DS  2
+D74D: 0002       DS  2
+D74F: 0002       DS  2
+D751: 0002       DS  2
+D753: 0002       DS  2
+D755: 0002       DS  2
+D757: 0002       DS  2
+D759: 0002       DS  2
+D75B: 0002       DS  2
+D75D: 0002       DS  2
+D75F: 0002       DS  2
+D761: 0002       DS  2
+D763: 0002       DS  2
+D765: 0002       DS  2
+D767: 0002       DS  2
+D769: 0002       DS  2
+D76B: 0002       DS  2
+D76D: 0001       DS  1
+D76E: 0001       DS  1
+D76F: 0001       DS  1
+D770: 0001       DS  1
+D771: 0001       DS  1
+D772: 0002       DS  2
+D774: ae 02        MAIN: PPSW  $2
+D776: ee 04 40     PPSM  $4,3
+D779: d1 00 38 d7  LDW  $0,&HD738
+D77D: 10 64 00     ST  $4,($0)
+D780: 57 20 00     PST  ie,&H00
+D783: 56 60 55     PST  ua,&H55
+D786: 42 1e 01     LD  $30,&H01
+D789: 42 1f 00     LD  $31,&H00
+D78C: 77 bd d7     CAL  &HD7BD
+D78F: 04 60 00     ANC  $0,$0
+D792: 30 33 e9     JP  Z,&HE933
+D795: d1 02 37 d7  LDW  $2,&HD737
+D799: 11 60 02     LD  $0,($2)
+D79C: 04 60 00     ANC  $0,$0
+D79F: b4 0d        JR  NZ,&HD7AD
+D7A1: 02 60 1e     LD  $0,$30
+D7A4: 10 60 02     ST  $0,($2)
+D7A7: d1 00 43 d7  LDW  $0,&HD743
+D7AB: b7 05        JR  &HD7B1
+D7AD: d1 00 61 d7  MN1: LDW  $0,&HD761
+D7B1: 91 60 00     MN2: LDW  $0,($0)
+D7B4: 77 da d8     CAL  &HD8DA
+D7B7: 77 ca de     CAL  &HDECA
+D7BA: 37 d6 e4     JP  &HE4D6
+D7BD: d1 00 95 18  INIT: LDW  $0,&H1895
+D7C1: 91 60 00     LDW  $0,($0)
+D7C4: d1 02 00 23  LDW  $2,&H2300
+D7C8: 81 62 00     SBCW  $2,$0
+D7CB: 35 d6 d8     jp  C,&HD8D6   ; relaxed from jr (target out of imm7 range)
+D7CE: d1 00 a7 18  LDW  $0,&H18A7
+D7D2: 91 60 00     LDW  $0,($0)
+D7D5: d1 02 00 42  LDW  $2,&H4200
+D7D9: 81 60 02     SBCW  $0,$2
+D7DC: 35 d6 d8     jp  C,&HD8D6   ; relaxed from jr (target out of imm7 range)
+D7DF: d1 00 f0 43  TINIT: LDW  $0,&H43F0
+D7E3: 88 60 1e     ADW  $0,$30
+D7E6: 88 60 1e     ADW  $0,$30
+D7E9: d1 02 39 d7  LDW  $2,&HD739
+D7ED: 42 04 15     LD  $4,&H15
+D7F0: 91 66 00     IN1: LDW  $6,($0)
+D7F3: 90 66 02     STW  $6,($2)
+D7F6: 88 60 1e     ADW  $0,$30
+D7F9: 88 60 1e     ADW  $0,$30
+D7FC: 88 62 1e     ADW  $2,$30
+D7FF: 88 62 1e     ADW  $2,$30
+D802: 09 64 1e     SB  $4,$30
+D805: b4 96        JR  NZ,&HD7F0
+D807: d1 00 c0 27  LDW  $0,&H27C0
+D80B: d1 02 65 d7  LDW  $2,&HD765
+D80F: 90 60 02     STW  $0,($2)
+D812: d1 00 c0 2d  LDW  $0,&H2DC0
+D816: d1 02 67 d7  LDW  $2,&HD767
+D81A: 90 60 02     STW  $0,($2)
+D81D: d1 00 c0 2f  LDW  $0,&H2FC0
+D821: d1 02 69 d7  LDW  $2,&HD769
+D825: 90 60 02     STW  $0,($2)
+D828: 8f 60 00     XRW  $0,$0
+D82B: d1 02 6b d7  LDW  $2,&HD76B
+D82F: 90 60 02     STW  $0,($2)
+D832: d1 02 6d d7  LDW  $2,&HD76D
+D836: 10 60 02     ST  $0,($2)
+D839: 88 62 1e     ADW  $2,$30
+D83C: 10 60 02     ST  $0,($2)
+D83F: 88 62 1e     ADW  $2,$30
+D842: 10 60 02     ST  $0,($2)
+D845: 88 62 1e     ADW  $2,$30
+D848: 10 60 02     ST  $0,($2)
+D84B: 88 62 1e     ADW  $2,$30
+D84E: 10 60 02     ST  $0,($2)
+D851: d1 02 00 39  LDW  $2,&H3900
+D855: 42 04 03     LD  $4,&H03
+D858: 10 60 02     IN2: ST  $0,($2)
+D85B: d1 06 30 02  LDW  $6,&H0230
+D85F: 88 62 06     ADW  $2,$6
+D862: 09 64 1e     SB  $4,$30
+D865: b4 8e        JR  NZ,&HD858
+D867: d1 00 00 40  LDW  $0,&H4000
+D86B: d1 02 77 e9  LDW  $2,&HE977
+D86F: 42 04 40     LD  $4,&H40
+D872: 91 66 02     IN3: LDW  $6,($2)
+D875: 88 62 1e     ADW  $2,$30
+D878: 88 62 1e     ADW  $2,$30
+D87B: 77 cc d8     CAL  &HD8CC
+D87E: 09 64 1e     SB  $4,$30
+D881: b4 90        JR  NZ,&HD872
+D883: d1 06 10 d9  LDW  $6,&HD910
+D887: 42 04 10     LD  $4,&H10
+D88A: 77 c3 d8     CAL  &HD8C3
+D88D: d1 06 18 d9  LDW  $6,&HD918
+D891: 42 04 10     LD  $4,&H10
+D894: 77 c3 d8     CAL  &HD8C3
+D897: d1 06 20 d9  LDW  $6,&HD920
+D89B: 42 04 40     LD  $4,&H40
+D89E: 77 c3 d8     CAL  &HD8C3
+D8A1: d1 06 28 d9  LDW  $6,&HD928
+D8A5: 42 04 20     LD  $4,&H20
+D8A8: 77 c3 d8     CAL  &HD8C3
+D8AB: d1 06 30 d9  LDW  $6,&HD930
+D8AF: 42 04 20     LD  $4,&H20
+D8B2: 77 c3 d8     CAL  &HD8C3
+D8B5: d1 06 74 e9  LDW  $6,&HE974
+D8B9: 42 04 20     LD  $4,&H20
+D8BC: 77 c3 d8     CAL  &HD8C3
+D8BF: 02 60 1e     LD  $0,$30
+D8C2: f7           RTN  
+D8C3: 77 cc d8     JFILL: CAL  &HD8CC
+D8C6: 09 64 1e     SB  $4,$30
+D8C9: b4 87        JR  NZ,&HD8C3
+D8CB: f7           RTN  
+D8CC: 90 66 00     JFILL1: STW  $6,($0)
+D8CF: 88 60 1e     ADW  $0,$30
+D8D2: 88 60 1e     ADW  $0,$30
+D8D5: f7           RTN  
+D8D6: 02 60 1f     IN9: LD  $0,$31
+D8D9: f7           RTN  
+D8DA: d6 40 00 23  VMCALL: PRE  iz,&H2300
+D8DE: d1 08 63 d7  LDW  $8,&HD763
+D8E2: d1 0e 00 25  LDW  $14,&H2500
+D8E6: 90 6e 08     STW  $14,($8)
+D8E9: d1 14 39 d7  LDW  $20,&HD739
+D8ED: 91 74 14     LDW  $20,($20)
+D8F0: 8f 76 16     XRW  $22,$22
+D8F3: 02 6a 1f     LD  $10,$31
+D8F6: 8f 6c 0c     XRW  $12,$12
+D8F9: 37 60 dc     JP  &HDC60
+D8FC: 2a 62 1f     NEXT: LDI  $2,(ix+$31)
+D8FF: 02 60 02     LD  $0,$2
+D902: 02 61 1f     LD  $1,$31
+D905: 88 60 00     ADW  $0,$0
+D908: 48 01 40     AD  $1,&H40
+D90B: 91 60 00     LDW  $0,($0)
+D90E: de 00        JP  $0
+D910: 02 60 02     S_LDL: LD  $0,$2
+D913: 49 00 40     SB  $0,&H40
+D916: b7 40        JR  &HD957
+D918: 02 60 02     S_STL: LD  $0,$2
+D91B: 49 00 50     SB  $0,&H50
+D91E: b7 4d        JR  &HD96C
+D920: 02 60 02     S_LDG: LD  $0,$2
+D923: 49 00 60     SB  $0,&H60
+D926: b7 5a        JR  &HD981
+D928: 02 60 02     S_STG: LD  $0,$2
+D92B: 49 00 a0     SB  $0,&HA0
+D92E: b7 67        JR  &HD996
+D930: 02 60 02     S_PUSHS: LD  $0,$2
+D933: 49 00 c0     SB  $0,&HC0
+D936: 02 61 1f     LD  $1,$31
+D939: a3 60 1f     STIW  $0,(iz+$31)
+D93C: 37 fc d8     JP  &HD8FC
+D93F: 2a 60 1f     H_PUSHB: LDI  $0,(ix+$31)
+D942: 02 61 1f     LD  $1,$31
+D945: a3 60 1f     STIW  $0,(iz+$31)
+D948: 37 fc d8     JP  &HD8FC
+D94B: aa 60 1f     H_PUSHW: LDIW  $0,(ix+$31)
+D94E: a3 60 1f     STIW  $0,(iz+$31)
+D951: 37 fc d8     JP  &HD8FC
+D954: 2a 60 1f     H_LDL: LDI  $0,(ix+$31)
+D957: 02 61 1f     LDLK: LD  $1,$31
+D95A: 88 60 00     ADW  $0,$0
+D95D: 88 60 16     ADW  $0,$22
+D960: 91 62 00     LDW  $2,($0)
+D963: a3 62 1f     STIW  $2,(iz+$31)
+D966: 37 fc d8     JP  &HD8FC
+D969: 2a 60 1f     H_STL: LDI  $0,(ix+$31)
+D96C: 02 61 1f     STLK: LD  $1,$31
+D96F: 88 60 00     ADW  $0,$0
+D972: 88 60 16     ADW  $0,$22
+D975: ad e3 1e     LDDW  $3,(iz-$30)
+D978: 90 62 00     STW  $2,($0)
+D97B: 37 fc d8     JP  &HD8FC
+D97E: 2a 60 1f     H_LDG: LDI  $0,(ix+$31)
+D981: 02 61 1f     LDGK: LD  $1,$31
+D984: 88 60 00     ADW  $0,$0
+D987: 88 60 14     ADW  $0,$20
+D98A: 91 62 00     LDW  $2,($0)
+D98D: a3 62 1f     STIW  $2,(iz+$31)
+D990: 37 fc d8     JP  &HD8FC
+D993: 2a 60 1f     H_STG: LDI  $0,(ix+$31)
+D996: 02 61 1f     STGK: LD  $1,$31
+D999: 88 60 00     ADW  $0,$0
+D99C: 88 60 14     ADW  $0,$20
+D99F: ad e3 1e     LDDW  $3,(iz-$30)
+D9A2: 90 62 00     STW  $2,($0)
+D9A5: 37 fc d8     JP  &HD8FC
+D9A8: aa 64 1f     H_LDAB: LDIW  $4,(ix+$31)
+D9AB: ad e1 1e     LDDW  $1,(iz-$30)
+D9AE: 88 64 00     ADW  $4,$0
+D9B1: 11 62 04     LD  $2,($4)
+D9B4: 02 63 1f     LD  $3,$31
+D9B7: a3 62 1f     STIW  $2,(iz+$31)
+D9BA: 37 fc d8     JP  &HD8FC
+D9BD: aa 64 1f     H_LDAW: LDIW  $4,(ix+$31)
+D9C0: ad e1 1e     LDDW  $1,(iz-$30)
+D9C3: 88 60 00     ADW  $0,$0
+D9C6: 88 64 00     ADW  $4,$0
+D9C9: 91 62 04     LDW  $2,($4)
+D9CC: a3 62 1f     STIW  $2,(iz+$31)
+D9CF: 37 fc d8     JP  &HD8FC
+D9D2: aa 64 1f     H_STAB: LDIW  $4,(ix+$31)
+D9D5: ad e3 1e     LDDW  $3,(iz-$30)
+D9D8: ad e1 1e     LDDW  $1,(iz-$30)
+D9DB: 88 64 00     ADW  $4,$0
+D9DE: 10 62 04     ST  $2,($4)
+D9E1: 37 fc d8     JP  &HD8FC
+D9E4: aa 64 1f     H_STAW: LDIW  $4,(ix+$31)
+D9E7: ad e3 1e     LDDW  $3,(iz-$30)
+D9EA: ad e1 1e     LDDW  $1,(iz-$30)
+D9ED: 88 60 00     ADW  $0,$0
+D9F0: 88 64 00     ADW  $4,$0
+D9F3: 90 62 04     STW  $2,($4)
+D9F6: 37 fc d8     JP  &HD8FC
+D9F9: ad e3 1e     H_LDRB: LDDW  $3,(iz-$30)
+D9FC: ad e1 1e     LDDW  $1,(iz-$30)
+D9FF: 88 60 02     ADW  $0,$2
+DA02: 11 64 00     LD  $4,($0)
+DA05: 02 65 1f     LD  $5,$31
+DA08: a3 64 1f     STIW  $4,(iz+$31)
+DA0B: 37 fc d8     JP  &HD8FC
+DA0E: ad e3 1e     H_ADD: LDDW  $3,(iz-$30)
+DA11: ad e1 1e     LDDW  $1,(iz-$30)
+DA14: 88 60 02     ADW  $0,$2
+DA17: a3 60 1f     STIW  $0,(iz+$31)
+DA1A: 37 fc d8     JP  &HD8FC
+DA1D: ad e3 1e     H_SUB: LDDW  $3,(iz-$30)
+DA20: ad e1 1e     LDDW  $1,(iz-$30)
+DA23: 89 60 02     SBW  $0,$2
+DA26: a3 60 1f     STIW  $0,(iz+$31)
+DA29: 37 fc d8     JP  &HD8FC
+DA2C: ad e3 1e     H_MUL: LDDW  $3,(iz-$30)
+DA2F: ad e1 1e     LDDW  $1,(iz-$30)
+DA32: 8f 64 04     XRW  $4,$4
+DA35: 02 66 02     ML1: LD  $6,$2
+DA38: 0e 66 03     OR  $6,$3
+DA3B: b0 0f        JR  Z,&HDA4B
+DA3D: 04 62 1e     ANC  $2,$30
+DA40: b0 04        JR  Z,&HDA45
+DA42: 88 64 00     ADW  $4,$0
+DA45: 98 60        ML2: BIUW  $0
+DA47: 98 43        BIDW  $3
+DA49: b7 95        JR  &HDA35
+DA4B: a3 64 1f     ML3: STIW  $4,(iz+$31)
+DA4E: 37 fc d8     JP  &HD8FC
+DA51: 77 63 da     H_DIV: CAL  &HDA63
+DA54: a3 64 1f     STIW  $4,(iz+$31)
+DA57: 37 fc d8     JP  &HD8FC
+DA5A: 77 63 da     H_MOD: CAL  &HDA63
+DA5D: a3 66 1f     STIW  $6,(iz+$31)
+DA60: 37 fc d8     JP  &HD8FC
+DA63: ad e3 1e     DIVMOD: LDDW  $3,(iz-$30)
+DA66: ad e1 1e     LDDW  $1,(iz-$30)
+DA69: 8f 64 04     XRW  $4,$4
+DA6C: 8f 66 06     XRW  $6,$6
+DA6F: 42 08 10     LD  $8,&H10
+DA72: 98 66        DV1: BIUW  $6
+DA74: 44 01 80     ANC  $1,&H80
+DA77: b0 04        JR  Z,&HDA7C
+DA79: 0e 66 1e     OR  $6,$30
+DA7C: 98 60        DV2: BIUW  $0
+DA7E: 98 64        BIUW  $4
+DA80: 81 66 02     SBCW  $6,$2
+DA83: b5 07        JR  C,&HDA8B
+DA85: 89 66 02     SBW  $6,$2
+DA88: 0e 64 1e     OR  $4,$30
+DA8B: 09 68 1e     DV3: SB  $8,$30
+DA8E: b4 9d        JR  NZ,&HDA72
+DA90: f7           RTN  
+DA91: 2a 62 1f     H_SHR: LDI  $2,(ix+$31)
+DA94: ad e1 1e     LDDW  $1,(iz-$30)
+DA97: 04 62 02     SH1: ANC  $2,$2
+DA9A: b0 08        JR  Z,&HDAA3
+DA9C: 98 41        BIDW  $1
+DA9E: 09 62 1e     SB  $2,$30
+DAA1: b7 8b        JR  &HDA97
+DAA3: a3 60 1f     SH2: STIW  $0,(iz+$31)
+DAA6: 37 fc d8     JP  &HD8FC
+DAA9: 2a 62 1f     H_ANDB: LDI  $2,(ix+$31)
+DAAC: ad e1 1e     LDDW  $1,(iz-$30)
+DAAF: 0c 60 02     AN  $0,$2
+DAB2: 02 61 1f     LD  $1,$31
+DAB5: a3 60 1f     STIW  $0,(iz+$31)
+DAB8: 37 fc d8     JP  &HD8FC
+DABB: ad e1 1e     H_NEG: LDDW  $1,(iz-$30)
+DABE: 8f 62 02     XRW  $2,$2
+DAC1: 89 62 00     SBW  $2,$0
+DAC4: a3 62 1f     STIW  $2,(iz+$31)
+DAC7: 37 fc d8     JP  &HD8FC
+DACA: ad e1 1e     H_NOT: LDDW  $1,(iz-$30)
+DACD: 0e 60 01     OR  $0,$1
+DAD0: b0 3f        JR  Z,&HDB10
+DAD2: b7 49        JR  &HDB1C
+DAD4: ad e3 1e     CMPAB: LDDW  $3,(iz-$30)
+DAD7: ad e1 1e     LDDW  $1,(iz-$30)
+DADA: 4f 01 80     XR  $1,&H80
+DADD: 4f 03 80     XR  $3,&H80
+DAE0: 81 60 02     SBCW  $0,$2
+DAE3: f7           RTN  
+DAE4: 77 d4 da     H_EQ: CAL  &HDAD4
+DAE7: b0 28        JR  Z,&HDB10
+DAE9: b7 32        JR  &HDB1C
+DAEB: 77 d4 da     H_NE: CAL  &HDAD4
+DAEE: b0 2d        JR  Z,&HDB1C
+DAF0: b7 1f        JR  &HDB10
+DAF2: 77 d4 da     H_LT: CAL  &HDAD4
+DAF5: b5 1a        JR  C,&HDB10
+DAF7: b7 24        JR  &HDB1C
+DAF9: 77 d4 da     H_LE: CAL  &HDAD4
+DAFC: b5 13        JR  C,&HDB10
+DAFE: b0 11        JR  Z,&HDB10
+DB00: b7 1b        JR  &HDB1C
+DB02: 77 d4 da     H_GT: CAL  &HDAD4
+DB05: b5 16        JR  C,&HDB1C
+DB07: b0 14        JR  Z,&HDB1C
+DB09: b7 06        JR  &HDB10
+DB0B: 77 d4 da     H_GE: CAL  &HDAD4
+DB0E: b5 0d        JR  C,&HDB1C
+DB10: 02 60 1e     PUSHT: LD  $0,$30
+DB13: 02 61 1f     LD  $1,$31
+DB16: a3 60 1f     STIW  $0,(iz+$31)
+DB19: 37 fc d8     JP  &HD8FC
+DB1C: 8f 60 00     PUSHF: XRW  $0,$0
+DB1F: a3 60 1f     STIW  $0,(iz+$31)
+DB22: 37 fc d8     JP  &HD8FC
+DB25: aa 64 1f     H_JMP: LDIW  $4,(ix+$31)
+DB28: 96 04        PRE  ix,$4
+DB2A: 37 fc d8     JP  &HD8FC
+DB2D: aa 64 1f     SKIPW: LDIW  $4,(ix+$31)
+DB30: 37 fc d8     JP  &HD8FC
+DB33: 2a 64 1f     H_JMPS: LDI  $4,(ix+$31)
+DB36: 02 65 1f     LD  $5,$31
+DB39: 44 04 80     ANC  $4,&H80
+DB3C: b0 04        JR  Z,&HDB41
+DB3E: 42 05 ff     LD  $5,&HFF
+DB41: 9e 06        JS1: GRE  ix,$6
+DB43: 88 66 04     ADW  $6,$4
+DB46: 96 06        PRE  ix,$6
+DB48: 37 fc d8     JP  &HD8FC
+DB4B: 2a 64 1f     SKIPB: LDI  $4,(ix+$31)
+DB4E: 37 fc d8     JP  &HD8FC
+DB51: ad e1 1e     H_JZ: LDDW  $1,(iz-$30)
+DB54: 0e 60 01     OR  $0,$1
+DB57: b0 b3        JR  Z,&HDB25
+DB59: b7 ad        JR  &HDB2D
+DB5B: ad e1 1e     H_JNZ: LDDW  $1,(iz-$30)
+DB5E: 0e 60 01     OR  $0,$1
+DB61: b4 bd        JR  NZ,&HDB25
+DB63: b7 b7        JR  &HDB2D
+DB65: ad e1 1e     H_JZS: LDDW  $1,(iz-$30)
+DB68: 0e 60 01     OR  $0,$1
+DB6B: b0 b9        JR  Z,&HDB33
+DB6D: b7 a3        JR  &HDB4B
+DB6F: ad e1 1e     H_JNZS: LDDW  $1,(iz-$30)
+DB72: 0e 60 01     OR  $0,$1
+DB75: b4 c3        JR  NZ,&HDB33
+DB77: b7 ad        JR  &HDB4B
+DB79: 77 d4 da     H_JEQ: CAL  &HDAD4
+DB7C: b0 d8        JR  Z,&HDB25
+DB7E: b7 d2        JR  &HDB2D
+DB80: 77 d4 da     H_JNE: CAL  &HDAD4
+DB83: b4 df        JR  NZ,&HDB25
+DB85: b7 d9        JR  &HDB2D
+DB87: 77 d4 da     H_JLT: CAL  &HDAD4
+DB8A: b5 e6        JR  C,&HDB25
+DB8C: b7 e0        JR  &HDB2D
+DB8E: 77 d4 da     H_JLE: CAL  &HDAD4
+DB91: b5 ed        JR  C,&HDB25
+DB93: b0 ef        JR  Z,&HDB25
+DB95: b7 e9        JR  &HDB2D
+DB97: 77 d4 da     H_JGT: CAL  &HDAD4
+DB9A: b5 ee        JR  C,&HDB2D
+DB9C: b0 f0        JR  Z,&HDB2D
+DB9E: b7 fa        JR  &HDB25
+DBA0: 77 d4 da     H_JGE: CAL  &HDAD4
+DBA3: b5 f7        JR  C,&HDB2D
+DBA5: 37 25 db     jp  &HDB25   ; relaxed from jr (target out of imm7 range)
+DBA8: 77 d4 da     H_JEQS: CAL  &HDAD4
+DBAB: b0 f9        JR  Z,&HDB33
+DBAD: b7 e3        JR  &HDB4B
+DBAF: 77 d4 da     H_JNES: CAL  &HDAD4
+DBB2: 34 33 db     jp  NZ,&HDB33   ; relaxed from jr (target out of imm7 range)
+DBB5: b7 eb        JR  &HDB4B
+DBB7: 77 d4 da     H_JLTS: CAL  &HDAD4
+DBBA: 35 33 db     jp  C,&HDB33   ; relaxed from jr (target out of imm7 range)
+DBBD: b7 f3        JR  &HDB4B
+DBBF: 77 d4 da     H_JLES: CAL  &HDAD4
+DBC2: 35 33 db     jp  C,&HDB33   ; relaxed from jr (target out of imm7 range)
+DBC5: 30 33 db     jp  Z,&HDB33   ; relaxed from jr (target out of imm7 range)
+DBC8: b7 fe        JR  &HDB4B
+DBCA: 77 d4 da     H_JGTS: CAL  &HDAD4
+DBCD: 35 4b db     jp  C,&HDB4B   ; relaxed from jr (target out of imm7 range)
+DBD0: 30 4b db     jp  Z,&HDB4B   ; relaxed from jr (target out of imm7 range)
+DBD3: 37 33 db     jp  &HDB33   ; relaxed from jr (target out of imm7 range)
+DBD6: 77 d4 da     H_JGES: CAL  &HDAD4
+DBD9: 35 4b db     jp  C,&HDB4B   ; relaxed from jr (target out of imm7 range)
+DBDC: 37 33 db     jp  &HDB33   ; relaxed from jr (target out of imm7 range)
+DBDF: ad e1 1e     CMPB: LDDW  $1,(iz-$30)
+DBE2: 2a 62 1f     LDI  $2,(ix+$31)
+DBE5: 01 60 02     SBC  $0,$2
+DBE8: f4           RTN  NZ
+DBE9: 04 61 01     ANC  $1,$1
+DBEC: f7           RTN  
+DBED: 77 df db     H_JEQB: CAL  &HDBDF
+DBF0: 30 25 db     jp  Z,&HDB25   ; relaxed from jr (target out of imm7 range)
+DBF3: 37 2d db     jp  &HDB2D   ; relaxed from jr (target out of imm7 range)
+DBF6: 77 df db     H_JNEB: CAL  &HDBDF
+DBF9: 34 25 db     jp  NZ,&HDB25   ; relaxed from jr (target out of imm7 range)
+DBFC: 37 2d db     jp  &HDB2D   ; relaxed from jr (target out of imm7 range)
+DBFF: 77 df db     H_JEQBS: CAL  &HDBDF
+DC02: 30 33 db     jp  Z,&HDB33   ; relaxed from jr (target out of imm7 range)
+DC05: 37 4b db     jp  &HDB4B   ; relaxed from jr (target out of imm7 range)
+DC08: 77 df db     H_JNEBS: CAL  &HDBDF
+DC0B: 34 33 db     jp  NZ,&HDB33   ; relaxed from jr (target out of imm7 range)
+DC0E: 37 4b db     jp  &HDB4B   ; relaxed from jr (target out of imm7 range)
+DC11: ad e1 1e     H_DUP: LDDW  $1,(iz-$30)
+DC14: a3 60 1f     STIW  $0,(iz+$31)
+DC17: a3 60 1f     STIW  $0,(iz+$31)
+DC1A: 37 fc d8     JP  &HD8FC
+DC1D: ad e1 1e     H_DROP: LDDW  $1,(iz-$30)
+DC20: 37 fc d8     JP  &HD8FC
+DC23: 2a 60 1f     H_INCL: LDI  $0,(ix+$31)
+DC26: 02 61 1f     LD  $1,$31
+DC29: 88 60 00     ADW  $0,$0
+DC2C: 88 60 16     ADW  $0,$22
+DC2F: 91 62 00     LDW  $2,($0)
+DC32: 88 62 1e     ADW  $2,$30
+DC35: 90 62 00     STW  $2,($0)
+DC38: 37 fc d8     JP  &HD8FC
+DC3B: 2a 60 1f     H_DECL: LDI  $0,(ix+$31)
+DC3E: 02 61 1f     LD  $1,$31
+DC41: 88 60 00     ADW  $0,$0
+DC44: 88 60 16     ADW  $0,$22
+DC47: 91 62 00     LDW  $2,($0)
+DC4A: 89 62 1e     SBW  $2,$30
+DC4D: 90 62 00     STW  $2,($0)
+DC50: 37 fc d8     JP  &HD8FC
+DC53: 02 6a 1e     H_CALLV: LD  $10,$30
+DC56: b7 04        JR  &HDC5B
+DC58: 02 6a 1f     H_CALL: LD  $10,$31
+DC5B: 2a 60 1f     CL0: LDI  $0,(ix+$31)
+DC5E: 9e 0c        GRE  ix,$12
+DC60: 02 61 1f     CALLF: LD  $1,$31
+DC63: 88 60 00     ADW  $0,$0
+DC66: 88 60 00     ADW  $0,$0
+DC69: d1 02 3f d7  LDW  $2,&HD73F
+DC6D: 91 62 02     LDW  $2,($2)
+DC70: 88 60 02     ADW  $0,$2
+DC73: 91 64 00     LDW  $4,($0)
+DC76: 88 60 1e     ADW  $0,$30
+DC79: 88 60 1e     ADW  $0,$30
+DC7C: 11 66 00     LD  $6,($0)
+DC7F: 88 60 1e     ADW  $0,$30
+DC82: 11 67 00     LD  $7,($0)
+DC85: d1 08 63 d7  LDW  $8,&HD763
+DC89: 91 6e 08     LDW  $14,($8)
+DC8C: 90 6c 0e     STW  $12,($14)
+DC8F: 88 6e 1e     ADW  $14,$30
+DC92: 88 6e 1e     ADW  $14,$30
+DC95: 90 76 0e     STW  $22,($14)
+DC98: 88 6e 1e     ADW  $14,$30
+DC9B: 88 6e 1e     ADW  $14,$30
+DC9E: 10 6a 0e     ST  $10,($14)
+DCA1: 88 6e 1e     ADW  $14,$30
+DCA4: 90 6e 08     STW  $14,($8)
+DCA7: 9e 56        GRE  iz,$22
+DCA9: 02 68 06     LD  $8,$6
+DCAC: 02 69 1f     LD  $9,$31
+DCAF: 88 68 08     ADW  $8,$8
+DCB2: 89 76 08     SBW  $22,$8
+DCB5: 09 67 06     SB  $7,$6
+DCB8: b0 0c        JR  Z,&HDCC5
+DCBA: 8f 68 08     XRW  $8,$8
+DCBD: a3 68 1f     CL1: STIW  $8,(iz+$31)
+DCC0: 09 67 1e     SB  $7,$30
+DCC3: b4 87        JR  NZ,&HDCBD
+DCC5: 96 04        CL2: PRE  ix,$4
+DCC7: 37 fc d8     JP  &HD8FC
+DCCA: 8f 60 00     H_RET0: XRW  $0,$0
+DCCD: b7 04        JR  &HDCD2
+DCCF: ad e1 1e     H_RET: LDDW  $1,(iz-$30)
+DCD2: 96 56        RT1: PRE  iz,$22
+DCD4: d1 08 63 d7  LDW  $8,&HD763
+DCD8: 91 6e 08     LDW  $14,($8)
+DCDB: 89 6e 1e     SBW  $14,$30
+DCDE: 11 6a 0e     LD  $10,($14)
+DCE1: 89 6e 1e     SBW  $14,$30
+DCE4: 89 6e 1e     SBW  $14,$30
+DCE7: 91 76 0e     LDW  $22,($14)
+DCEA: 89 6e 1e     SBW  $14,$30
+DCED: 89 6e 1e     SBW  $14,$30
+DCF0: 91 6c 0e     LDW  $12,($14)
+DCF3: 90 6e 08     STW  $14,($8)
+DCF6: 02 62 0c     LD  $2,$12
+DCF9: 0e 62 0d     OR  $2,$13
+DCFC: b0 0f        JR  Z,&HDD0C
+DCFE: 96 0c        PRE  ix,$12
+DD00: 04 6a 0a     ANC  $10,$10
+DD03: 34 fc d8     JP  NZ,&HD8FC
+DD06: a3 60 1f     STIW  $0,(iz+$31)
+DD09: 37 fc d8     JP  &HD8FC
+DD0C: f7           RT9: RTN  
+DD0D: 02 6a 1e     H_NATV: LD  $10,$30
+DD10: b7 04        JR  &HDD15
+DD12: 02 6a 1f     H_NAT: LD  $10,$31
+DD15: 2a 60 1f     NT0: LDI  $0,(ix+$31)
+DD18: 02 61 1f     LD  $1,$31
+DD1B: 88 60 00     ADW  $0,$0
+DD1E: d1 02 f7 e9  LDW  $2,&HE9F7
+DD22: 88 62 00     ADW  $2,$0
+DD25: 91 62 02     LDW  $2,($2)
+DD28: 26 0a        PHS  $10
+DD2A: 77 3b dd     CAL  &HDD3B
+DD2D: 2e 0a        PPS  $10
+DD2F: 04 6a 0a     ANC  $10,$10
+DD32: 34 fc d8     JP  NZ,&HD8FC
+DD35: a3 60 1f     STIW  $0,(iz+$31)
+DD38: 37 fc d8     JP  &HD8FC
+DD3B: de 02        NTJ: JP  $2
+DD3D: aa 60 1f     H_SAY: LDIW  $0,(ix+$31)
+DD40: 77 47 de     CAL  &HDE47
+DD43: 37 fc d8     JP  &HD8FC
+DD46: aa 60 1f     H_SAYF: LDIW  $0,(ix+$31)
+DD49: 77 47 de     CAL  &HDE47
+DD4C: 37 fc d8     JP  &HD8FC
+DD4F: aa 60 1f     H_ADDM: LDIW  $0,(ix+$31)
+DD52: 77 5f de     CAL  &HDE5F
+DD55: 37 fc d8     JP  &HD8FC
+DD58: aa 60 1f     H_ARGT: LDIW  $0,(ix+$31)
+DD5B: 77 b4 de     CAL  &HDEB4
+DD5E: 37 fc d8     JP  &HD8FC
+DD61: 02 62 00     DECODE: LD  $2,$0
+DD64: 4c 02 07     AN  $2,&H07
+DD67: 98 41        BIDW  $1
+DD69: 98 41        BIDW  $1
+DD6B: 98 41        BIDW  $1
+DD6D: 88 60 00     ADW  $0,$0
+DD70: d1 04 4f d7  LDW  $4,&HD74F
+DD74: 91 64 04     LDW  $4,($4)
+DD77: 88 64 00     ADW  $4,$0
+DD7A: 91 64 04     LDW  $4,($4)
+DD7D: 04 62 02     DC1: ANC  $2,$2
+DD80: b0 11        JR  Z,&HDD92
+DD82: 11 60 04     DC2: LD  $0,($4)
+DD85: 88 64 1e     ADW  $4,$30
+DD88: 04 60 00     ANC  $0,$0
+DD8B: b4 8a        JR  NZ,&HDD82
+DD8D: 09 62 1e     SB  $2,$30
+DD90: b7 94        JR  &HDD7D
+DD92: d1 06 50 30  DC3: LDW  $6,&H3050
+DD96: d1 08 4d d7  LDW  $8,&HD74D
+DD9A: 11 68 08     LD  $8,($8)
+DD9D: d1 0a 4b d7  LDW  $10,&HD74B
+DDA1: 91 6a 0a     LDW  $10,($10)
+DDA4: d1 0c 49 d7  LDW  $12,&HD749
+DDA8: 91 6c 0c     LDW  $12,($12)
+DDAB: 11 60 04     DC4: LD  $0,($4)
+DDAE: 88 64 1e     ADW  $4,$30
+DDB1: 04 60 00     ANC  $0,$0
+DDB4: f0           RTN  Z
+DDB5: 10 60 06     ST  $0,($6)
+DDB8: 88 66 1e     ADW  $6,$30
+DDBB: d1 0e 50 30  DC5: LDW  $14,&H3050
+DDBF: 81 66 0e     SBCW  $6,$14
+DDC2: b0 98        JR  Z,&HDDAB
+DDC4: 89 66 1e     SBW  $6,$30
+DDC7: 11 60 06     LD  $0,($6)
+DDCA: 01 60 08     SBC  $0,$8
+DDCD: b5 24        JR  C,&HDDF2
+DDCF: 09 60 08     SB  $0,$8
+DDD2: 02 61 1f     LD  $1,$31
+DDD5: 88 60 00     ADW  $0,$0
+DDD8: 88 60 0a     ADW  $0,$10
+DDDB: 11 6e 00     LD  $14,($0)
+DDDE: 88 60 1e     ADW  $0,$30
+DDE1: 11 6f 00     LD  $15,($0)
+DDE4: 10 6f 06     ST  $15,($6)
+DDE7: 88 66 1e     ADW  $6,$30
+DDEA: 10 6e 06     ST  $14,($6)
+DDED: 88 66 1e     ADW  $6,$30
+DDF0: b7 b6        JR  &HDDBB
+DDF2: 01 60 1e     DC6: SBC  $0,$30
+DDF5: b0 1a        JR  Z,&HDE10
+DDF7: 49 00 02     SB  $0,&H02
+DDFA: 02 61 1f     LD  $1,$31
+DDFD: 88 60 0c     ADW  $0,$12
+DE00: 11 60 00     LD  $0,($0)
+DE03: 81 70 12     SBCW  $16,$18
+DE06: b1 cc        JR  NC,&HDDBB
+DE08: 10 60 10     ST  $0,($16)
+DE0B: 88 70 1e     ADW  $16,$30
+DE0E: b7 d4        JR  &HDDBB
+DE10: d1 00 67 d7  DC8: LDW  $0,&HD767
+DE14: 91 60 00     LDW  $0,($0)
+DE17: d1 02 c0 2d  LDW  $2,&H2DC0
+DE1B: 81 62 00     DC9: SBCW  $2,$0
+DE1E: b1 e4        JR  NC,&HDDBB
+DE20: 11 6e 02     LD  $14,($2)
+DE23: 88 62 1e     ADW  $2,$30
+DE26: 81 70 12     SBCW  $16,$18
+DE29: b1 8f        JR  NC,&HDE1B
+DE2B: 10 6e 10     ST  $14,($16)
+DE2E: 88 70 1e     ADW  $16,$30
+DE31: b7 97        JR  &HDE1B
+DE33: d1 10 65 d7  SINKL: LDW  $16,&HD765
+DE37: 91 70 10     LDW  $16,($16)
+DE3A: d1 12 c0 2d  LDW  $18,&H2DC0
+DE3E: f7           RTN  
+DE3F: d1 0e 65 d7  SINKLE: LDW  $14,&HD765
+DE43: 90 70 0e     STW  $16,($14)
+DE46: f7           RTN  
+DE47: 82 78 00     SAY1: LDW  $24,$0
+DE4A: 77 ca de     CAL  &HDECA
+DE4D: 77 7f de     CAL  &HDE7F
+DE50: 82 60 18     LDW  $0,$24
+DE53: 77 33 de     CAL  &HDE33
+DE56: 77 61 dd     CAL  &HDD61
+DE59: 77 3f de     CAL  &HDE3F
+DE5C: 37 ca de     JP  &HDECA
+DE5F: 82 78 00     ADD1: LDW  $24,$0
+DE62: 77 70 de     CAL  &HDE70
+DE65: 82 60 18     LDW  $0,$24
+DE68: 77 33 de     CAL  &HDE33
+DE6B: 77 61 dd     CAL  &HDD61
+DE6E: b7 b0        JR  &HDE3F
+DE70: d1 00 65 d7  LINESTART: LDW  $0,&HD765
+DE74: 91 60 00     LDW  $0,($0)
+DE77: d1 02 c0 27  LDW  $2,&H27C0
+DE7B: 81 60 02     SBCW  $0,$2
+DE7E: f4           RTN  NZ
+DE7F: d1 10 c0 27  PREFLINE: LDW  $16,&H27C0
+DE83: d1 12 c0 2d  LDW  $18,&H2DC0
+DE87: d1 00 69 d7  LDW  $0,&HD769
+DE8B: 91 60 00     LDW  $0,($0)
+DE8E: d1 02 c0 2f  LDW  $2,&H2FC0
+DE92: 81 62 00     PL1: SBCW  $2,$0
+DE95: b1 0f        JR  NC,&HDEA5
+DE97: 11 64 02     LD  $4,($2)
+DE9A: 88 62 1e     ADW  $2,$30
+DE9D: 10 64 10     ST  $4,($16)
+DEA0: 88 70 1e     ADW  $16,$30
+DEA3: b7 92        JR  &HDE92
+DEA5: 77 3f de     PL2: CAL  &HDE3F
+DEA8: d1 00 c0 2f  LDW  $0,&H2FC0
+DEAC: d1 02 69 d7  LDW  $2,&HD769
+DEB0: 90 60 02     STW  $0,($2)
+DEB3: f7           RTN  
+DEB4: d1 10 67 d7  ARGT1: LDW  $16,&HD767
+DEB8: 91 70 10     LDW  $16,($16)
+DEBB: d1 12 c0 2f  LDW  $18,&H2FC0
+DEBF: 77 61 dd     CAL  &HDD61
+DEC2: d1 0e 67 d7  LDW  $14,&HD767
+DEC6: 90 70 0e     STW  $16,($14)
+DEC9: f7           RTN  
+DECA: d1 04 c0 27  ENDLINE: LDW  $4,&H27C0
+DECE: d1 06 65 d7  LDW  $6,&HD765
+DED2: 91 66 06     LDW  $6,($6)
+DED5: 81 66 04     SBCW  $6,$4
+DED8: f0           RTN  Z
+DED9: 82 68 04     LDW  $8,$4
+DEDC: 81 64 06     EL1: SBCW  $4,$6
+DEDF: b0 19        JR  Z,&HDEF9
+DEE1: 11 60 04     LD  $0,($4)
+DEE4: 41 00 0a     SBC  $0,&H0A
+DEE7: b0 06        JR  Z,&HDEEE
+DEE9: 88 64 1e     ADW  $4,$30
+DEEC: b7 91        JR  &HDEDC
+DEEE: 77 08 df     EL2: CAL  &HDF08
+DEF1: 88 64 1e     ADW  $4,$30
+DEF4: 82 68 04     LDW  $8,$4
+DEF7: b7 9c        JR  &HDEDC
+DEF9: 77 08 df     EL3: CAL  &HDF08
+DEFC: d1 00 c0 27  LDW  $0,&H27C0
+DF00: d1 02 65 d7  LDW  $2,&HD765
+DF04: 90 60 02     STW  $0,($2)
+DF07: f7           RTN  
+DF08: 82 6a 04     PART: LDW  $10,$4
+DF0B: 81 6a 08     PT1: SBCW  $10,$8
+DF0E: f0           RTN  Z
+DF0F: 89 6a 1e     SBW  $10,$30
+DF12: 11 60 0a     LD  $0,($10)
+DF15: 41 00 20     SBC  $0,&H20
+DF18: b0 8e        JR  Z,&HDF0B
+DF1A: 88 6a 1e     ADW  $10,$30
+DF1D: 82 6c 08     LDW  $12,$8
+DF20: 02 62 1e     LD  $2,$30
+DF23: 81 6c 0a     PT2: SBCW  $12,$10
+DF26: b0 3d        JR  Z,&HDF64
+DF28: 11 60 0c     LD  $0,($12)
+DF2B: 04 62 02     ANC  $2,$2
+DF2E: b0 11        JR  Z,&HDF40
+DF30: 77 80 df     CAL  &HDF80
+DF33: b0 0c        JR  Z,&HDF40
+DF35: 4c 00 df     AN  $0,&HDF
+DF38: 10 60 0c     ST  $0,($12)
+DF3B: 02 62 1f     LD  $2,$31
+DF3E: b7 20        JR  &HDF5F
+DF40: 11 60 0c     PT4: LD  $0,($12)
+DF43: 41 00 2e     SBC  $0,&H2E
+DF46: b0 15        JR  Z,&HDF5C
+DF48: 41 00 21     SBC  $0,&H21
+DF4B: b0 10        JR  Z,&HDF5C
+DF4D: 41 00 3f     SBC  $0,&H3F
+DF50: b0 0b        JR  Z,&HDF5C
+DF52: 77 76 df     CAL  &HDF76
+DF55: b0 09        JR  Z,&HDF5F
+DF57: 02 62 1f     LD  $2,$31
+DF5A: b7 04        JR  &HDF5F
+DF5C: 02 62 1e     PT4A: LD  $2,$30
+DF5F: 88 6c 1e     PT5: ADW  $12,$30
+DF62: b7 c0        JR  &HDF23
+DF64: a6 05        PT6: PHSW  $5
+DF66: a6 07        PHSW  $7
+DF68: 82 6c 08     LDW  $12,$8
+DF6B: 82 6e 0a     LDW  $14,$10
+DF6E: 77 9c df     CAL  &HDF9C
+DF71: ae 06        PPSW  $6
+DF73: ae 04        PPSW  $4
+DF75: f7           RTN  
+DF76: 41 00 30     ISALNUM: SBC  $0,&H30
+DF79: b5 1a        JR  C,&HDF94
+DF7B: 41 00 3a     SBC  $0,&H3A
+DF7E: b5 19        JR  C,&HDF98
+DF80: 41 00 41     ISALPHA: SBC  $0,&H41
+DF83: b5 10        JR  C,&HDF94
+DF85: 41 00 5b     SBC  $0,&H5B
+DF88: b5 0f        JR  C,&HDF98
+DF8A: 41 00 61     SBC  $0,&H61
+DF8D: b5 06        JR  C,&HDF94
+DF8F: 41 00 7b     SBC  $0,&H7B
+DF92: b5 05        JR  C,&HDF98
+DF94: 04 7f 1f     IA9: ANC  $31,$31
+DF97: f7           RTN  
+DF98: 04 7e 1e     IA8: ANC  $30,$30
+DF9B: f7           RTN  
+DF9C: f8           EMITP: NOP  
+DF9D: 81 6c 0e     EMIT: SBCW  $12,$14
+DFA0: f0           RTN  Z
+DFA1: 82 60 0e     LDW  $0,$14
+DFA4: 89 60 0c     SBW  $0,$12
+DFA7: d1 02 20 00  LDW  $2,&H0020
+DFAB: 81 60 02     SBCW  $0,$2
+DFAE: b1 07        JR  NC,&HDFB6
+DFB0: 02 64 00     LD  $4,$0
+DFB3: 37 f4 df     JP  &HDFF4
+DFB6: 82 60 0c     EM1: LDW  $0,$12
+DFB9: d1 02 1f 00  LDW  $2,&H001F
+DFBD: 88 60 02     ADW  $0,$2
+DFC0: 11 64 00     EM2: LD  $4,($0)
+DFC3: 41 04 20     SBC  $4,&H20
+DFC6: b0 18        JR  Z,&HDFDF
+DFC8: 89 60 1e     SBW  $0,$30
+DFCB: 81 60 0c     SBCW  $0,$12
+DFCE: b4 8f        JR  NZ,&HDFC0
+DFD0: 42 04 1f     LD  $4,&H1F
+DFD3: 77 f4 df     CAL  &HDFF4
+DFD6: d1 02 1f 00  LDW  $2,&H001F
+DFDA: 88 6c 02     ADW  $12,$2
+DFDD: b7 c1        JR  &HDF9D
+DFDF: 82 64 00     EM3: LDW  $4,$0
+DFE2: 89 64 0c     SBW  $4,$12
+DFE5: a6 01        PHSW  $1
+DFE7: 77 f4 df     CAL  &HDFF4
+DFEA: ae 00        PPSW  $0
+DFEC: 82 6c 00     LDW  $12,$0
+DFEF: 88 6c 1e     ADW  $12,$30
+DFF2: b7 d6        JR  &HDF9D
+DFF4: d1 00 6d d7  ADDROW: LDW  $0,&HD76D
+DFF8: 11 62 00     LD  $2,($0)
+DFFB: 02 63 1f     LD  $3,$31
+DFFE: 98 62        BIUW  $2
+E000: 98 62        BIUW  $2
+E002: 98 62        BIUW  $2
+E004: 98 62        BIUW  $2
+E006: 98 62        BIUW  $2
+E008: d1 06 00 31  LDW  $6,&H3100
+E00C: 88 66 02     ADW  $6,$2
+E00F: 82 68 0c     LDW  $8,$12
+E012: 42 05 20     LD  $5,&H20
+E015: 42 0a 20     AR1: LD  $10,&H20
+E018: 04 64 04     ANC  $4,$4
+E01B: b0 0a        JR  Z,&HE026
+E01D: 11 6a 08     LD  $10,($8)
+E020: 88 68 1e     ADW  $8,$30
+E023: 09 64 1e     SB  $4,$30
+E026: 10 6a 06     AR2: ST  $10,($6)
+E029: 88 66 1e     ADW  $6,$30
+E02C: 09 65 1e     SB  $5,$30
+E02F: b4 9b        JR  NZ,&HE015
+E031: 11 62 00     LD  $2,($0)
+E034: 08 62 1e     AD  $2,$30
+E037: 4c 02 3f     AN  $2,&H3F
+E03A: 10 62 00     ST  $2,($0)
+E03D: 88 60 1e     ADW  $0,$30
+E040: 11 62 00     LD  $2,($0)
+E043: 41 02 40     SBC  $2,&H40
+E046: b1 07        JR  NC,&HE04E
+E048: 08 62 1e     AD  $2,$30
+E04B: 10 62 00     ST  $2,($0)
+E04E: 88 60 1e     AR3: ADW  $0,$30
+E051: 11 62 00     LD  $2,($0)
+E054: 08 62 1e     AD  $2,$30
+E057: 10 62 00     ST  $2,($0)
+E05A: f7           RTN  
+E05B: ad e1 1e     N_SAY: LDDW  $1,(iz-$30)
+E05E: 37 47 de     JP  &HDE47
+E061: ad e1 1e     N_ADD: LDDW  $1,(iz-$30)
+E064: 37 5f de     JP  &HDE5F
+E067: 77 70 de     N_ADDARG: CAL  &HDE70
+E06A: 77 33 de     CAL  &HDE33
+E06D: d1 00 67 d7  LDW  $0,&HD767
+E071: 91 60 00     LDW  $0,($0)
+E074: d1 02 c0 2d  LDW  $2,&H2DC0
+E078: 81 62 00     NA1: SBCW  $2,$0
+E07B: b1 14        JR  NC,&HE090
+E07D: 11 64 02     LD  $4,($2)
+E080: 88 62 1e     ADW  $2,$30
+E083: 81 70 12     SBCW  $16,$18
+E086: b1 8f        JR  NC,&HE078
+E088: 10 64 10     ST  $4,($16)
+E08B: 88 70 1e     ADW  $16,$30
+E08E: b7 97        JR  &HE078
+E090: 37 3f de     NA2: JP  &HDE3F
+E093: ad e1 1e     N_TRIM: LDDW  $1,(iz-$30)
+E096: 77 5f de     CAL  &HDE5F
+E099: d1 00 65 d7  LDW  $0,&HD765
+E09D: 91 62 00     LDW  $2,($0)
+E0A0: d1 04 c0 27  LDW  $4,&H27C0
+E0A4: 81 62 04     SBCW  $2,$4
+E0A7: f0           RTN  Z
+E0A8: 89 62 1e     SBW  $2,$30
+E0AB: 11 64 02     LD  $4,($2)
+E0AE: 41 04 2e     SBC  $4,&H2E
+E0B1: f4           RTN  NZ
+E0B2: 90 62 00     STW  $2,($0)
+E0B5: f7           RTN  
+E0B6: ad e1 1e     N_PREF: LDDW  $1,(iz-$30)
+E0B9: d1 10 c0 2f  LDW  $16,&H2FC0
+E0BD: d1 12 00 30  LDW  $18,&H3000
+E0C1: 77 61 dd     CAL  &HDD61
+E0C4: d1 0e 69 d7  LDW  $14,&HD769
+E0C8: 90 70 0e     STW  $16,($14)
+E0CB: f7           RTN  
+E0CC: 37 ca de     N_ENDL: JP  &HDECA
+E0CF: d1 00 c0 2d  N_ARGCLR: LDW  $0,&H2DC0
+E0D3: d1 02 67 d7  LDW  $2,&HD767
+E0D7: 90 60 02     STW  $0,($2)
+E0DA: f7           RTN  
+E0DB: ad e1 1e     N_ARGT: LDDW  $1,(iz-$30)
+E0DE: 37 b4 de     JP  &HDEB4
+E0E1: ad e1 1e     N_ARGCH: LDDW  $1,(iz-$30)
+E0E4: d1 02 67 d7  LDW  $2,&HD767
+E0E8: 91 64 02     LDW  $4,($2)
+E0EB: d1 06 c0 2f  LDW  $6,&H2FC0
+E0EF: 81 64 06     SBCW  $4,$6
+E0F2: f1           RTN  NC
+E0F3: 10 60 04     ST  $0,($4)
+E0F6: 88 64 1e     ADW  $4,$30
+E0F9: 90 64 02     STW  $4,($2)
+E0FC: f7           RTN  
+E0FD: ad e1 1e     N_CH: LDDW  $1,(iz-$30)
+E100: d1 02 6b d7  LDW  $2,&HD76B
+E104: 91 62 02     LDW  $2,($2)
+E107: 44 01 80     ANC  $1,&H80
+E10A: b4 14        JR  NZ,&HE11F
+E10C: 81 60 02     SBCW  $0,$2
+E10F: b1 0f        JR  NC,&HE11F
+E111: d1 02 00 30  LDW  $2,&H3000
+E115: 88 62 00     ADW  $2,$0
+E118: 11 60 02     LD  $0,($2)
+E11B: 02 61 1f     LD  $1,$31
+E11E: f7           RTN  
+E11F: 8f 60 00     CH0: XRW  $0,$0
+E122: f7           RTN  
+E123: d1 00 6b d7  N_LINELEN: LDW  $0,&HD76B
+E127: 91 60 00     LDW  $0,($0)
+E12A: f7           RTN  
+E12B: ad e1 1e     N_PIN: LDDW  $1,(iz-$30)
+E12E: 88 60 00     ADW  $0,$0
+E131: d1 02 55 d7  LDW  $2,&HD755
+E135: 91 62 02     LDW  $2,($2)
+E138: 88 60 02     ADW  $0,$2
+E13B: 91 60 00     LDW  $0,($0)
+E13E: f7           RTN  
+E13F: d1 00 57 d7  N_STORE: LDW  $0,&HD757
+E143: 91 60 00     LDW  $0,($0)
+E146: f7           RTN  
+E147: ad e1 1e     N_PEEK: LDDW  $1,(iz-$30)
+E14A: 11 60 00     LD  $0,($0)
+E14D: 02 61 1f     LD  $1,$31
+E150: f7           RTN  
+E151: ad e1 1e     N_NMEAN: LDDW  $1,(iz-$30)
+E154: 11 60 00     LD  $0,($0)
+E157: 18 40        BID  $0
+E159: 18 40        BID  $0
+E15B: 18 40        BID  $0
+E15D: 18 40        BID  $0
+E15F: 18 40        BID  $0
+E161: 18 40        BID  $0
+E163: 08 60 1e     AD  $0,$30
+E166: 02 61 1f     LD  $1,$31
+E169: f7           RTN  
+E16A: ad e3 1e     MPTR: LDDW  $3,(iz-$30)
+E16D: ad e5 1e     LDDW  $5,(iz-$30)
+E170: 88 64 1e     ADW  $4,$30
+E173: 11 60 04     MP1: LD  $0,($4)
+E176: 88 64 1e     ADW  $4,$30
+E179: 44 00 80     ANC  $0,&H80
+E17C: b0 8a        JR  Z,&HE173
+E17E: 11 60 04     MP2: LD  $0,($4)
+E181: 04 62 02     ANC  $2,$2
+E184: f0           RTN  Z
+E185: 88 64 1e     ADW  $4,$30
+E188: 41 00 f5     SBC  $0,&HF5
+E18B: b4 0f        JR  NZ,&HE19B
+E18D: 11 60 04     LD  $0,($4)
+E190: 02 61 1f     LD  $1,$31
+E193: 88 64 00     ADW  $4,$0
+E196: 88 64 1e     ADW  $4,$30
+E199: b7 09        JR  &HE1A3
+E19B: 41 00 f6     MP3: SBC  $0,&HF6
+E19E: b4 04        JR  NZ,&HE1A3
+E1A0: 88 64 1e     ADW  $4,$30
+E1A3: 09 62 1e     MP4: SB  $2,$30
+E1A6: b7 a9        JR  &HE17E
+E1A8: 77 6a e1     N_MKIND: CAL  &HE16A
+E1AB: 02 61 1f     LD  $1,$31
+E1AE: 41 00 48     SBC  $0,&H48
+E1B1: b5 23        JR  C,&HE1D5
+E1B3: 41 00 e1     SBC  $0,&HE1
+E1B6: b5 1a        JR  C,&HE1D1
+E1B8: 41 00 f0     SBC  $0,&HF0
+E1BB: b5 1d        JR  C,&HE1D9
+E1BD: 41 00 f2     SBC  $0,&HF2
+E1C0: b0 1c        JR  Z,&HE1DD
+E1C2: 41 00 f3     SBC  $0,&HF3
+E1C5: b0 1b        JR  Z,&HE1E1
+E1C7: 41 00 f4     SBC  $0,&HF4
+E1CA: b0 1e        JR  Z,&HE1E9
+E1CC: 41 00 f7     SBC  $0,&HF7
+E1CF: b5 15        JR  C,&HE1E5
+E1D1: 02 60 1e     MK1: LD  $0,$30
+E1D4: f7           RTN  
+E1D5: 02 60 1f     MK0: LD  $0,$31
+E1D8: f7           RTN  
+E1D9: 42 00 02     MK2: LD  $0,&H02
+E1DC: f7           RTN  
+E1DD: 42 00 03     MK3: LD  $0,&H03
+E1E0: f7           RTN  
+E1E1: 42 00 04     MK4: LD  $0,&H04
+E1E4: f7           RTN  
+E1E5: 42 00 05     MK5: LD  $0,&H05
+E1E8: f7           RTN  
+E1E9: 42 00 06     MK6: LD  $0,&H06
+E1EC: f7           RTN  
+E1ED: 77 6a e1     N_MVAL: CAL  &HE16A
+E1F0: 02 61 1f     LD  $1,$31
+E1F3: 41 00 e1     SBC  $0,&HE1
+E1F6: f5           RTN  C
+E1F7: 41 00 f0     SBC  $0,&HF0
+E1FA: b1 05        JR  NC,&HE200
+E1FC: 49 00 e0     SB  $0,&HE0
+E1FF: f7           RTN  
+E200: 41 00 f7     MV1: SBC  $0,&HF7
+E203: f1           RTN  NC
+E204: 02 60 1f     LD  $0,$31
+E207: f7           RTN  
+E208: ad e1 1e     N_ISWORD: LDDW  $1,(iz-$30)
+E20B: 04 61 01     ANC  $1,$1
+E20E: b4 10        JR  NZ,&HE21F
+E210: 77 76 df     CAL  &HDF76
+E213: b4 0f        JR  NZ,&HE223
+E215: 41 00 27     SBC  $0,&H27
+E218: b0 0a        JR  Z,&HE223
+E21A: 41 00 2d     SBC  $0,&H2D
+E21D: b0 05        JR  Z,&HE223
+E21F: 8f 60 00     IW0: XRW  $0,$0
+E222: f7           RTN  
+E223: 02 60 1e     IW1: LD  $0,$30
+E226: 02 61 1f     LD  $1,$31
+E229: f7           RTN  
+E22A: d1 00 3b d7  N_CLEAR: LDW  $0,&HD73B
+E22E: 91 60 00     LDW  $0,($0)
+E231: 88 60 1e     ADW  $0,$30
+E234: 88 60 1e     ADW  $0,$30
+E237: 88 60 1e     ADW  $0,$30
+E23A: 88 60 1e     ADW  $0,$30
+E23D: d1 02 3d d7  LDW  $2,&HD73D
+E241: 91 62 02     LDW  $2,($2)
+E244: 81 60 02     CS1: SBCW  $0,$2
+E247: b1 09        JR  NC,&HE251
+E249: 10 7f 00     ST  $31,($0)
+E24C: 88 60 1e     ADW  $0,$30
+E24F: b7 8c        JR  &HE244
+E251: 8f 60 00     CS2: XRW  $0,$0
+E254: f7           RTN  
+E255: d1 10 3b d7  N_RANDOM: LDW  $16,&HD73B
+E259: 91 70 10     LDW  $16,($16)
+E25C: 91 60 10     LDW  $0,($16)
+E25F: d1 02 0d 66  LDW  $2,&H660D
+E263: 77 b8 e2     CAL  &HE2B8
+E266: 82 68 04     LDW  $8,$4
+E269: 82 6a 06     LDW  $10,$6
+E26C: 91 60 10     LDW  $0,($16)
+E26F: d1 02 19 00  LDW  $2,&H0019
+E273: 77 b8 e2     CAL  &HE2B8
+E276: 88 6a 04     ADW  $10,$4
+E279: 88 70 1e     ADW  $16,$30
+E27C: 88 70 1e     ADW  $16,$30
+E27F: 91 60 10     LDW  $0,($16)
+E282: 89 70 1e     SBW  $16,$30
+E285: 89 70 1e     SBW  $16,$30
+E288: d1 02 0d 66  LDW  $2,&H660D
+E28C: 77 b8 e2     CAL  &HE2B8
+E28F: 88 6a 04     ADW  $10,$4
+E292: d1 00 5f f3  LDW  $0,&HF35F
+E296: 88 68 00     ADW  $8,$0
+E299: b1 04        JR  NC,&HE29E
+E29B: 88 6a 1e     ADW  $10,$30
+E29E: d1 00 6e 3c  RN1: LDW  $0,&H3C6E
+E2A2: 88 6a 00     ADW  $10,$0
+E2A5: 90 68 10     STW  $8,($16)
+E2A8: 88 70 1e     ADW  $16,$30
+E2AB: 88 70 1e     ADW  $16,$30
+E2AE: 90 6a 10     STW  $10,($16)
+E2B1: 02 60 0b     LD  $0,$11
+E2B4: 02 61 1f     LD  $1,$31
+E2B7: f7           RTN  
+E2B8: 8f 64 04     MUL32: XRW  $4,$4
+E2BB: 8f 66 06     XRW  $6,$6
+E2BE: 82 78 00     LDW  $24,$0
+E2C1: 8f 7a 1a     XRW  $26,$26
+E2C4: 02 7c 02     MU1: LD  $28,$2
+E2C7: 0e 7c 03     OR  $28,$3
+E2CA: f0           RTN  Z
+E2CB: 98 43        BIDW  $3
+E2CD: b1 0c        JR  NC,&HE2DA
+E2CF: 88 64 18     ADW  $4,$24
+E2D2: b1 04        JR  NC,&HE2D7
+E2D4: 88 66 1e     ADW  $6,$30
+E2D7: 88 66 1a     MU2: ADW  $6,$26
+E2DA: 98 7a        MU3: BIUW  $26
+E2DC: 98 78        BIUW  $24
+E2DE: b1 9b        JR  NC,&HE2C4
+E2E0: 0e 7a 1e     OR  $26,$30
+E2E3: b7 a0        JR  &HE2C4
+E2E5: ad e1 1e     SLOTADR: LDDW  $1,(iz-$30)
+E2E8: d1 02 dc ea  SLOTA0: LDW  $2,&HEADC
+E2EC: 04 60 00     ANC  $0,$0
+E2EF: f0           RTN  Z
+E2F0: d1 02 00 39  LDW  $2,&H3900
+E2F4: d1 04 30 02  LDW  $4,&H0230
+E2F8: 09 60 1e     SA1: SB  $0,$30
+E2FB: f0           RTN  Z
+E2FC: 88 62 04     ADW  $2,$4
+E2FF: b7 88        JR  &HE2F8
+E301: 77 e5 e2     N_SAVE: CAL  &HE2E5
+E304: 10 7e 02     ST  $30,($2)
+E307: 88 62 1e     ADW  $2,$30
+E30A: d1 00 3b d7  LDW  $0,&HD73B
+E30E: 91 60 00     LDW  $0,($0)
+E311: 77 7d e3     CAL  &HE37D
+E314: 77 67 e3     CAL  &HE367
+E317: 8f 60 00     XRW  $0,$0
+E31A: f7           RTN  
+E31B: 77 e5 e2     N_LOAD: CAL  &HE2E5
+E31E: 11 60 02     LD  $0,($2)
+E321: 04 60 00     ANC  $0,$0
+E324: b0 1b        JR  Z,&HE340
+E326: 88 62 1e     ADW  $2,$30
+E329: 82 60 02     LDW  $0,$2
+E32C: d1 02 3b d7  LDW  $2,&HD73B
+E330: 91 62 02     LDW  $2,($2)
+E333: 77 7d e3     CAL  &HE37D
+E336: 77 67 e3     CAL  &HE367
+E339: 02 60 1e     LD  $0,$30
+E33C: 02 61 1f     LD  $1,$31
+E33F: f7           RTN  
+E340: 8f 60 00     LD9: XRW  $0,$0
+E343: f7           RTN  
+E344: 77 e5 e2     N_COPY: CAL  &HE2E5
+E347: 82 6a 02     LDW  $10,$2
+E34A: 77 e5 e2     CAL  &HE2E5
+E34D: 11 60 02     LD  $0,($2)
+E350: 04 60 00     ANC  $0,$0
+E353: f0           RTN  Z
+E354: 82 60 02     LDW  $0,$2
+E357: 82 62 0a     LDW  $2,$10
+E35A: 77 7d e3     CAL  &HE37D
+E35D: 88 66 1e     ADW  $6,$30
+E360: 77 67 e3     CAL  &HE367
+E363: 8f 60 00     XRW  $0,$0
+E366: f7           RTN  
+E367: 9e 18        BLKCOPY: GRE  ix,$24
+E369: 9e 5a        GRE  iz,$26
+E36B: 96 00        PRE  ix,$0
+E36D: 96 42        PRE  iz,$2
+E36F: 88 60 06     ADW  $0,$6
+E372: 89 60 1e     SBW  $0,$30
+E375: 96 20        PRE  iy,$0
+E377: d8           BUP  
+E378: 96 18        PRE  ix,$24
+E37A: 96 5a        PRE  iz,$26
+E37C: f7           RTN  
+E37D: d1 06 3d d7  STATELEN: LDW  $6,&HD73D
+E381: 91 66 06     LDW  $6,($6)
+E384: d1 08 3b d7  LDW  $8,&HD73B
+E388: 91 68 08     LDW  $8,($8)
+E38B: 89 66 08     SBW  $6,$8
+E38E: f7           RTN  
+E38F: ad e3 1e     N_LOOKUP: LDDW  $3,(iz-$30)
+E392: ad e1 1e     LDDW  $1,(iz-$30)
+E395: 04 63 03     ANC  $3,$3
+E398: 34 d2 e4     jp  NZ,&HE4D2   ; relaxed from jr (target out of imm7 range)
+E39B: 04 62 02     ANC  $2,$2
+E39E: 30 d2 e4     jp  Z,&HE4D2   ; relaxed from jr (target out of imm7 range)
+E3A1: 41 02 20     SBC  $2,&H20
+E3A4: 31 d2 e4     jp  NC,&HE4D2   ; relaxed from jr (target out of imm7 range)
+E3A7: 02 6e 02     LD  $14,$2
+E3AA: d1 04 00 30  LDW  $4,&H3000
+E3AE: 88 64 00     ADW  $4,$0
+E3B1: d1 06 b0 3f  LDW  $6,&H3FB0
+E3B5: 11 60 04     LK1: LD  $0,($4)
+E3B8: 88 64 1e     ADW  $4,$30
+E3BB: 41 00 41     SBC  $0,&H41
+E3BE: b5 09        JR  C,&HE3C8
+E3C0: 41 00 5b     SBC  $0,&H5B
+E3C3: b1 04        JR  NC,&HE3C8
+E3C5: 4e 00 20     OR  $0,&H20
+E3C8: 10 60 06     LK2: ST  $0,($6)
+E3CB: 88 66 1e     ADW  $6,$30
+E3CE: 09 62 1e     SB  $2,$30
+E3D1: b4 9d        JR  NZ,&HE3B5
+E3D3: d1 04 b0 3f  LDW  $4,&H3FB0
+E3D7: 11 6f 04     LD  $15,($4)
+E3DA: d1 04 53 d7  LDW  $4,&HD753
+E3DE: 91 64 04     LDW  $4,($4)
+E3E1: 11 66 04     LD  $6,($4)
+E3E4: 88 64 1e     ADW  $4,$30
+E3E7: 04 66 06     LK3: ANC  $6,$6
+E3EA: 30 d2 e4     jp  Z,&HE4D2   ; relaxed from jr (target out of imm7 range)
+E3ED: 11 60 04     LD  $0,($4)
+E3F0: 01 60 0f     SBC  $0,$15
+E3F3: b0 0f        JR  Z,&HE403
+E3F5: 88 64 1e     ADW  $4,$30
+E3F8: 88 64 1e     ADW  $4,$30
+E3FB: 88 64 1e     ADW  $4,$30
+E3FE: 09 66 1e     SB  $6,$30
+E401: b7 9b        JR  &HE3E7
+E403: 88 64 1e     LK4: ADW  $4,$30
+E406: 91 68 04     LDW  $8,($4)
+E409: 88 64 1e     ADW  $4,$30
+E40C: 88 64 1e     ADW  $4,$30
+E40F: 88 64 1e     ADW  $4,$30
+E412: 91 6a 04     LDW  $10,($4)
+E415: 81 68 0a     LK5: SBCW  $8,$10
+E418: 31 d2 e4     jp  NC,&HE4D2   ; relaxed from jr (target out of imm7 range)
+E41B: 82 78 08     LDW  $24,$8
+E41E: 11 60 08     LD  $0,($8)
+E421: 88 68 1e     ADW  $8,$30
+E424: 02 6c 00     LD  $12,$0
+E427: 4c 0c 07     AN  $12,&H07
+E42A: 02 6d 00     LD  $13,$0
+E42D: 18 4d        BID  $13
+E42F: 18 4d        BID  $13
+E431: 18 4d        BID  $13
+E433: 4c 0d 07     AN  $13,&H07
+E436: 02 70 00     LD  $16,$0
+E439: 18 50        BID  $16
+E43B: 18 50        BID  $16
+E43D: 18 50        BID  $16
+E43F: 18 50        BID  $16
+E441: 18 50        BID  $16
+E443: 18 50        BID  $16
+E445: 08 70 1e     AD  $16,$30
+E448: d1 04 d0 3f  LDW  $4,&H3FD0
+E44C: 02 60 0c     LD  $0,$12
+E44F: 02 61 1f     LD  $1,$31
+E452: 88 64 00     ADW  $4,$0
+E455: 11 60 08     LK6: LD  $0,($8)
+E458: 88 68 1e     ADW  $8,$30
+E45B: 02 61 00     LD  $1,$0
+E45E: 4c 01 7f     AN  $1,&H7F
+E461: 10 61 04     ST  $1,($4)
+E464: 88 64 1e     ADW  $4,$30
+E467: 08 6c 1e     AD  $12,$30
+E46A: 44 00 80     ANC  $0,&H80
+E46D: b0 99        JR  Z,&HE455
+E46F: 01 6e 0c     SBC  $14,$12
+E472: b0 03        JR  Z,&HE476
+E474: b1 31        JR  NC,&HE4A6
+E476: 02 60 0c     LK7: LD  $0,$12
+E479: 09 60 0d     SB  $0,$13
+E47C: 01 6e 00     SBC  $14,$0
+E47F: b5 26        JR  C,&HE4A6
+E481: d1 04 b0 3f  LDW  $4,&H3FB0
+E485: d1 06 d0 3f  LDW  $6,&H3FD0
+E489: 02 62 0e     LD  $2,$14
+E48C: 11 60 04     LK8: LD  $0,($4)
+E48F: 11 61 06     LD  $1,($6)
+E492: 01 60 01     SBC  $0,$1
+E495: b4 10        JR  NZ,&HE4A6
+E497: 88 64 1e     ADW  $4,$30
+E49A: 88 66 1e     ADW  $6,$30
+E49D: 09 62 1e     SB  $2,$30
+E4A0: b4 95        JR  NZ,&HE48C
+E4A2: 82 60 18     LDW  $0,$24
+E4A5: f7           RTN  
+E4A6: 11 60 08     LK9: LD  $0,($8)
+E4A9: 41 00 f5     SBC  $0,&HF5
+E4AC: b4 12        JR  NZ,&HE4BF
+E4AE: 88 68 1e     ADW  $8,$30
+E4B1: 11 60 08     LD  $0,($8)
+E4B4: 02 61 1f     LD  $1,$31
+E4B7: 88 68 00     ADW  $8,$0
+E4BA: 88 68 1e     ADW  $8,$30
+E4BD: b7 0c        JR  &HE4CA
+E4BF: 41 00 f6     LKA: SBC  $0,&HF6
+E4C2: b4 04        JR  NZ,&HE4C7
+E4C4: 88 68 1e     ADW  $8,$30
+E4C7: 88 68 1e     LKC: ADW  $8,$30
+E4CA: 09 70 1e     LKB: SB  $16,$30
+E4CD: b4 a8        JR  NZ,&HE4A6
+E4CF: 37 15 e4     jp  &HE415   ; relaxed from jr (target out of imm7 range)
+E4D2: 8f 60 00     LK0: XRW  $0,$0
+E4D5: f7           RTN  
+               K_EXE  EQU  1
+               K_BS  EQU  2
+               K_BRK  EQU  3
+               K_UP  EQU  4
+               K_DOWN  EQU  5
+E4D6: 77 36 e6     FRONT: CAL  &HE636
+E4D9: 77 62 e6     FR1: CAL  &HE662
+E4DC: 77 73 e8     CAL  &HE873
+E4DF: 41 00 03     FR1B: SBC  $0,&H0003
+E4E2: 30 19 e9     JP  Z,&HE919
+E4E5: 41 00 04     SBC  $0,&H0004
+E4E8: b4 19        JR  NZ,&HE502
+E4EA: d1 02 70 d7  LDW  $2,&HD770
+E4EE: 11 60 02     LD  $0,($2)
+E4F1: 04 60 00     ANC  $0,$0
+E4F4: 30 7a e5     jp  Z,&HE57A   ; relaxed from jr (target out of imm7 range)
+E4F7: 09 60 1e     SB  $0,$30
+E4FA: 10 60 02     ST  $0,($2)
+E4FD: 77 21 e7     CAL  &HE721
+E500: b7 79        JR  &HE57A
+E502: 41 00 05     FR2: SBC  $0,&H0005
+E505: b4 1b        JR  NZ,&HE521
+E507: 77 23 e6     CAL  &HE623
+E50A: d1 02 70 d7  LDW  $2,&HD770
+E50E: 11 61 02     LD  $1,($2)
+E511: 01 61 00     SBC  $1,$0
+E514: b1 65        JR  NC,&HE57A
+E516: 08 61 1e     AD  $1,$30
+E519: 10 61 02     ST  $1,($2)
+E51C: 77 0f e7     CAL  &HE70F
+E51F: b7 5a        JR  &HE57A
+E521: 41 00 01     FR3: SBC  $0,&H0001
+E524: b0 5b        JR  Z,&HE580
+E526: 02 6a 00     LD  $10,$0
+E529: 77 23 e6     CAL  &HE623
+E52C: d1 02 70 d7  LDW  $2,&HD770
+E530: 11 6b 02     LD  $11,($2)
+E533: 09 6b 00     SB  $11,$0
+E536: 10 60 02     ST  $0,($2)
+E539: 02 60 0a     LD  $0,$10
+E53C: d1 02 6b d7  LDW  $2,&HD76B
+E540: 91 64 02     LDW  $4,($2)
+E543: 41 00 02     SBC  $0,&H0002
+E546: b4 11        JR  NZ,&HE558
+E548: 02 60 04     LD  $0,$4
+E54B: 0e 60 05     OR  $0,$5
+E54E: b0 2b        JR  Z,&HE57A
+E550: 89 64 1e     SBW  $4,$30
+E553: 90 64 02     STW  $4,($2)
+E556: b7 1a        JR  &HE571
+E558: d1 06 3c 00  FR4: LDW  $6,&H003C
+E55C: 81 64 06     SBCW  $4,$6
+E55F: b1 1a        JR  NC,&HE57A
+E561: d1 06 00 30  LDW  $6,&H3000
+E565: 88 66 04     ADW  $6,$4
+E568: 10 60 06     ST  $0,($6)
+E56B: 88 64 1e     ADW  $4,$30
+E56E: 90 64 02     STW  $4,($2)
+E571: 04 6b 0b     FRP: ANC  $11,$11
+E574: 34 d9 e4     jp  NZ,&HE4D9   ; relaxed from jr (target out of imm7 range)
+E577: 77 75 e6     CAL  &HE675
+E57A: 77 73 e8     FRW: CAL  &HE873
+E57D: 37 df e4     jp  &HE4DF   ; relaxed from jr (target out of imm7 range)
+E580: d1 02 6f d7  FR5: LDW  $2,&HD76F
+E584: 10 7f 02     ST  $31,($2)
+E587: d1 0c 90 3f  LDW  $12,&H3F90
+E58B: d1 00 35 e6  LDW  $0,&HE635
+E58F: 11 64 00     LD  $4,($0)
+E592: d1 0e c0 27  LDW  $14,&H27C0
+E596: d1 10 c0 27  LDW  $16,&H27C0
+E59A: 04 64 04     ANC  $4,$4
+E59D: b0 12        JR  Z,&HE5B0
+E59F: 11 60 0c     FR6: LD  $0,($12)
+E5A2: 88 6c 1e     ADW  $12,$30
+E5A5: 10 60 10     ST  $0,($16)
+E5A8: 88 70 1e     ADW  $16,$30
+E5AB: 09 64 1e     SB  $4,$30
+E5AE: b4 90        JR  NZ,&HE59F
+E5B0: d1 00 6b d7  FR7: LDW  $0,&HD76B
+E5B4: 91 60 00     LDW  $0,($0)
+E5B7: d1 0c 00 30  LDW  $12,&H3000
+E5BB: 02 62 00     FR8: LD  $2,$0
+E5BE: 0e 62 01     OR  $2,$1
+E5C1: b0 12        JR  Z,&HE5D4
+E5C3: 11 62 0c     LD  $2,($12)
+E5C6: 88 6c 1e     ADW  $12,$30
+E5C9: 10 62 10     ST  $2,($16)
+E5CC: 88 70 1e     ADW  $16,$30
+E5CF: 89 60 1e     SBW  $0,$30
+E5D2: b7 98        JR  &HE5BB
+E5D4: d1 0c c0 27  FR9: LDW  $12,&H27C0
+E5D8: 82 6e 10     LDW  $14,$16
+E5DB: 77 9d df     CAL  &HDF9D
+E5DE: d1 00 45 d7  LDW  $0,&HD745
+E5E2: 91 60 00     LDW  $0,($0)
+E5E5: 77 da d8     CAL  &HD8DA
+E5E8: 77 ca de     CAL  &HDECA
+E5EB: 8f 60 00     XRW  $0,$0
+E5EE: d1 02 6b d7  LDW  $2,&HD76B
+E5F2: 90 60 02     STW  $0,($2)
+E5F5: d1 02 6e d7  LDW  $2,&HD76E
+E5F9: 11 60 02     LD  $0,($2)
+E5FC: 88 62 1e     ADW  $2,$30
+E5FF: 11 61 02     LD  $1,($2)
+E602: 09 60 01     SB  $0,$1
+E605: b1 04        JR  NC,&HE60A
+E607: 02 60 1f     LD  $0,$31
+E60A: 26 00        FRA: PHS  $0
+E60C: 77 23 e6     CAL  &HE623
+E60F: 2e 01        PPS  $1
+E611: 01 61 00     SBC  $1,$0
+E614: b1 04        JR  NC,&HE619
+E616: 02 60 01     LD  $0,$1
+E619: d1 02 70 d7  FRB: LDW  $2,&HD770
+E61D: 10 60 02     ST  $0,($2)
+E620: 37 d6 e4     JP  &HE4D6
+E623: d1 00 6e d7  MAXTOP: LDW  $0,&HD76E
+E627: 11 60 00     LD  $0,($0)
+E62A: 08 60 1e     AD  $0,$30
+E62D: 49 00 04     SB  $0,&H04
+E630: f1           RTN  NC
+E631: 02 60 1f     LD  $0,$31
+E634: f7           RTN  
+E635: 00           PROMPTL: DB  0
+E636: d1 00 47 d7  PROMPT: LDW  $0,&HD747
+E63A: 91 60 00     LDW  $0,($0)
+E63D: 77 da d8     CAL  &HD8DA
+E640: d1 10 90 3f  LDW  $16,&H3F90
+E644: d1 12 00 42  LDW  $18,&H4200
+E648: 02 62 00     LD  $2,$0
+E64B: 0e 62 01     OR  $2,$1
+E64E: b0 04        JR  Z,&HE653
+E650: 77 61 dd     CAL  &HDD61
+E653: d1 0e 90 3f  PR1: LDW  $14,&H3F90
+E657: 89 70 0e     SBW  $16,$14
+E65A: d1 0e 35 e6  LDW  $14,&HE635
+E65E: 10 70 0e     ST  $16,($14)
+E661: f7           RTN  
+E662: 77 65 e7     DRAW: CAL  &HE765
+E665: 02 7c 1f     LD  $28,$31
+E668: 77 cb e6     DW2: CAL  &HE6CB
+E66B: 08 7c 1e     AD  $28,$30
+E66E: 41 1c 04     SBC  $28,&H04
+E671: b4 8a        JR  NZ,&HE668
+E673: b7 1f        JR  &HE693
+E675: d1 02 6e d7  DRAWP: LDW  $2,&HD76E
+E679: 11 7c 02     LD  $28,($2)
+E67C: d1 02 70 d7  LDW  $2,&HD770
+E680: 11 60 02     LD  $0,($2)
+E683: 09 7c 00     SB  $28,$0
+E686: 77 87 e7     CAL  &HE787
+E689: d1 02 c0 00  LDW  $2,&H00C0
+E68D: 77 6d e7     CAL  &HE76D
+E690: 77 cb e6     CAL  &HE6CB
+E693: d1 02 70 d7  DMARK: LDW  $2,&HD770
+E697: 11 60 02     LD  $0,($2)
+E69A: 04 60 00     ANC  $0,$0
+E69D: b0 0c        JR  Z,&HE6AA
+E69F: d1 08 f6 12  LDW  $8,&H12F6
+E6A3: d1 06 53 e8  LDW  $6,&HE853
+E6A7: 77 3e e8     CAL  &HE83E
+E6AA: 77 23 e6     DW5: CAL  &HE623
+E6AD: d1 02 70 d7  LDW  $2,&HD770
+E6B1: 11 61 02     LD  $1,($2)
+E6B4: 01 61 00     SBC  $1,$0
+E6B7: b1 0c        JR  NC,&HE6C4
+E6B9: d1 08 36 15  LDW  $8,&H1536
+E6BD: d1 06 58 e8  LDW  $6,&HE858
+E6C1: 77 3e e8     CAL  &HE83E
+E6C4: d1 02 0f 93  DW6: LDW  $2,&H930F
+E6C8: 37 5d e8     JP  &HE85D
+E6CB: d1 00 70 d7  DROW: LDW  $0,&HD770
+E6CF: 11 60 00     LD  $0,($0)
+E6D2: 08 60 1c     AD  $0,$28
+E6D5: d1 02 6e d7  LDW  $2,&HD76E
+E6D9: 11 61 02     LD  $1,($2)
+E6DC: 01 60 01     SBC  $0,$1
+E6DF: b1 2b        JR  NC,&HE70B
+E6E1: d1 02 6d d7  LDW  $2,&HD76D
+E6E5: 11 62 02     LD  $2,($2)
+E6E8: 09 62 01     SB  $2,$1
+E6EB: 08 62 00     AD  $2,$0
+E6EE: 4c 02 3f     AN  $2,&H3F
+E6F1: 02 63 1f     LD  $3,$31
+E6F4: 98 62        BIUW  $2
+E6F6: 98 62        BIUW  $2
+E6F8: 98 62        BIUW  $2
+E6FA: 98 62        BIUW  $2
+E6FC: 98 62        BIUW  $2
+E6FE: d1 06 00 31  LDW  $6,&H3100
+E702: 88 66 02     ADW  $6,$2
+E705: 42 1d 1f     LD  $29,&H1F
+E708: 37 0f e8     JP  &HE80F
+E70B: f4           DW3: RTN  NZ
+E70C: 37 9e e7     JP  &HE79E
+E70F: d6 00 fc 12  SCRDN: PRE  ix,&H12FC
+E713: d6 40 3c 12  PRE  iz,&H123C
+E717: d6 20 3b 15  PRE  iy,&H153B
+E71B: d8           BUP  
+E71C: 42 1c 03     LD  $28,&H03
+E71F: b7 11        JR  &HE731
+E721: d6 00 7b 14  SCRUP: PRE  ix,&H147B
+E725: d6 40 3b 15  PRE  iz,&H153B
+E729: d6 20 3c 12  PRE  iy,&H123C
+E72D: d9           BDN  
+E72E: 02 7c 1f     LD  $28,$31
+E731: 77 87 e7     SCR1: CAL  &HE787
+E734: d1 02 c0 00  LDW  $2,&H00C0
+E738: 77 6d e7     CAL  &HE76D
+E73B: 77 cb e6     CAL  &HE6CB
+E73E: d1 08 f6 12  LDW  $8,&H12F6
+E742: 42 04 04     LD  $4,&H04
+E745: 42 05 05     SC2: LD  $5,&H05
+E748: 82 66 08     LDW  $6,$8
+E74B: 10 7f 06     SC3: ST  $31,($6)
+E74E: 88 66 1e     ADW  $6,$30
+E751: 09 65 1e     SB  $5,$30
+E754: b4 8a        JR  NZ,&HE74B
+E756: d1 02 c0 00  LDW  $2,&H00C0
+E75A: 88 68 02     ADW  $8,$2
+E75D: 09 64 1e     SB  $4,$30
+E760: b4 9c        JR  NZ,&HE745
+E762: 37 93 e6     JP  &HE693
+E765: d1 08 3c 12  CLRLCD: LDW  $8,&H123C
+E769: d1 02 00 03  LDW  $2,&H0300
+E76D: 96 08        CLRBLK: PRE  ix,$8
+E76F: 20 7f 1f     ST  $31,(ix+$31)
+E772: 82 60 08     LDW  $0,$8
+E775: 88 60 1e     ADW  $0,$30
+E778: 96 40        PRE  iz,$0
+E77A: 88 68 02     ADW  $8,$2
+E77D: 89 68 1e     SBW  $8,$30
+E780: 89 68 1e     SBW  $8,$30
+E783: 96 28        PRE  iy,$8
+E785: d8           BUP  
+E786: f7           RTN  
+E787: 02 60 1c     BANDADR: LD  $0,$28
+E78A: d1 08 3c 12  LDW  $8,&H123C
+E78E: d1 02 c0 00  LDW  $2,&H00C0
+E792: 04 60 00     BA1: ANC  $0,$0
+E795: f0           RTN  Z
+E796: 88 68 02     ADW  $8,$2
+E799: 09 60 1e     SB  $0,$30
+E79C: b7 8b        JR  &HE792
+E79E: d1 10 c0 27  PROMPTROW: LDW  $16,&H27C0
+E7A2: d1 0c 90 3f  LDW  $12,&H3F90
+E7A6: d1 00 35 e6  LDW  $0,&HE635
+E7AA: 11 64 00     LD  $4,($0)
+E7AD: 04 64 04     ANC  $4,$4
+E7B0: b0 12        JR  Z,&HE7C3
+E7B2: 11 60 0c     PW1: LD  $0,($12)
+E7B5: 88 6c 1e     ADW  $12,$30
+E7B8: 10 60 10     ST  $0,($16)
+E7BB: 88 70 1e     ADW  $16,$30
+E7BE: 09 64 1e     SB  $4,$30
+E7C1: b4 90        JR  NZ,&HE7B2
+E7C3: d1 00 6b d7  PW2: LDW  $0,&HD76B
+E7C7: 91 60 00     LDW  $0,($0)
+E7CA: d1 0c 00 30  LDW  $12,&H3000
+E7CE: 02 62 00     PW3: LD  $2,$0
+E7D1: 0e 62 01     OR  $2,$1
+E7D4: b0 12        JR  Z,&HE7E7
+E7D6: 11 62 0c     LD  $2,($12)
+E7D9: 88 6c 1e     ADW  $12,$30
+E7DC: 10 62 10     ST  $2,($16)
+E7DF: 88 70 1e     ADW  $16,$30
+E7E2: 89 60 1e     SBW  $0,$30
+E7E5: b7 98        JR  &HE7CE
+E7E7: 42 02 5f     PW4: LD  $2,&H5F
+E7EA: 10 62 10     ST  $2,($16)
+E7ED: 88 70 1e     ADW  $16,$30
+E7F0: d1 06 c0 27  LDW  $6,&H27C0
+E7F4: 82 60 10     LDW  $0,$16
+E7F7: 89 60 06     SBW  $0,$6
+E7FA: d1 02 1f 00  LDW  $2,&H001F
+E7FE: 81 60 02     SBCW  $0,$2
+E801: b5 0a        JR  C,&HE80C
+E803: 82 66 10     LDW  $6,$16
+E806: 89 66 02     SBW  $6,$2
+E809: 02 60 02     LD  $0,$2
+E80C: 02 7d 00     PW5: LD  $29,$0
+E80F: 77 87 e7     ROWTEXT: CAL  &HE787
+E812: 04 7d 1d     RT2A: ANC  $29,$29
+E815: f0           RTN  Z
+E816: 11 70 06     LD  $16,($6)
+E819: 88 66 1e     ADW  $6,$30
+E81C: e6 09 60     PHSM  $9,4
+E81F: e6 1d 20     PHSM  $29,2
+E822: 82 62 08     LDW  $2,$8
+E825: d1 04 36 03  LDW  $4,&H0336
+E829: 77 68 e8     CAL  &HE868
+E82C: ee 1c 20     PPSM  $28,2
+E82F: ee 06 60     PPSM  $6,4
+E832: d1 00 06 00  LDW  $0,&H0006
+E836: 88 68 00     ADW  $8,$0
+E839: 09 7d 1e     SB  $29,$30
+E83C: b7 ab        JR  &HE812
+E83E: 42 05 05     BLIT5: LD  $5,&H05
+E841: 11 60 06     BL1: LD  $0,($6)
+E844: 88 66 1e     ADW  $6,$30
+E847: 10 60 08     ST  $0,($8)
+E84A: 88 68 1e     ADW  $8,$30
+E84D: 09 65 1e     SB  $5,$30
+E850: b4 90        JR  NZ,&HE841
+E852: f7           RTN  
+E853: 08 18 38 18 08 IUP: DB  &H08,&H18,&H38,&H18,&H08
+E858: 10 18 1c 18 10 IDOWN: DB  &H10,&H18,&H1C,&H18,&H10
+E85D: d1 00 23 53  ROMCALL: LDW  $0,&H5323
+E861: a6 01        PHSW  $1
+E863: 56 60 54     PST  ua,&H54
+E866: de 02        JP  $2
+E868: d1 00 23 53  ROMC4: LDW  $0,&H5323
+E86C: a6 01        PHSW  $1
+E86E: 56 60 54     PST  ua,&H54
+E871: de 04        JP  $4
+E873: 77 d1 e8     WAITKEY: CAL  &HE8D1
+E876: 02 6a 00     LD  $10,$0
+E879: 42 08 40     LD  $8,&H40
+E87C: 09 68 1e     WK0: SB  $8,$30
+E87F: b4 84        JR  NZ,&HE87C
+E881: 77 d1 e8     CAL  &HE8D1
+E884: 01 60 0a     SBC  $0,$10
+E887: b4 95        JR  NZ,&HE873
+E889: d1 02 71 d7  LDW  $2,&HD771
+E88D: 11 65 02     LD  $5,($2)
+E890: 01 6a 05     SBC  $10,$5
+E893: b0 17        JR  Z,&HE8AB
+E895: 10 6a 02     ST  $10,($2)
+E898: d1 04 72 d7  LDW  $4,&HD772
+E89C: 8f 66 06     XRW  $6,$6
+E89F: 90 66 04     STW  $6,($4)
+E8A2: 04 6a 0a     ANC  $10,$10
+E8A5: b0 b3        JR  Z,&HE873
+E8A7: 02 60 0a     LD  $0,$10
+E8AA: f7           RTN  
+E8AB: 04 6a 0a     WK2: ANC  $10,$10
+E8AE: b0 bc        JR  Z,&HE873
+E8B0: d1 04 72 d7  LDW  $4,&HD772
+E8B4: 91 66 04     LDW  $6,($4)
+E8B7: 88 66 1e     ADW  $6,$30
+E8BA: 90 66 04     STW  $6,($4)
+E8BD: d1 08 a0 00  LDW  $8,&H00A0
+E8C1: 81 66 08     SBCW  $6,$8
+E8C4: b5 d2        JR  C,&HE873
+E8C6: d1 08 90 00  LDW  $8,&H0090
+E8CA: 90 68 04     STW  $8,($4)
+E8CD: 02 60 0a     LD  $0,$10
+E8D0: f7           RTN  
+E8D1: d1 04 2b ea  SCANKEY: LDW  $4,&HEA2B
+E8D5: 02 66 1f     LD  $6,$31
+E8D8: 11 62 04     SK1: LD  $2,($4)
+E8DB: 04 62 02     ANC  $2,$2
+E8DE: b0 36        JR  Z,&HE915
+E8E0: 01 62 06     SBC  $2,$6
+E8E3: b0 08        JR  Z,&HE8EC
+E8E5: 02 66 02     LD  $6,$2
+E8E8: 17 02        PST  ia,$2
+E8EA: 9f 28        GRE  ky,$8
+E8EC: 88 64 1e     SK3: ADW  $4,$30
+E8EF: 11 62 04     LD  $2,($4)
+E8F2: 88 64 1e     ADW  $4,$30
+E8F5: 11 63 04     LD  $3,($4)
+E8F8: 88 64 1e     ADW  $4,$30
+E8FB: 02 60 08     LD  $0,$8
+E8FE: 0c 60 02     AN  $0,$2
+E901: 02 61 09     LD  $1,$9
+E904: 0c 61 03     AN  $1,$3
+E907: 0e 60 01     OR  $0,$1
+E90A: b4 06        JR  NZ,&HE911
+E90C: 88 64 1e     ADW  $4,$30
+E90F: b7 b8        JR  &HE8D8
+E911: 11 60 04     SK2: LD  $0,($4)
+E914: f7           RTN  
+E915: 02 60 1f     SK9: LD  $0,$31
+E918: f7           RTN  
+E919: d1 02 df 2a  EXIT: LDW  $2,&H2ADF
+E91D: 77 5d e8     CAL  &HE85D
+E920: d1 00 38 d7  LDW  $0,&HD738
+E924: 11 60 00     LD  $0,($0)
+E927: 17 20        PST  ie,$0
+E929: d6 60 d0 1c  PRE  us,&H1CD0
+E92D: 56 60 54     PST  ua,&H54
+E930: 37 23 35     JP  &H3523
+E933: 77 65 e7     BADMEM: CAL  &HE765
+E936: 02 7c 1f     LD  $28,$31
+E939: d1 06 55 e9  LDW  $6,&HE955
+E93D: 42 1d 1f     LD  $29,&H1F
+E940: 77 0f e8     CAL  &HE80F
+E943: d1 02 0f 93  LDW  $2,&H930F
+E947: 77 5d e8     CAL  &HE85D
+E94A: 77 d1 e8     BM2: CAL  &HE8D1
+E94D: 41 00 03     SBC  $0,&H0003
+E950: b4 87        JR  NZ,&HE94A
+E952: 37 19 e9     JP  &HE919
+E955: 56 41 52 49 41 42 4c 45 20 41 52 45 41 20 54 4f MBADMEM: DB  &H56,&H41,&H52,&H49,&H41,&H42,&H4C,&H45,&H20,&H41,&H52,&H45,&H41,&H20,&H54,&H4F
+E965: 4f 20 53 4d 41 4c 4c 20 28 42 52 4b 29 20 20 DB  &H4F,&H20,&H53,&H4D,&H41,&H4C,&H4C,&H20,&H28,&H42,&H52,&H4B,&H29,&H20,&H20
+E974: 37 19 e9     H_BAD: JP  &HE919
+E977:              OPTAB:
+E977: 3f d9        DW  &HD93F
+E979: 4b d9        DW  &HD94B
+E97B: 7e d9        DW  &HD97E
+E97D: 93 d9        DW  &HD993
+E97F: 54 d9        DW  &HD954
+E981: 69 d9        DW  &HD969
+E983: a8 d9        DW  &HD9A8
+E985: bd d9        DW  &HD9BD
+E987: d2 d9        DW  &HD9D2
+E989: e4 d9        DW  &HD9E4
+E98B: f9 d9        DW  &HD9F9
+E98D: 0e da        DW  &HDA0E
+E98F: 1d da        DW  &HDA1D
+E991: 2c da        DW  &HDA2C
+E993: 51 da        DW  &HDA51
+E995: 5a da        DW  &HDA5A
+E997: bb da        DW  &HDABB
+E999: ca da        DW  &HDACA
+E99B: e4 da        DW  &HDAE4
+E99D: eb da        DW  &HDAEB
+E99F: f2 da        DW  &HDAF2
+E9A1: f9 da        DW  &HDAF9
+E9A3: 02 db        DW  &HDB02
+E9A5: 0b db        DW  &HDB0B
+E9A7: 25 db        DW  &HDB25
+E9A9: 51 db        DW  &HDB51
+E9AB: 5b db        DW  &HDB5B
+E9AD: 33 db        DW  &HDB33
+E9AF: 65 db        DW  &HDB65
+E9B1: 6f db        DW  &HDB6F
+E9B3: 79 db        DW  &HDB79
+E9B5: 80 db        DW  &HDB80
+E9B7: 87 db        DW  &HDB87
+E9B9: 8e db        DW  &HDB8E
+E9BB: 97 db        DW  &HDB97
+E9BD: a0 db        DW  &HDBA0
+E9BF: a8 db        DW  &HDBA8
+E9C1: af db        DW  &HDBAF
+E9C3: b7 db        DW  &HDBB7
+E9C5: bf db        DW  &HDBBF
+E9C7: ca db        DW  &HDBCA
+E9C9: d6 db        DW  &HDBD6
+E9CB: ed db        DW  &HDBED
+E9CD: f6 db        DW  &HDBF6
+E9CF: ff db        DW  &HDBFF
+E9D1: 08 dc        DW  &HDC08
+E9D3: 11 dc        DW  &HDC11
+E9D5: 1d dc        DW  &HDC1D
+E9D7: 58 dc        DW  &HDC58
+E9D9: 53 dc        DW  &HDC53
+E9DB: cf dc        DW  &HDCCF
+E9DD: ca dc        DW  &HDCCA
+E9DF: 12 dd        DW  &HDD12
+E9E1: 0d dd        DW  &HDD0D
+E9E3: 23 dc        DW  &HDC23
+E9E5: 3b dc        DW  &HDC3B
+E9E7: 3d dd        DW  &HDD3D
+E9E9: 4f dd        DW  &HDD4F
+E9EB: 58 dd        DW  &HDD58
+E9ED: 46 dd        DW  &HDD46
+E9EF: 91 da        DW  &HDA91
+E9F1: a9 da        DW  &HDAA9
+E9F3: 74 e9        DW  &HE974
+E9F5: 74 e9        DW  &HE974
+E9F7:              NATTAB:
+E9F7: 5b e0        DW  &HE05B
+E9F9: 5b e0        DW  &HE05B
+E9FB: 61 e0        DW  &HE061
+E9FD: 61 e0        DW  &HE061
+E9FF: 67 e0        DW  &HE067
+EA01: 93 e0        DW  &HE093
+EA03: b6 e0        DW  &HE0B6
+EA05: cc e0        DW  &HE0CC
+EA07: cf e0        DW  &HE0CF
+EA09: db e0        DW  &HE0DB
+EA0B: e1 e0        DW  &HE0E1
+EA0D: fd e0        DW  &HE0FD
+EA0F: 23 e1        DW  &HE123
+EA11: 8f e3        DW  &HE38F
+EA13: 55 e2        DW  &HE255
+EA15: 2b e1        DW  &HE12B
+EA17: 01 e3        DW  &HE301
+EA19: 1b e3        DW  &HE31B
+EA1B: 44 e3        DW  &HE344
+EA1D: 3f e1        DW  &HE13F
+EA1F: 47 e1        DW  &HE147
+EA21: 2a e2        DW  &HE22A
+EA23: 08 e2        DW  &HE208
+EA25: 51 e1        DW  &HE151
+EA27: a8 e1        DW  &HE1A8
+EA29: ed e1        DW  &HE1ED
+EA2B:              KEYTAB:
+EA2B: 01 80 00 03  DB  1,&H80,&H0,3
+EA2F: 02 10 00 05  DB  2,&H10,&H0,5
+EA33: 03 20 00 04  DB  3,&H20,&H0,4
+EA37: 03 04 00 37  DB  3,&H4,&H0,55
+EA3B: 04 40 00 45  DB  4,&H40,&H0,69
+EA3F: 04 08 00 4f  DB  4,&H8,&H0,79
+EA43: 04 80 00 51  DB  4,&H80,&H0,81
+EA47: 04 20 00 54  DB  4,&H20,&H0,84
+EA4B: 04 10 00 55  DB  4,&H10,&H0,85
+EA4F: 05 10 00 49  DB  5,&H10,&H0,73
+EA53: 05 08 00 50  DB  5,&H8,&H0,80
+EA57: 05 40 00 52  DB  5,&H40,&H0,82
+EA5B: 05 80 00 57  DB  5,&H80,&H0,87
+EA5F: 05 20 00 59  DB  5,&H20,&H0,89
+EA63: 05 04 00 34  DB  5,&H4,&H0,52
+EA67: 06 20 00 46  DB  6,&H20,&H0,70
+EA6B: 06 10 00 48  DB  6,&H10,&H0,72
+EA6F: 06 08 00 4b  DB  6,&H8,&H0,75
+EA73: 06 40 00 53  DB  6,&H40,&H0,83
+EA77: 06 02 00 38  DB  6,&H2,&H0,56
+EA7B: 06 01 00 39  DB  6,&H1,&H0,57
+EA7F: 07 00 80 02  DB  7,&H0,&H80,2
+EA83: 07 80 00 41  DB  7,&H80,&H0,65
+EA87: 07 40 00 44  DB  7,&H40,&H0,68
+EA8B: 07 20 00 47  DB  7,&H20,&H0,71
+EA8F: 07 10 00 4a  DB  7,&H10,&H0,74
+EA93: 07 08 00 4c  DB  7,&H8,&H0,76
+EA97: 07 04 00 31  DB  7,&H4,&H0,49
+EA9B: 07 02 00 35  DB  7,&H2,&H0,53
+EA9F: 07 01 00 36  DB  7,&H1,&H0,54
+EAA3: 08 10 00 4e  DB  8,&H10,&H0,78
+EAA7: 08 20 00 56  DB  8,&H20,&H0,86
+EAAB: 08 40 00 58  DB  8,&H40,&H0,88
+EAAF: 08 02 00 32  DB  8,&H2,&H0,50
+EAB3: 08 01 00 33  DB  8,&H1,&H0,51
+EAB7: 08 04 00 20  DB  8,&H4,&H0,32
+EABB: 08 08 00 2c  DB  8,&H8,&H0,44
+EABF: 09 00 40 01  DB  9,&H0,&H40,1
+EAC3: 09 20 00 42  DB  9,&H20,&H0,66
+EAC7: 09 40 00 43  DB  9,&H40,&H0,67
+EACB: 09 10 00 4d  DB  9,&H10,&H0,77
+EACF: 09 80 00 5a  DB  9,&H80,&H0,90
+EAD3: 09 04 00 30  DB  9,&H4,&H0,48
+EAD7: 09 02 00 2e  DB  9,&H2,&H0,46
+EADB: 00           DB  0
+EADC: 0224       DS  548
+ED00:              VMEND:

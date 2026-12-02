@@ -119,7 +119,7 @@ end to the same commands:
 - **Calculator view.** A picture of the calculator whose LCD shows exactly
   what the calculator's screen shows: the GUI reads the ROM's dot image of the
   screen (768 bytes at &H123C: 4 rows of 192 columns, bit 7 = top dot) through
-  the monitor whenever a reply says it has changed, and draws the 192 × 32
+  the monitor whenever a reply says it has changed, and draws the 191 × 32
   dots. The calculator's menu arrow isn't shown, and moving it doesn't
   count as a change, so browsing on the calculator costs no link traffic.
   When the GUI connects (or reconnects after a program), the calculator
@@ -142,9 +142,9 @@ end to the same commands:
   and press F9 or *Run*): it runs on the calculator. When it ends, S then 9
   brings the monitor back and the window reconnects by itself.
 - **Area actions.** Save an area to a file, delete it (P9, the launcher, is
-  protected), back up the RAM, restore the program areas.
+  protected), back up the RAM, restore the program areas, set the calculator's clock to the PC's time.
 - **Keys** along the bottom: F9 run, F5 refresh, Enter load, Ctrl+G group, Ctrl+S save,
-  Del delete, Ctrl+B backup, Ctrl+R restore, F2 connect, Ctrl+Q quit the
+  Del delete, Ctrl+B backup, Ctrl+R restore, Ctrl+T set time, F2 connect, Ctrl+Q quit the
   monitor, F1 help.
 
 Long operations run in the background with a progress bar. Groups and the

@@ -38,10 +38,13 @@ BACKUPS = os.path.join(REPO, "backups")
 CONFIG = os.path.join(os.path.expanduser("~"), ".config", "vx4gui")
 PROGRAMS = [f"P{i}" for i in range(10)]
 LOADABLE = PROGRAMS[:9]           # P9 holds the monitor's launcher
+MONITOR_BASE = 0xED00   # the monitor's low part (build.ts); anything between RAMTOP and here is other machine code
+
 AREA_COLOURS = ["#e8743b", "#19a979", "#ed4a7b", "#945ecf", "#13a4b4",
                 "#525df4", "#bf399e", "#6c8893", "#ee6868", "#2f6497"]
 BAS_FILTERS = ["*.BAS", "*.bas", "*.FX", "*.fx", "*.TXT", "*.txt"]
 LEDTP, LCD_COLS, LCD_ROWS = 0x123C, 192, 32   # the ROM's dot image of the screen: 4 rows x 192
+LCD_SHOWN = 191              # the glass shows columns 0-190; column 191 is hidden (checked on the VX-4)
                                               # columns, one byte per column, bit 7 = top dot
 # The picture: an image and the rectangle (pixels in that image) where its
 # LCD is. The default is fx870p-emulator's faceplate, read from the emulator
@@ -168,15 +171,15 @@ class CalculatorView(QWidget):
             p.fillPath(path, g)
 
         # The dot matrix, centred, with square dots
-        pitch = min(lcd.width() / (LCD_COLS + 6), lcd.height() / (LCD_ROWS + 4))
-        mx = lcd.left() + (lcd.width() - pitch * LCD_COLS) / 2
+        pitch = min(lcd.width() / (LCD_SHOWN + 6), lcd.height() / (LCD_ROWS + 4))
+        mx = lcd.left() + (lcd.width() - pitch * LCD_SHOWN) / 2
         my = lcd.top() + (lcd.height() - pitch * LCD_ROWS) / 2
         size = pitch * 0.86
         p.setPen(Qt.NoPen)
         off = QColor(0, 0, 0, 14 if self.glass else 0)
         on = QColor("#232a20") if self.connected else QColor(35, 42, 32, 110)
         for row in range(4):
-            for x in range(LCD_COLS):
+            for x in range(LCD_SHOWN):
                 col = self.dots[row * LCD_COLS + x] if self.dots else 0
                 for b in range(8):
                     lit = col & (0x80 >> b)
@@ -291,7 +294,9 @@ class MemoryBar(QWidget):
                 seg(a[i], a[i + 1], AREA_COLOURS[i])
         seg(a[10], a[20], "#d4a72c")                               # data bank files
         seg(a[20], ramtop + 1, "#e8eaed")                          # free
-        seg(ramtop + 1, 0x10000, "#7a52c7")                        # monitor
+        mon_lo = max(ramtop + 1, MONITOR_BASE)
+        seg(ramtop + 1, mon_lo, "#2e9e8f")                         # machine code (e.g. Snowball)
+        seg(mon_lo, 0x10000, "#7a52c7")                            # monitor
 
         size = lambda i: a[i + 1] - a[i]
         files = sum(size(i) for i in range(10, 20) if size(i) > 1)
@@ -299,7 +304,9 @@ class MemoryBar(QWidget):
         items = [("#5b5e66", f"system & work {human(a[0])}")]
         items += [(AREA_COLOURS[i], f"P{i} {human(size(i))}") for i in range(10) if size(i) > 1]
         items += [("#d4a72c", f"files {human(files)}"), ("#e8eaed", f"free {human(free)}"),
-                  ("#7a52c7", f"monitor {human(0xFFFF - ramtop)}")]
+                  ("#7a52c7", f"monitor {human(0x10000 - mon_lo)}")]
+        if mon_lo > ramtop + 1:
+            items.insert(-1, ("#2e9e8f", f"machine code {human(mon_lo - ramtop - 1)}"))
         f = QFont(self.font())
         f.setPointSizeF(8.5)
         p.setFont(f)
@@ -439,7 +446,7 @@ def text_frame(text, family, px, weight):
         f.setHintingPreference(QFont.PreferFullHinting)
         p.setFont(f)
         p.setPen(QColor(0, 0, 0))
-        p.drawText(QRect(0, 0, LCD_COLS, 16), Qt.AlignCenter, text)
+        p.drawText(QRect(0, 0, LCD_SHOWN, 16), Qt.AlignCenter, text)
     return middle_frame(draw)
 
 
@@ -451,7 +458,7 @@ def logo_frame(height=16):
         return None
     size = r.defaultSize()
     w = size.width() * height / size.height()
-    return middle_frame(lambda p: r.render(p, QRectF((LCD_COLS - w) / 2, (16 - height) / 2, w, height)))
+    return middle_frame(lambda p: r.render(p, QRectF((LCD_SHOWN - w) / 2, (16 - height) / 2, w, height)))
 
 
 def splash_frames():
@@ -597,7 +604,8 @@ class MainWindow(QMainWindow):
         rl.addSpacing(8)
         rl.addWidget(QLabel("<b>Whole calculator</b>"))
         grid = QGridLayout()
-        for k, (text, fn) in enumerate([("Backup RAM…", self.backup), ("Restore…", self.restore)]):
+        for k, (text, fn) in enumerate([("Backup RAM…", self.backup), ("Restore…", self.restore),
+                                         ("Set time", self.send_time)]):
             b = QPushButton(text)
             b.clicked.connect(fn)
             grid.addWidget(b, 0, k)
@@ -617,7 +625,8 @@ class MainWindow(QMainWindow):
             ("F5", "Refresh", self.refresh), ("Enter", "Load files", self.load_selected),
             ("Ctrl+G", "Load group", self.load_group), ("Ctrl+S", "Save area", self.save_area),
             ("Del", "Delete area", self.delete_area), ("Ctrl+B", "Backup", self.backup),
-            ("Ctrl+R", "Restore", self.restore), ("F2", "Connect", self.connect_monitor),
+            ("Ctrl+R", "Restore", self.restore), ("Ctrl+T", "Set time", self.send_time),
+            ("F2", "Connect", self.connect_monitor),
             ("Ctrl+Q", "Quit monitor", self.quit_monitor), ("F1", "Help", self.help),
         ]
         for key, _, fn in self.commands:
@@ -1015,6 +1024,22 @@ class MainWindow(QMainWindow):
         sig.done.connect(answered)
         sig.failed.connect(lambda _msg: None)
         self.pool.start(Job(ping, sig))
+
+    def send_time(self):
+        """Set the calculator's clock to the PC's time now."""
+        if not self.m:
+            return
+        sent = {}
+
+        def send():
+            t = time.localtime()
+            self.m.transact(mon.SETTIME, bytes([t.tm_sec, t.tm_min, t.tm_hour, t.tm_mday, t.tm_mon,
+                                                t.tm_year & 0xFF, t.tm_year >> 8, t.tm_wday]))
+            sent["t"] = t
+
+        self.run("Setting the calculator's clock", send,
+                 lambda _: self.statusBar().showMessage(
+                     time.strftime("Clock set to %A %d %B %Y %H:%M:%S", sent["t"]), 5000))
 
     def quit_monitor(self):
         if not self.m:
