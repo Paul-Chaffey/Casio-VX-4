@@ -99,6 +99,44 @@ run(ms(60000));
 check('the desk clock follows the minutes', line() === 'TUESDAY 14:37', `"${line()}"`);
 check('...with no more events', JSON.stringify(events()) === '[1]', `events ${JSON.stringify(events())}`);
 check('...and the PC still draws it the same', pcFrame(14, 37, 1, 12, 2026, 1) === lcdHex());
+{ // on the hour a vertical line wipes the screen left to right, then the clock is redrawn
+  sess.loadBinary(sym.get('TSEC')!, Uint8Array.from([57, 59]));          // 14:59:57
+  const lineAt = (): number => {      // the column of a full-height line with nothing left of it, or -1
+    const d = sess.getMemory(0x123c, 768);
+    for (let x = 0; x < 191; x++) {
+      const col = [0, 1, 2, 3].map(b => d[192 * b + x]!);
+      if (col.every(c => c === 0xff)) {
+        const behind = [0, 1, 2, 3].every(b => d.subarray(192 * b, 192 * b + x).every(c => c === 0));
+        return behind ? x : -2;
+      }
+      if (col.some(c => c)) return -1;
+    }
+    return -1;
+  };
+  const seen: number[] = []; let t = 0, first = -1, last = -1, kept = true, keptAt = 0;
+  run(ms(1200));                                     // 14:59 drawn
+  const old = sess.getMemory(0x123c, 768).slice();   // the clock before the hour
+  for (; t < 30000 && !(v('SHOWNM') === 0 && v('THOUR') === 15 && first >= 0 && lineAt() === -1); t += 20) {
+    run(ms(20));
+    const x = lineAt();
+    if (x >= 0) {
+      if (first < 0) first = t; last = t; if (seen[seen.length - 1] !== x) seen.push(x);
+      const d = sess.getMemory(0x123c, 768);          // right of the line (6 dots wide): still the old clock
+      let front = x;
+      while (front < 190 && [0, 1, 2, 3].every(b => d[192 * b + front + 1] === 0xff)) front++;
+      if (front - x > 5) kept = false;
+      for (let b = 0; b < 4; b++) for (let c = front + 1; c < 191; c++) if (d[192 * b + c] !== old[192 * b + c]) kept = false;
+      if (x > 60 && x < 130) keptAt++;
+    }
+  }
+  run(ms(500));                       // CLKDRAW has cleared the screen: let it draw
+  const steps = seen.every((x, i) => i === 0 || x > seen[i - 1]!);
+  check('on the hour: a line 6 dots wide sweeps left to right, clearing behind it', seen.length > 50 && seen[0]! < 10 && seen[seen.length - 1]! >= 180 && steps,
+    `${seen.length} positions seen, ${seen[0]}..${seen[seen.length - 1]}, ${((last - first) / 1000).toFixed(1)} s`);
+  check('...the clock stays on the screen right of the line until the line reaches it', kept && keptAt > 5, `${keptAt} frames mid-screen`);
+  check('...then the clock is redrawn for the new hour', line() === 'TUESDAY 15:00' && pcFrame(15, 0, 1, 12, 2026, 1) === lcdHex(), `"${line()}"`);
+  check('...and the CPU is back at 1/16 speed', def.speed === 4 && v('CLOCK') === 1, `speed ${def.speed}`);
+}
 kb.setKeyCode1(LEFT); run(ms(60)); kb.setKeyCode1(0); run(ms(200));
 check('a key wakes it to the status screen without moving the arrow', v('CLOCK') === 0 && v('SEL') === 9 && lit(2) > 50, `CLOCK ${v('CLOCK')}, SEL ${v('SEL')}`);
 check('awake: full speed again', def.speed === 0, `speed ${def.speed}`);
@@ -129,6 +167,8 @@ check('a line over 32 characters shortens the day', line() === 'WED 30 SEPTEMBER
 
 { // TM caught at 60 just before it goes back to 0 (seen on the VX-4: the clock jumped 256 s)
   setTime(0, 0, 10, 2, 12, 2026, 2);
+  for (const tm0 = def.tm; def.tm === tm0; ) run(ms(10));   // just after a real tick: none comes in the next 600 ms
+  run(ms(20));
   def.setTm((def.tm & 0xc0) | 59);
   sess.loadBinary(sym.get('LASTTM')!, Uint8Array.from([59]));
   const secs = () => v('THOUR') * 3600 + v('TMIN') * 60 + v('TSEC');

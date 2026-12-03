@@ -565,6 +565,17 @@ class MainWindow(QMainWindow):
         self.events.setInterval(250)
         self.events.timeout.connect(self.check_events)
         self.events.start()
+        self.wipe_t0 = None           # the hourly wipe of the desk clock, while it plays
+        self.wipe = QTimer(self)
+        self.wipe.setInterval(20)
+        self.wipe.timeout.connect(self.wipe_step)
+        self.wipe_base = None         # the screen the wipe clears
+        self.wipe_test = None         # --test-wipe: (the screen, desk) to go back to afterwards
+        if args.test_wipe:
+            act = QAction(self)
+            act.setShortcut(QKeySequence("W"))
+            act.triggered.connect(self.test_wipe)
+            self.addAction(act)
         self.game = None              # (path, description) of the installed game with saves, if any
 
         central = QWidget()
@@ -947,11 +958,67 @@ class MainWindow(QMainWindow):
                 return
         if self.desk is None:
             self.calc.set_message("")
-        else:
+        elif self.wipe_t0 is None:
             t = time.localtime()
             if t.tm_min != self.desk:
+                if t.tm_min == 0 and self.desk != -1:
+                    self.wipe_base = self.calc.dots or bytes(LCD_COLS * 4)
+                    self.wipe_t0 = time.monotonic()      # on the hour: the wipe first, as the monitor (v22+)
+                    self.wipe.start()
+                    return
                 self.desk = t.tm_min
                 self.calc.set_dots(deskclock.frame_now(t), menu=False)
+
+    def test_wipe(self):
+        """--test-wipe: W plays the hourly wipe on the window's calculator
+        (only here, not on the VX-4), then the desk clock for 3 s, then the
+        screen goes back to what it was."""
+        if self.wipe_t0 is not None or self.wipe_test is not None:
+            return
+        self.wipe_test = (self.calc.dots, self.desk)
+        if self.desk is None:
+            self.desk = -2                     # (so the wipe isn't taken as woken)
+        self.statusBar().showMessage("Test: the desk clock's hourly wipe (on this window only)", 6000)
+        self.wipe_base = (self.calc.dots if self.desk != -2 and self.calc.dots
+                          else deskclock.frame_now(time.localtime()))    # wipe the big clock
+        self.wipe_t0 = time.monotonic()
+        self.wipe.start()
+
+    def end_test_wipe(self):
+        dots, desk = self.wipe_test
+        self.wipe_test = None
+        if self.desk is not None and desk is None:     # not changed by a real event meanwhile
+            self.desk = None
+            self.calc.set_dots(dots, menu=False)
+
+    WIPE_SECS = 3.0           # the monitor's wipe, measured in the emulator: 191 columns in 3.0 s
+
+    def wipe_step(self):
+        """The hourly wipe on the PC's copy of the desk clock: a line 6
+        dots wide moves from left to right clearing the screen, then the
+        clock is drawn again."""
+        if self.desk is None:                 # woken meanwhile: the calculator's screen is read instead
+            self.wipe.stop()
+            self.wipe_t0 = None
+            self.wipe_test = None
+            return
+        x = int((time.monotonic() - self.wipe_t0) / self.WIPE_SECS * LCD_SHOWN)
+        if x >= LCD_SHOWN:
+            self.wipe.stop()
+            self.wipe_t0 = None
+            t = time.localtime()
+            self.desk = t.tm_min
+            self.calc.set_dots(deskclock.frame_now(t), menu=False)
+            if self.wipe_test is not None:
+                QTimer.singleShot(3000, self.end_test_wipe)
+            return
+        frame = bytearray(self.wipe_base)     # the clock as it was: cleared up to the line
+        back = max(0, x - 5)                  # the line is 6 dots wide (as the monitor's, v23)
+        for b in range(4):
+            row = LCD_COLS * b
+            frame[row:row + back] = bytes(back)
+            frame[row + back:row + x + 1] = b"\xff" * (x + 1 - back)
+        self.calc.set_dots(bytes(frame), menu=False)
 
     def read_lcd(self):
         """Read the calculator's dot image (768 bytes) in the background."""
@@ -1369,6 +1436,8 @@ def main():
     p.add_argument("--emu", action="store_true", help="use the monitor in the emulator")
     p.add_argument("--emu-image", help="with --emu: start from this RAM image")
     p.add_argument("--screenshot", help="render the window to this PNG once loaded, then exit")
+    p.add_argument("--test-wipe", action="store_true",
+                   help="W plays the desk clock's hourly wipe on the window (a test; not on the calculator)")
     p.add_argument("--face", help="picture of the calculator to use (remembered)")
     p.add_argument("--lcd", default="0,0,1,1", help="with --face: the LCD rectangle in that image, x0,y0,x1,y1")
     p.add_argument("--glass", action="store_true",

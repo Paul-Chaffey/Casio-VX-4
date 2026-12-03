@@ -456,6 +456,47 @@ Expected speed at 9600, at about 900 bytes/s after protocol overhead: Wumpus
   beep (which also sets the clock), the Casio logo and the credits, then
   reads the program areas and the screen again.
 
+## Version 23 (2026-12-03): the wipe that shows on the VX-4
+
+- **What v22 did on the VX-4:** the screen went blank, then the clock came
+  back; no line. Timed from the PC (CALL WIPE) it took 3.06 s, as in the
+  emulator. A test calling DOTDS 150 times in a row kept the display blank
+  throughout: DOTDS sends each band through &H0205, whose LCD command
+  (&H82/&H92, 0, band) switches the display off, and only turns it on
+  again at the end (&H01D8, command &H14). The emulator's LCD model
+  doesn't blank, so the tests passed.
+- **The fix:** each step sends only the character cells it changed, with
+  the ROM's own character display (&H026E with IX on the cell's 6 bytes
+  and $4 its position 0-127, the routine that echoes typing). Its command
+  ([&H82/&H92, column from &H0225, band]) leaves the display on.
+  `SHOWX` does the four bands of one column's cell; `WIPE` calls it for
+  the new front edge and the cleared column, then waits (&H0100 loops) for
+  a 3 s sweep. In the emulator's LCD model the result equals a full DOTDS
+  of the same image, nibble for nibble.
+- **A line 1 dot wide still didn't show:** each column was lit for 16 ms,
+  too short for the LCD to darken. The line is 6 dots wide (each column
+  lit about 95 ms); seen on the VX-4.
+- **Space:** SHOWX lives in the low part (2 bytes spare) and SPACE/ZERO
+  moved to the main part (2 bytes spare), so the monitor still starts at
+  &HED00, just above Snowball.
+
+## Version 22 (2026-12-03): the hourly wipe
+
+- **On the hour**, with the desk clock showing, `WIPE` runs before
+  `CLKDRAW`: a full-height line (all four bands &HFF) at column x, with
+  column x-1 cleared, shown with DOTDS, for x = 0 to 190. CLKDRAW then
+  clears the screen and draws the clock. At full speed (FST) it takes 3.0 s
+  in the emulator; at 1/16 speed it would take about 48 s. The CPU goes
+  back to SLW in the idle loop afterwards.
+- The column lives in `WIPEX`, because the ROM's DOTDS may use any of
+  $0-$29. A byte from the PC ends the wipe at once (the request is then
+  answered as usual); keys wait until it is done.
+- **vx4gui** plays the same wipe on its copy of the desk clock when its
+  minute reaches 0 (the line moves at the measured 191 columns in 3 s).
+- clocktest.ts follows the line across in 20 ms steps and checks the
+  redraw and the return to 1/16 speed. Its TM 59 -> 60 -> 0 check now
+  waits for a real tick first, so it doesn't depend on when it runs.
+
 ## The screen in RAM (2026-11-30)
 
 The ROM keeps two copies of what is on the LCD, found by searching the

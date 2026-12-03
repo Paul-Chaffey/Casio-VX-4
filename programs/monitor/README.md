@@ -62,6 +62,9 @@ TUESDAY 1 DECEMBER 2026 14:35                     <- date and time
    and the time in double-size bold letters (`TUESDAY 14:35`) with the date
    (`1 DECEMBER 2026`) under them, redrawn each minute, with the CPU at 1/16 speed in between to save power. Any key brings the
    status screen back without acting on it; so does any PC request.
+   On the hour a line 6 dots wide wipes the screen from left to right,
+   clearing it behind, and the clock is drawn afresh (3 s, at full speed),
+   to keep the LCD from ghosting.
    An attached PC is told when the desk clock comes on and when a key ends it
    (and when BRK leaves): vx4gui then draws the same clock itself, and
    vx4mon wakes the calculator with a single byte before its next request,

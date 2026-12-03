@@ -222,6 +222,9 @@ TK3:	PRE	ix,QUIET
 	JR	DTUPD
 TK4:	CAL	NEWMIN
 	RTN	Z
+	ANC	$0,$0		;$0 = the minute: on the hour the wipe goes first
+	JR	NZ,CLKDRAW
+	CAL	WIPE
 	JR	CLKDRAW
 
 ; NEWMIN: NZ if the minute is not the one on the screen
@@ -425,10 +428,6 @@ P22:	LD	$2,$0
 	CAL	PUTDIG
 	LD	$0,$2
 	JP	PUTDIG
-SPACE:	LD	$0,&H20
-	JP	PUTC
-ZERO:	LD	$0,$31
-	JP	PUTC
 
 ; NTH: $6,$7 <- the $0th of the 0-terminated texts from $6,$7
 NTH:	ANC	$0,$0
@@ -575,6 +574,32 @@ MONTHS:	DB	&H4A,&H41,&H4E,&H55,&H41,&H52,&H59,0	;JANUARY
 	DB	&H4F,&H43,&H54,&H4F,&H42,&H45,&H52,0	;OCTOBER
 	DB	&H4E,&H4F,&H56,&H45,&H4D,&H42,&H45,&H52,0	;NOVEMBER
 	DB	&H44,&H45,&H43,&H45,&H4D,&H42,&H45,&H52,0	;DECEMBER
+; SHOWX: the character cells holding column $0 (0-190), in all four
+; bands, to the LCD through the ROM's own character display (&H026E,
+; with IX on the cell's 6 bytes and $4 its position 0-127). That leaves
+; the display on, as when a typed character is shown. It loads the
+; bytes into $5-$10, so the pointer is kept in $18,$19.
+SHOWX:	LD	$12,$31		;the cell: column / 6
+	LD	$14,$0
+SX1:	SBC	$0,&H06
+	JR	C,SX2
+	SB	$0,&H06
+	AD	$12,$30
+	JR	SX1
+SX2:	SB	$14,$0		;its first column
+	LD	$15,$31
+	LDW	$18,LEDTP
+	ADW	$18,$14
+SX3:	PRE	ix,$18
+	LD	$4,$12
+	LDW	$2,&H026E
+	CAL	ROMCALL
+	LDW	$2,&H00C0
+	ADW	$18,$2
+	AD	$12,&H20	;the same cell a band lower, up to position 127
+	SBC	$12,&H80
+	JR	C,SX3
+	RTN
 LOWEND:
 	DS	@PAD@		;up to &HF400 (the work buffers sit in here)
 
@@ -582,7 +607,7 @@ LOWEND:
 
 	JP	MAIN		;&HF400
 SIG:	DB	&H56,&H58,&H4D,&H4F,&H4E	;&HF403 "VXMON"
-VER:	DB	21		;&HF408 version
+VER:	DB	23		;&HF408 version
 BUILD:	DB	0,0		;&HF409 build id, filled in by build.ts
 SAVEIE:	DB	0		;&HF40B IE before MODE110 cleared it
 SCRFLAG:DB	0		;1 = the screen changed since the PC last read it
@@ -620,6 +645,7 @@ IDLES:	DB	0		;seconds without keys or the PC (up to 255)
 QUIET:	DB	0		;seconds since the PC's last request (up to 255)
 CLOCK:	DB	0		;1 = the desk clock is showing
 SHOWNM:	DB	0		;the minute the screen shows
+WIPEX:	DB	0		;the wipe's column
 
 ;---------------------------------------------------------------
 ; Entry from MODE110: its stack frame holds the return address and,
@@ -1316,6 +1342,65 @@ KA6:	SBW	$10,$30
 	PRE	ix,SEL
 	LD	$22,(ix+$31)
 	JP	RUNAREA		;leaves for BASIC: never returns
+
+; SPACE and ZERO (for CLKDRAW and the time line): one character
+SPACE:	LD	$0,&H20
+	JP	PUTC
+ZERO:	LD	$0,$31
+	JP	PUTC
+
+;---------------------------------------------------------------
+; WIPE: on the hour, before the desk clock is redrawn: a line 6 dots
+; wide sweeps from the left edge to the right (its front edge at
+; columns 0-190), clearing the screen behind it. CLKDRAW then clears
+; the line and draws the clock afresh. Each step sends only the
+; character cells it changed (SHOWX), then waits: 191 steps in about
+; 3 s. A byte from the PC stops it, so the request isn't held up. The
+; ROM may use $0-$29: the column is kept in WIPEX.
+; (v22 showed each step with DOTDS: on the VX-4 that keeps the display
+; switched off, so the screen only went blank. And a line 1 dot wide
+; moving each 16 ms is too quick for the LCD to darken: 6 dots are lit
+; for about 95 ms each.)
+;---------------------------------------------------------------
+WIPE:	FST
+	PRE	ix,WIPEX
+	ST	$31,(ix+$31)
+WP1:	PRE	ix,WIPEX
+	LD	$0,(ix+$31)
+	LD	$1,$31
+	LDW	$8,LEDTP
+	ADW	$8,$0		;column x in band 0
+	LD	$4,&H04
+	LDW	$10,&H00C0
+	LD	$5,&H06
+WP2:	PRE	ix,$8
+	LD	$2,&HFF
+	ST	$2,(ix+$31)	;the line's front edge
+	SBC	$0,$5
+	JR	C,WP3
+	ST	$31,(ix-$5)	;6 columns behind: cleared
+WP3:	ADW	$8,$10		;the next band
+	SB	$4,$30
+	JR	NZ,WP2
+	CAL	SHOWX		;to the LCD: the cells of column x
+	PRE	ix,WIPEX
+	LD	$0,(ix+$31)
+	SB	$0,&H06
+	JR	C,WP4
+	CAL	SHOWX		;and of x - 6
+WP4:	LDW	$10,&H0100	;the pace
+WP5:	SBW	$10,$30
+	JR	NZ,WP5
+	CAL	STAT
+	ANC	$0,&H02
+	RTN	NZ		;a byte from the PC: stop
+	PRE	ix,WIPEX
+	LD	$0,(ix+$31)
+	AD	$0,$30
+	ST	$0,(ix+$31)
+	SBC	$0,&HBF
+	JR	C,WP1
+	RTN
 
 ;---------------------------------------------------------------
 ; UINIT: the hardware part of the ROM's RSOPN (&H84EC) for 8N1 with
