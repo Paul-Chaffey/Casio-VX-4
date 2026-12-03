@@ -21,7 +21,7 @@ possible next phase. See [`DESIGN.md`](DESIGN.md) for how it works.
 
 ```
 [link] 9600  [PC]      [mem] 38074B [##----][M]   [battery]   <- status bar
-VX-4 MONITOR V20                        BRK=QUIT
+VX-4 MONITOR V21                        BRK=QUIT
 TUESDAY 1 DECEMBER 2026 14:35                     <- date and time
   ●    ○    ○    ○    ○    ○    ○    ○    ○   ▶●  <- P0-P9 holding a program,
 ```                                                  and the menu arrow
@@ -44,6 +44,9 @@ TUESDAY 1 DECEMBER 2026 14:35                     <- date and time
    The PC link keeps working meanwhile: a request that arrives while the
    screen is redrawn after a key (about 80 ms) is sent again by the PC.
    The GUI doesn't follow the arrow: it shows only which areas are loaded.
+   **^** (with vx4gui attached) says hello again: the GUI beeps, shows the
+   Casio logo and the credits as when it connects, and reads everything
+   afresh.
 
    **Clock.** The date and time line is updated each minute (only once the
    PC link has been quiet for 2 s, so transfers aren't held up). Long dates
@@ -71,6 +74,15 @@ TUESDAY 1 DECEMBER 2026 14:35                     <- date and time
    programs/monitor/MONINST.BAS --force`, then `vx4mon.py run P9`; the new
    monitor starts, and `vx4mon.py launcher` (or vx4gui) puts the launcher
    back in P9.
+
+   When the installer doesn't fit (it needs about 19 KB of program space;
+   with Snowball installed there is 1.7 KB), use `vx4mon.py upgrade`
+   instead, with the old monitor running. It writes `MONUPG.BIN` (a small
+   copier and the new monitor) into BASIC's work area at &H1D00, checks it,
+   and CALLs it: the copier puts the new monitor over the old one and starts
+   it. Nothing else changes, except that BASIC's variables are lost. It
+   needs the new monitor to start at or above &HED00, so it doesn't reach
+   down into what lies under the monitor.
 
 3. On the PC:
 
@@ -112,7 +124,7 @@ checks the program menu;
 starting from the newest RAM backup in `backups/`. Any `vx4mon.py` command
 runs against the emulator with `--emu` (and `--emu-image ram.bin`).
 
-To rebuild after changing `MON.S`: `bun build.ts` (writes MONINST.BAS and MON.BAS), then
+To rebuild after changing `MON.S`: `bun build.ts` (writes MONINST.BAS, MONUPG.BIN and MON.BAS), then
 `bun test.ts` to run it in the emulator.
 
 ## Program Manager (GUI)
@@ -208,6 +220,7 @@ Other things learned on the way:
 | `MON.S` | The monitor (machine code, version 17): the clock part from &HED00 (its address set by build.ts), the main part at &HF400. |
 | `build.ts` | Assembles it, stamps the build id, writes the installer `MONINST.BAS` and the launcher `MON.BAS`. |
 | `MONINST.BAS` | The installer: lowers RAMTOP to &HECFF, POKEs the monitor in, beeps, starts it. |
+| `MONUPG.BIN`, `MONUPG.json` | The upgrade over the link (`vx4mon.py upgrade`): a copier at &H1D00 and the monitor. |
 | `glyphs.py` | The status screen's icons and small digits, as pictures (build.ts includes them). |
 | `MON.BAS` | The 2-line launcher that stays in P9. |
 | `test.ts` | Runs the monitor in the emulator and plays the PC through the emulator's UART. |

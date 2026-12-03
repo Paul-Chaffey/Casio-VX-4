@@ -37,7 +37,7 @@ function keyCode(line: number, mask: number): number {
   }
   throw new Error(`no key on line ${line} with ${mask.toString(16)}`);
 }
-const LEFT = keyCode(3, 0x10), RIGHT = keyCode(2, 0x08), EXE = keyCode(9, 0x4000);
+const LEFT = keyCode(3, 0x10), RIGHT = keyCode(2, 0x08), EXE = keyCode(9, 0x4000), CARET = keyCode(6, 0x8000);
 
 function press(code: number, holdMs = 80) {
   kb.setKeyCode1(code);
@@ -136,6 +136,11 @@ press(RIGHT);
 r = transact(0x02, [1, 0x00, 0x70, 1, 0]);                                   // the same command: no redraw of its own
 check('moving the arrow does not flag a screen change to the PC', sel() === 0 && !r.changed, `changed ${r.changed}`);
 press(LEFT);
+const HELLO_EVENT = [0x5b, 0x03, 0, 0, ...sums([0x03, 0, 0])].join();
+fromCalc.length = 0;
+press(CARET);
+check('^ sends nothing while no PC has said HELLO', fromCalc.length === 0 && sel() === 9, `${fromCalc.length} bytes out`);
+transact(0x01);      // (retried if it meets a redraw) so the HELLO below, which isn't retried, comes in quiet
 { const B = sym.get('BP1')!; let beeps = 0;
   sess.addBreakpoint(B);
   const body = [0x08, 1, 0, 2];
@@ -146,6 +151,10 @@ press(LEFT);
   sess.removeBreakpoint?.(B);
   check('HELLO 2 (vx4gui connecting) beeps', beeps > 100 && fromCalc[1] !== undefined && (fromCalc[1] & 0x7f) === 0,
     `${beeps} half cycles, reply status ${fromCalc[1]}`); }
+fromCalc.length = 0;
+press(CARET);
+check('^ asks the PC to say hello again (event 03), the menu unchanged', fromCalc.join() === HELLO_EVENT && sel() === 9,
+  fromCalc.map(b => b.toString(16)).join(' '));
 // A request that comes in while a key press redraws the screen: it is
 // lost in the redraw and the retry gets through
 kb.setKeyCode1(LEFT);

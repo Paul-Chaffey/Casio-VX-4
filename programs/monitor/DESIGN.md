@@ -447,6 +447,15 @@ Expected speed at 9600, at about 900 bytes/s after protocol overhead: Wumpus
   monitor's dot image byte for byte, and checks the events, the wake-up
   byte and BRK.
 
+## Version 21 (2026-12-03): ^ says hello again
+
+- **^ on the calculator** (key line 6, KY bit 15) is a fourth menu key
+  (KEYS bit 3). It sends event 03; like the others, only while a PC program
+  has said HELLO. With the desk clock showing, the first press only wakes it.
+- **vx4gui:** on 03 it does what it does on connecting: HELLO with the low
+  beep (which also sets the clock), the Casio logo and the credits, then
+  reads the program areas and the screen again.
+
 ## The screen in RAM (2026-11-30)
 
 The ROM keeps two copies of what is on the LCD, found by searching the

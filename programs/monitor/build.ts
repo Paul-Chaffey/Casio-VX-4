@@ -7,6 +7,12 @@
 // its DATA lines, beeps (high, low) and starts it. vx4gui (or vx4mon.py launcher) then replaces
 // it in P9 with MON.BAS.
 //
+// MONUPG.BIN (+ MONUPG.json), the upgrade over the link when there's no room
+// for MONINST.BAS (Snowball installed): a copier and the new monitor, written
+// into BASIC's work area at &H1D00 by `vx4mon.py upgrade` and CALLed by the
+// running monitor. It copies the new monitor over the old one and starts it
+// as MODE110 does, with the IE the old one saved.
+//
 // MON.BAS, the launcher that stays in P9 (S+9 from CAL mode): checks the
 // monitor's signature and calls it with MODE110(62464). The monitor sets the
 // UART up itself, so no OPEN is needed.
@@ -86,6 +92,41 @@ export async function buildMonitor() {
   return { bin, id, listing: out.listing as string, sym, load: LOAD, ramtop: RAMTOP, low, top: LOAD + bin.length };
 }
 
+export const UPG_ORG = 0x1d00;
+
+// The copier for MONUPG.BIN, followed by the monitor itself
+export async function buildUpgrade(bin: Uint8Array, load: number): Promise<Uint8Array> {
+  const { assemble } = await import(`${emu}/tools/compiler/assembler.ts`);
+  const h = (x: number) => '&H' + x.toString(16).toUpperCase();
+  const src = `
+	ORG	${h(UPG_ORG)}
+	PRE	ix,&HF40B
+	LD	$4,(ix+$31)
+	PRE	ix,SRC
+	PRE	iz,${h(load)}
+	LDW	$10,${h(bin.length)}
+CP1:	LDI	$0,(ix+$31)
+	STI	$0,(iz+$31)
+	SBW	$10,$30
+	JR	NZ,CP1
+	LD	$0,$4
+	LD	$1,&H34
+	LD	$2,&H12
+	PHSM	$2,3
+	LDW	$0,&H5312
+	PHSW	$1
+	PST	ie,&H00
+	JP	&HF400
+SRC:`;
+  const out = assemble(parseSource(src));
+  if (out.errors?.length) throw new Error(`assembler (copier): ${JSON.stringify(out.errors)}`);
+  const copier = new Uint8Array(out.binary);
+  const upg = new Uint8Array(copier.length + bin.length);
+  upg.set(copier, 0);
+  upg.set(bin, copier.length);
+  return upg;
+}
+
 if (import.meta.main) {
   const { bin, id, listing, load, ramtop, low, top } = await buildMonitor();
   writeFileSync(resolve(here, 'MON.BIN'), bin);
@@ -114,6 +155,11 @@ if (import.meta.main) {
     '20 MODE110(62464)',
   ];
   writeFileSync(resolve(here, 'MON.BAS'), launcher.join('\r\n') + '\r\n');
+  const upg = await buildUpgrade(bin, load);
+  writeFileSync(resolve(here, 'MONUPG.BIN'), upg);
+  writeFileSync(resolve(here, 'MONUPG.json'), JSON.stringify({
+    org: UPG_ORG, size: upg.length, load, monitor_size: bin.length, version: bin[ORG + 8 - load], build: id,
+  }, null, 1) + '\n');
   const h = (x: number) => '&H' + x.toString(16).toUpperCase();
   console.log(`monitor: ${bin.length} bytes at ${h(load)}-${h(top - 1)} (clock ${low} bytes from ${h(load)}, ` +
     `${WORK - load - low} spare; main ${top - ORG} of 3072 from &HF400), RAMTOP ${h(ramtop)}, build id ${id}`);

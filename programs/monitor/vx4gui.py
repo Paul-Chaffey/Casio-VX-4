@@ -877,12 +877,31 @@ class MainWindow(QMainWindow):
         self.run("Reading the calculator", read_state, show)
 
     # ── The start-up logo ──
+    def hello_again(self):
+        """^ on the calculator: the connect show again (the beep, the logo
+        and the credits), then read everything afresh."""
+        if not self.m or self.busy or self.away is not None:
+            return
+        m, frames = self.m, splash_frames()
+
+        def show():
+            m.hello(True, beep=True)
+            return m.splash(frames)
+
+        self.run("Saying hello on the calculator", show, self.after_splash)
+
     def splash(self):
         """The Casio logo and the credits in the middle of the calculator's
         screen, then read the screen (the status screen is back by then)."""
         frames = splash_frames()
         m = self.m
-        self.run("Saying hello on the calculator", lambda: m.splash(frames), lambda _: self.refresh())
+        self.run("Saying hello on the calculator", lambda: m.splash(frames), self.after_splash)
+
+    def after_splash(self, shown):
+        self.refresh()
+        if not shown:
+            self.statusBar().showMessage("No Casio banner: it needs 1.4 KB of free memory on the calculator "
+                                         "to send it through", 10000)
 
     # ── The live screen ──
     # The monitor sets bit 7 in a reply's status when its screen has changed
@@ -914,6 +933,9 @@ class MainWindow(QMainWindow):
                 self.calc.set_message("")
                 self.statusBar().showMessage("A key woke the calculator from its desk clock", 5000)
                 self.read_lcd()
+            elif code == mon.EV_HELLO:
+                self.statusBar().showMessage("^ on the calculator: saying hello again", 5000)
+                QTimer.singleShot(0, self.hello_again)
             elif code == mon.EV_LEAVING:
                 self.desk = None
                 self.calc.set_message("")

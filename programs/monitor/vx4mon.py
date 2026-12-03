@@ -63,6 +63,7 @@ MAX = 256
 
 INFO, READ, WRITE, MOVE, CALL, QUIT, RUN, HELLO, SHOW, SETTIME = 1, 2, 3, 4, 5, 6, 7, 8, 10, 11   # 9 was SCROLL (to v14)
 EV_CLOCK_OFF, EV_CLOCK_ON, EV_LEAVING = 0, 1, 2   # events (monitor v20+)
+EV_HELLO = 3      # ^ pressed: say hello again (v21+)
 STATUS = {0: "OK", 1: "checksum error", 2: "timeout", 3: "unknown command",
           4: "bad length or bank", 5: "UART error"}
 
@@ -300,14 +301,16 @@ class Monitor:
         each image bytes in the dot image's layout (band b, column x at
         192b + x; bit 7 = top dot) put on the screen at offset and held for
         that long; the rest of the screen stays (the status bar and the
-        P0-P9 dots). Everything goes into
-        the middle of the free RAM first (clear of the programs below and
-        anything BASIC keeps under RAMTOP), so nothing crosses the line while
-        it plays. Returns False (and does nothing) if there isn't room."""
+        P0-P9 dots). All the frames go into
+        the middle of the free RAM first (MEMEN to RAMTOP, nothing uses it),
+        so the SHOWs follow each other: any other command after a SHOW
+        redraws the status screen. 128 bytes are kept clear on each side;
+        with Snowball installed (1.7 KB free) it fits. Returns False (and
+        does nothing) if there isn't room."""
         data = b"".join(bytes(img) for _, img, _ in frames)
         t = self.table()
         lo, hi = t["areas"][20], t["ramtop"] + 1     # MEMEN .. RAMTOP
-        if hi - lo < len(data) + 1024:
+        if hi - lo < len(data) + 256:
             return False
         addr = (lo + hi - len(data)) // 2
         self.write(addr, data)
@@ -638,6 +641,43 @@ def install_package(m, path, backup_dir):
     return launcher
 
 
+def upgrade_monitor(m, path=None, payload=None):
+    """Replace the running monitor with a new build over the link, when there
+    is no room for MONINST.BAS (MONUPG.BIN from build.ts: a copier and the
+    monitor). It goes into BASIC's work area (BASIC's variables are lost),
+    is checked, and is CALLed: the copier puts the new monitor in place and
+    starts it, so the CALL gets no reply. Returns the new version."""
+    path = path or os.path.join(HERE, "MONUPG.BIN")
+    with open(os.path.splitext(path)[0] + ".json") as f:
+        desc = json.load(f)
+    data = payload if payload is not None else open(path, "rb").read()
+    if len(data) != desc["size"]:
+        raise MonitorError(f"{os.path.basename(path)} is {len(data)} bytes; MONUPG.json says {desc['size']}")
+    if desc["load"] < MONITOR_LOW:
+        raise MonitorError(f"the new monitor starts at &H{desc['load']:04X}, below the old one (&H{MONITOR_LOW:04X}): "
+                           "it would overwrite what is under it. Install it with MONINST.BAS")
+    t = m.table()
+    org, end = desc["org"], desc["org"] + desc["size"]
+    if t["iobf"] > org or t["areas"][0] < end:
+        raise MonitorError(f"BASIC's work area (&H{t['iobf']:04X}-&H{t['areas'][0]:04X}) doesn't cover "
+                           f"&H{org:04X}-&H{end:04X}; CLEAR a bigger one first")
+    m.write(org, data)
+    if read_big(m, org, len(data)) != data:
+        raise MonitorError("the upgrade didn't read back the same; nothing was changed")
+    m._drain()
+    body = bytes([CALL, 2, 0, org & 0xFF, org >> 8])
+    m.ser.write(b"\xA5" + body + sums(body))      # no reply: the copier doesn't come back
+    m.ser.flush()
+    time.sleep(1.0)
+    for _ in range(10):
+        if m.ping(1.0):
+            break
+    else:
+        raise MonitorError("the new monitor doesn't answer: press P (reset), then S then 9")
+    m.hello(True)
+    return m.read(0xF408, 1)[0]
+
+
 def cmd_launcher(m, backup_dir):
     """Replace P9 (normally the installer, MONINST.BAS) with the launcher MON.BAS."""
     data = tokenize(os.path.join(HERE, "MON.BAS"))
@@ -775,6 +815,7 @@ def main(argv=None):
     po.add_argument("addr")
     po.add_argument("bytes", nargs="+")
     sub.add_parser("quit")
+    sub.add_parser("upgrade", help="replace the running monitor with MONUPG.BIN (when MONINST.BAS doesn't fit)")
     a = p.parse_args(argv)
 
     m = Monitor(ser=EmuSerial(a.emu_image)) if a.emu else Monitor(a.port)
@@ -783,6 +824,8 @@ def main(argv=None):
     try:
         if a.cmd == "info":
             show_info(m)
+        elif a.cmd == "upgrade":
+            print(f"monitor v{upgrade_monitor(m)} running")
         elif a.cmd == "ls":
             cmd_ls(m)
         elif a.cmd == "get":

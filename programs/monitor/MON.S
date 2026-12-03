@@ -582,7 +582,7 @@ LOWEND:
 
 	JP	MAIN		;&HF400
 SIG:	DB	&H56,&H58,&H4D,&H4F,&H4E	;&HF403 "VXMON"
-VER:	DB	20		;&HF408 version
+VER:	DB	21		;&HF408 version
 BUILD:	DB	0,0		;&HF409 build id, filled in by build.ts
 SAVEIE:	DB	0		;&HF40B IE before MODE110 cleared it
 SCRFLAG:DB	0		;1 = the screen changed since the PC last read it
@@ -1232,7 +1232,8 @@ WA5:	CAL	PCACT		;a stray byte: the PC is there, so the desk clock gives
 
 ;---------------------------------------------------------------
 ; KEYS: $4 <- the menu keys held: bit 0 <- (line 3, &H10), bit 1 ->
-; (line 2, &H08), bit 2 EXE (line 9, KY bit 14). The UART is checked
+; (line 2, &H08), bit 2 EXE (line 9, KY bit 14), bit 3 ^ (line 6, KY
+; bit 15). The UART is checked
 ; before each line; if a byte is waiting it returns at once with $15 = 1
 ; and $0 = the UART status ($4 is then not valid): at 9600 baud the next
 ; byte follows about 1 ms after the A5, so it must be read promptly.
@@ -1255,8 +1256,14 @@ KS2:	LD	$2,&H09
 	CAL	KROW
 	RTN	NZ
 	ANC	$1,&H40
-	RTN	Z
+	JR	Z,KS3
 	OR	$4,&H04
+KS3:	LD	$2,&H06
+	CAL	KROW
+	RTN	NZ
+	ANC	$1,&H80
+	RTN	Z
+	OR	$4,&H08
 	RTN
 ; KROW: $0,$1 <- KY with key line $2 driven (Z set), unless a byte is
 ; waiting: then NZ, $15 = 1 and $0 = the UART status
@@ -1269,10 +1276,15 @@ KR1:	PST	ia,$2
 	GRE	ky,$0
 	RTN
 
-; KACT: act on the keys just pressed ($5). <- and -> move the arrow
+; KACT: act on the keys just pressed ($5). ^ asks the PC to say hello
+; again (event 3: its logo and credits); <- and -> move the arrow
 ; (round from P0 to P9 and back) and redraw; EXE runs the selected area
 ; once the key is let go, if it holds a program (not P9, the launcher).
-KACT:	PRE	ix,SEL
+KACT:	ANC	$5,&H08
+	JR	Z,KA0
+	LD	$0,&H03
+	JP	EVENT		;(nothing goes out unless a PC said HELLO)
+KA0:	PRE	ix,SEL
 	LD	$0,(ix+$31)
 	ANC	$5,&H01
 	JR	Z,KA1
