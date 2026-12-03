@@ -23,7 +23,7 @@ the ROM. No on-calculator user interface beyond a status line.
     clock and its fonts and names, and the wipe's SHOWX. `build.ts`
     assembles once to size it, starts it on a 256-byte boundary and pads
     from its end to the buffers, so the entry and the signature stay put.
-- **Both code parts are full** (v23: 2 bytes spare in each; the breakdown
+- **Both code parts are full** (v24: 5 bytes spare in the low part, 3 in the main; the breakdown
   is in the next section). The low part can't grow downwards: Snowball's
   package ends at &HECFF, just under it.
 - The code starts with a signature and version (`VXMON` + version, at
@@ -38,12 +38,12 @@ the ROM. No on-calculator user interface beyond a status line.
 The sections below are kept as they were written at each milestone, so the
 early ones give the 2 KB addresses.
 
-## Memory breakdown (version 23, 2026-12-03)
+## Memory breakdown (version 24, 2026-12-04)
 
 The monitor now takes **4,864 bytes at &HED00–&HFFFF** (RAMTOP &HECFF):
 a low part of 1,792 bytes at &HED00–&HF3FF and the main part of 3,072
-bytes at &HF400–&HFFFF. That is 4,478 bytes of code and data, 384 bytes of
-buffers and 4 spare. The sizes are taken from MON.LST (label to label).
+bytes at &HF400–&HFFFF. That is 4,472 bytes of code and data, 384 bytes of
+buffers and 8 spare. The sizes are taken from MON.LST (label to label).
 The low part can't grow downwards while Snowball ends at &HECFF.
 
 Low part (&HED00–&HF3FF):
@@ -53,16 +53,15 @@ Low part (&HED00–&HF3FF):
 | 90 | Desk clock control: start-up, PC request or key press wakes it |
 | 73 | 0B SETTIME |
 | 364 | Timekeeping: seconds tick, minute check, date roll-over, month lengths, the hourly wipe trigger |
-| 106 | Status screen's time line (v23; v24's short time and date are about the same) |
-| 281 | Big clock: builds the day, time and date text and sends the screen |
+| 158 | Status screen's short time and date at the right (DTUPD, DTLINE) |
+| 267 | Big clock: builds the day, time and date text and sends the screen |
 | 36 | Clear the screen image (CLRW) |
-| 25 | Redraw only the menu arrow when it moves (MENUD) |
+| 14 | Clear bands 1-3 when the menu arrow moves (MENUD) |
 | 198 | Big text: centring, double-size characters (CENTX, BIGTXT, DBLN, DBLT) |
-| 15 | "--:--" and "--/--/--" (v24; were "CLOCK NOT SET: CONNECT THE PC", 30) |
 | 143 | Day and month names |
 | 60 | Wipe: one character cell at a time to the LCD (SHOWX) |
 | 384 | Buffers: program name, date and time text, the 256-byte request buffer (&HF280–&HF3FF) |
-| 2 | Spare |
+| 5 | Spare |
 
 Main part (&HF400–&HFFFF):
 
@@ -92,36 +91,36 @@ Main part (&HF400–&HFFFF):
 | 112 | Hourly wipe loop (WIPE) |
 | 75 | ROM-call trampolines |
 | 184 | Status gathering: free memory, program areas, battery, PC flag (STATE) |
-| 337 | Status screen drawing (DRAW) |
+| 343 | Status screen drawing (DRAW) |
 | 31 | Screen start-up, character and digit output |
 | 8 | Screen-changed flag (SCRSET) |
 | 12 | One-character helpers (SPACE, ZERO) |
 | 20 | Bit-image copy (BLIT) |
 | 117 | Number formatting (SDIG, SNUM, DIVS) |
-| 96 | Memory gauge bar (GAUGE) |
+| 71 | Memory gauge bar, share of the 64 KB (GAUGE) |
 | 36 | Text drawing (TEXT) |
 | 167 | Program name from the first REM line (GETNAME) |
-| 47 | Screen messages |
+| 56 | Screen messages (title, EXE to run, --:-- and --/--/--) |
 | 33 | Small digit font |
-| 84 | Icons: link, PC, memory, battery, dots, arrow |
-| 2 | Spare |
+| 93 | Icons: link, PC, memory, battery, dots, arrow, the bar's S, B and M |
+| 3 | Spare |
 
 By feature:
 
 | Bytes | Feature |
 |---:|---|
-| 1,321 | Desk clock and timekeeping |
+| 1,329 | Desk clock and timekeeping |
 | 172 | Hourly wipe |
 | 1,248 | PC link: protocol, the 10 commands, serial I/O |
-| 1,185 | Status screen: gathering, drawing, gauge, names, icons, font |
+| 1,173 | Status screen: gathering, drawing, gauge, names, icons, font |
 | 373 | Idle loop, keyboard, key actions, beep |
 | 177 | Header, variables, start-up, ROM calls |
 | 384 | Buffers |
-| 4 | Spare |
+| 8 | Spare |
 | **4,864** | **Total** |
 
 If space is needed: the status screen is the largest part (the program-name
-reader, 167 bytes, and the gauge, 96 bytes, are optional); the day and
+reader, 167 bytes, and the gauge, 71 bytes, are optional); the day and
 month names (143) could be shortened; 04 MOVE (105) may no longer be
 needed by the PC side. The protocol and timekeeping are the core.
 
