@@ -70,7 +70,6 @@
 BUF:	EQU	&HF300		;request payload, up to 256 bytes, just under the code
 NAMEBUF:EQU	&HF280		;the selected program's name, 0-terminated (24)
 DTBUF:	EQU	&HF2A0		;the time line / the desk clock's big line (40)
-DTEND:	EQU	&HF2C2		;DTBUF + 34: past 32 characters and the 0
 DATEB:	EQU	&HF2C8		;the desk clock's date (24)
 CHBUF:	EQU	&HF2E0		;a character's 6 columns from CHRPAT
 BUF1:	EQU	&HF301
@@ -306,50 +305,63 @@ MDAYS:	PRE	ix,TMON
 	RTN
 MLEN:	DB	0,31,28,31,30,31,30,31,31,30,31,30,31
 
-; DTUPD: the status screen's time line, redrawn on its own
-DTUPD:	LDW	$8,BAND2
-	LDW	$10,&H00C0
+; DTUPD: the status screen's time and date, redrawn on their own
+DTUPD:	LDW	$8,&H138C	;band 1, x = 144-191
+	LDW	$10,&H0030
+	CAL	CLRW
+	LDW	$8,&H144C	;band 2, x = 144-191
+	LDW	$10,&H0030
 	CAL	CLRW
 	CAL	DTLINE
 	CAL	SCRSET
 	LDW	$2,DOTDS
 	JP	ROMCALL
 
-; DTLINE: band 2 of the status screen: "TUESDAY 1 DECEMBER 2026 14:35"
-; (the day cut to 3 letters when that is over 32 characters), or the
-; clock isn't set
+; DTLINE: the time at the right of band 1 ("14:35", x = 162) and the
+; date under it at the right of band 2 ("01/12/26", x = 144), or dashes
+; until the PC sets the clock
 DTLINE:	PRE	ix,TVALID
 	LD	$0,(ix+$31)
 	ANC	$0,$0
 	JR	NZ,DL1
 	LDW	$12,DTBUF
-	LDW	$6,MNOCLK
+	LDW	$6,MNOTIM
+	CAL	COPYZ
+	LDW	$12,DATEB
+	LDW	$6,MNODAT
 	CAL	COPYZ
 	JR	DL3
-DL1:	LD	$26,&HFF
-	CAL	DL4
-	LDW	$0,DTEND	;32 characters and the 0 fit
-	SBCW	$12,$0
-	JR	C,DL3
-	LD	$26,&H03
-	CAL	DL4
-DL3:	CAL	SEEN
-	LDW	$8,BAND2
-	LDW	$6,DTBUF
-	JP	TEXT
-DL4:	LDW	$12,DTBUF
-	CAL	PDAY
-	CAL	SPACE
-	CAL	PDATE
-	CAL	SPACE
+DL1:	LDW	$12,DTBUF
 	CAL	PTIME
-	JR	ZERO
+	CAL	ZERO
+	LDW	$12,DATEB
+	PRE	ix,TDAY
+	LD	$0,(ix+$31)
+	CAL	PUT2
+	CAL	SLASH
+	PRE	ix,TMON
+	LD	$0,(ix+$31)
+	CAL	PUT2
+	CAL	SLASH
+	PRE	ix,TYEAR
+	LD	$0,(ix+$31)
+	SB	$0,&HD0		;2000 = &H07D0: 00-99 for 2000-2099
+	CAL	PUT2
+	CAL	ZERO
+DL3:	CAL	SEEN
+	LDW	$8,&H139E	;band 1, x = 162
+	LDW	$6,DTBUF
+	CAL	TEXT
+	LDW	$8,&H144C	;band 2, x = 144
+	LDW	$6,DATEB
+	JP	TEXT
+SLASH:	LD	$0,&H2F
+	JP	PUTC
 
 ; CLKDRAW: the desk clock: "TUESDAY 14:35" in double-size letters across
 ; bands 0-1, "1 DECEMBER 2026" under it in band 3, both centred
 CLKDRAW:FST			;draw at full speed; WAITA5 slows down again
 	LDW	$12,DTBUF
-	LD	$26,&HFF
 	CAL	PDAY
 	CAL	SPACE
 	CAL	PTIME
@@ -385,14 +397,13 @@ SEEN:	PRE	ix,TMIN
 	ST	$0,(ix+$31)
 	RTN
 
-; PDAY: the weekday's name, at most $26 letters; PDATE: "1 DECEMBER
+; PDAY: the weekday's name; PDATE: "1 DECEMBER
 ; 2026"; PTIME: "14:35"; SPACE and ZERO: one character. All append at
 ; $12,$13.
 PDAY:	PRE	ix,TWDAY
 	LD	$0,(ix+$31)
 	LDW	$6,DAYS
 	CAL	NTH
-	LD	$14,$26
 	JR	COPYS
 PDATE:	PRE	ix,TDAY
 	LD	$2,(ix+$31)
@@ -404,7 +415,6 @@ PDATE:	PRE	ix,TDAY
 	SB	$0,$30
 	LDW	$6,MONTHS
 	CAL	NTH
-	LD	$14,&HFF
 	CAL	COPYS
 	CAL	SPACE
 	PRE	ix,TYEAR
@@ -440,16 +450,14 @@ NT1:	PRE	ix,$6
 	SB	$0,$30
 	JR	NTH
 
-; COPYS: append the text at $6,$7, at most $14 characters, at $12,$13
+; COPYS: append the text at $6,$7 (not its 0) at $12,$13
 COPYS:	PRE	ix,$6
 	LDI	$0,(ix+$31)
 	GRE	ix,$6
 	ANC	$0,$0
 	RTN	Z
 	CAL	PUTC
-	SB	$14,$30
-	JR	NZ,COPYS
-	RTN
+	JR	COPYS
 
 ; CLRW: clear $10,$11 (at least 2) bytes from $8,$9: a 0 in the first,
 ; then a block move one byte up spreads it
@@ -468,12 +476,9 @@ CLRW:	PST	ua,&H55		;IZ in bank 1 for the move
 	PRE	iz,&H0002
 	RTN
 
-; MENUD: the arrow moved: bands 1 and 3 only
+; MENUD: the arrow moved: bands 1-3 only
 MENUD:	LDW	$8,BAND1
-	LDW	$10,&H00C0
-	CAL	CLRW
-	LDW	$8,BAND3
-	LDW	$10,&H00C0
+	LDW	$10,&H0240
 	CAL	CLRW
 	JP	DRMENU
 
@@ -554,7 +559,6 @@ DBLN:	LD	$3,$31
 	RTN
 DBLT:	DB	&H00,&H03,&H0C,&H0F,&H30,&H33,&H3C,&H3F,&HC0,&HC3,&HCC,&HCF,&HF0,&HF3,&HFC,&HFF
 
-MNOCLK:	DB	&H43,&H4C,&H4F,&H43,&H4B,&H20,&H4E,&H4F,&H54,&H20,&H53,&H45,&H54,&H3A,&H20,&H43,&H4F,&H4E,&H4E,&H45,&H43,&H54,&H20,&H54,&H48,&H45,&H20,&H50,&H43,0	;"CLOCK NOT SET: CONNECT THE PC"
 DAYS:	DB	&H4D,&H4F,&H4E,&H44,&H41,&H59,0	;MONDAY
 	DB	&H54,&H55,&H45,&H53,&H44,&H41,&H59,0	;TUESDAY
 	DB	&H57,&H45,&H44,&H4E,&H45,&H53,&H44,&H41,&H59,0	;WEDNESDAY
@@ -607,7 +611,7 @@ LOWEND:
 
 	JP	MAIN		;&HF400
 SIG:	DB	&H56,&H58,&H4D,&H4F,&H4E	;&HF403 "VXMON"
-VER:	DB	23		;&HF408 version
+VER:	DB	24		;&HF408 version
 BUILD:	DB	0,0		;&HF409 build id, filled in by build.ts
 SAVEIE:	DB	0		;&HF40B IE before MODE110 cleared it
 SCRFLAG:DB	0		;1 = the screen changed since the PC last read it
@@ -1480,9 +1484,10 @@ RC4:	LDW	$0,&H5323
 ; the icons and small digits are in glyphs.py.
 ;   band 0  link + 9600 | PC attached | memory: free bytes + use bar +
 ;           the monitor's block (M) | battery
-;   band 1  VX-4 MONITOR Vn                         BRK=QUIT
-;           (with the arrow on P0-P8: that program's name, EXE=RUN)
-;   band 2  the date and time (DTLINE), redrawn each minute
+;   band 1  VX-4 Monitor vn                            14:35
+;           (with the arrow on P0-P8: that program's name)
+;   band 2  EXE to run on a program                   01/12/26
+;           (the time and date by DTLINE, redrawn each minute)
 ;   band 3  P0-P9: a filled dot for each area holding a program, and
 ;           the menu arrow at the selected one
 ; STATE gathers what the screen shows and redraws only when that has
@@ -1613,9 +1618,13 @@ DR2:	LD	$5,&H09
 	LD	$0,&H0A		;B
 	CAL	SDIG
 	CAL	GAUGE		;x = 102-149
-	LDW	$8,&H12D3	;x = 151: the monitor, above RAMTOP
+	LDW	$8,&H12A2	;x = 102: S (the system) and B (BASIC) on the bar
+	LDW	$6,ISYSB
+	LD	$5,&H0C
+	CAL	BLIT
+	LDW	$8,&H12D2	;x = 150: the monitor, above RAMTOP, joined to the bar
 	LDW	$6,IMONB
-	LD	$5,&H09
+	LD	$5,&H06
 	CAL	BLIT
 	LDW	$8,&H12ED	;x = 177: battery
 	LDW	$6,IBATLOW
@@ -1626,9 +1635,9 @@ DR2:	LD	$5,&H09
 	LDW	$6,IBATOK
 DR3:	LD	$5,&H0D
 	CAL	BLIT
-	CAL	DTLINE		;band 2: the date and time
-; MENUD comes in here after clearing bands 1 and 3: the arrow moved
-DRMENU:	PRE	ix,RUNOK	;band 1: the title, or the selected program
+; MENUD comes in here after clearing bands 1-3: the arrow moved
+DRMENU:	CAL	DTLINE		;the time and date at the right
+	PRE	ix,RUNOK	;band 1: the title, or the selected program
 	ST	$31,(ix+$31)
 	LDW	$6,MTITLE
 	PRE	ix,SEL
@@ -1639,15 +1648,14 @@ DRMENU:	PRE	ix,RUNOK	;band 1: the title, or the selected program
 	LDW	$6,NAMEBUF
 DR6:	LDW	$8,BAND1
 	CAL	TEXT
-	LDW	$8,&H138C	;band 1, x = 144: how to leave
-	LDW	$6,MBRK
 	PRE	ix,RUNOK
 	LD	$0,(ix+$31)
 	ANC	$0,$0
 	JR	Z,DR7
-	LDW	$8,&H1392	;x = 150: or how to run it
+	LDW	$8,BAND2	;band 2, x = 0: how to run it
 	LDW	$6,MEXE
-DR7:	CAL	TEXT
+	CAL	TEXT
+DR7:
 	LDW	$8,&H1483	;band 3, x = 7: P0-P9
 	PRE	ix,SAREAS
 	LDI	$12,(ix+$31)
@@ -1741,42 +1749,34 @@ SN5:	SBCW	$14,$30
 	RTN
 DIVS:	DB	&H10,&H27,&HE8,&H03,&H64,&H00,&H0A,&H00,&H01,&H00	;10000 1000 100 10 1
 
-; GAUGE: memory use as a bar at x = 102: 46 steps over the space from
-; P0 to RAMTOP; 46 x free / space steps are left empty, the rest (the
-; programs and files) filled. The division is done as a line is drawn:
-; add free to a running total 46 times, taking space off whenever it
-; reaches it (a total that overflows 16 bits has reached it too).
-GAUGE:	PRE	ix,&H18D1
-	LDIW	$0,(ix+$31)	;RAMTOP
-	PRE	ix,&H18A7
-	LDIW	$2,(ix+$31)	;P0
-	SBW	$0,$2		;program and file space
-	PRE	ix,SHOWN
+; GAUGE: memory use as a bar at x = 102, as the PC's memory bar: 46
+; steps over the whole 64 KB; 46 x free / 64 KB steps are left empty, the
+; rest (the system, BASIC, programs, files, machine code above RAMTOP and
+; the monitor) filled. The division: add free to a 16-bit total 46 times;
+; each carry out of it is a step free.
+GAUGE:	PRE	ix,SHOWN
 	LDIW	$2,(ix+$31)	;free
 	XRW	$4,$4
 	LD	$10,&H2E	;steps filled
 	LD	$11,$10
 GA1:	ADW	$4,$2
-	JR	C,GA2
-	SBCW	$4,$0
-	JR	C,GA3
-GA2:	SBW	$4,$0
+	JR	NC,GA3
 	SB	$10,$30		;one more step free
 GA3:	SB	$11,$30
 	JR	NZ,GA1
 	PRE	ix,&H12A2	;x = 102
-	LD	$0,&H7C
+	LD	$0,&HFE		;7 dots tall (rows 0-6), as the icons
 	STI	$0,(ix+$31)
 	LD	$11,$31
-GA6:	LD	$0,&H44		;outline
+GA6:	LD	$0,&H82		;outline
 	SBC	$11,$10
 	JR	NC,GA7
-	LD	$0,&H7C		;filled
+	LD	$0,&HFE		;filled
 GA7:	STI	$0,(ix+$31)
 	AD	$11,$30
 	SBC	$11,&H2E
 	JR	C,GA6
-	LD	$0,&H7C
+	LD	$0,&HFE
 	ST	$0,(ix+$31)
 	RTN
 
@@ -1862,10 +1862,11 @@ COPYZ:	PRE	ix,$6
 	RTN
 
 ; Texts (0-terminated; plain ASCII)
-MTITLE:	DB	&H56,&H58,&H2D,&H34,&H20,&H4D,&H4F,&H4E,&H49,&H54,&H4F,&H52,&H20,&H56
-MTVER:	DB	&H3F,&H3F,0	;"VX-4 MONITOR V??", the ?? set to the version by build.ts
-MBRK:	DB	&H42,&H52,&H4B,&H3D,&H51,&H55,&H49,&H54,0	;"BRK=QUIT"
-MEXE:	DB	&H45,&H58,&H45,&H3D,&H52,&H55,&H4E,0	;"EXE=RUN"
+MTITLE:	DB	&H56,&H58,&H2D,&H34,&H20,&H4D,&H6F,&H6E,&H69,&H74,&H6F,&H72,&H20,&H76
+MTVER:	DB	&H3F,&H3F,0	;"VX-4 Monitor v??", the ?? set to the version by build.ts
+MEXE:	DB	&H45,&H58,&H45,&H20,&H74,&H6F,&H20,&H72,&H75,&H6E,0	;"EXE to run"
+MNOTIM:	DB	&H2D,&H2D,&H3A,&H2D,&H2D,0	;"--:--"
+MNODAT:	DB	&H2D,&H2D,&H2F,&H2D,&H2D,&H2F,&H2D,&H2D,0	;"--/--/--"
 MEMPTY:	DB	&H45,&H4D,&H50,&H54,&H59,0		;"EMPTY"
 MBYTES:	DB	&H20,&H42,&H59,&H54,&H45,&H53,0		;" BYTES"
 

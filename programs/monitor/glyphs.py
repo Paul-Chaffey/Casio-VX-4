@@ -51,16 +51,6 @@ ICONS = {
             "#.......#",
             "#########",
             ".#.#.#.#."],
-    # The monitor's 3 KB above RAMTOP, at the top end of the memory bar: a
-    # solid block with the M cut out (the LCD has no grey, and dithering
-    # breaks the M up at this size)
-    "MONB": ["#########",
-             "##.###.##",
-             "##..#..##",
-             "##.#.#.##",
-             "##.###.##",
-             "##.###.##",
-             "#########"],
     "BATOK": ["############.",
               "#..........#.",
               "#.########.##",
@@ -83,6 +73,32 @@ DOTS = {
     "DOTOFF": [".###.", "#...#", "#...#", "#...#", ".###."],
     # the program menu's arrow, left of the selected dot
     "ARROW": ["#..", "##.", "###", "##.", "#.."],
+}
+
+
+# On the memory bar's rows (0-6, as the icons), its letters cut out in the
+# 3x5 / 5x5 shapes between its top and bottom edges (the LCD has no grey,
+# and dithering breaks letters up at this size)
+BAR = {
+    # over the bar's start (x = 102-113: its end column and steps 0-10, always
+    # filled): S on the system's steps (0-4, 7 KB) and B on BASIC's work area
+    # (5-10, 8 KB up to P0)
+    "SYSB": ["############",
+             "##...###..##",
+             "##.#####.#.#",
+             "##...###..##",
+             "####.###.#.#",
+             "##...###..##",
+             "############"],
+    # the monitor, above RAMTOP, at the top end of the bar, joined to it (the
+    # bar's end column is its left edge)
+    "MONB": ["######",
+             ".###.#",
+             "..#..#",
+             ".#.#.#",
+             ".###.#",
+             ".###.#",
+             "######"],
 }
 
 
@@ -110,6 +126,8 @@ def main():
         small += columns(SMALL[ch], 1)
     lines.append(db("SFONT", small) + "\t;3 columns each: 0-9, B")
     for name, rows in ICONS.items():
+        lines.append(db("I" + name, columns(rows, 0)) + f"\t;{len(rows[0])} columns")
+    for name, rows in BAR.items():
         lines.append(db("I" + name, columns(rows, 0)) + f"\t;{len(rows[0])} columns")
     for name, rows in DOTS.items():
         lines.append(db("I" + name, columns(rows, 2)) + f"\t;{len(rows[0])} columns")

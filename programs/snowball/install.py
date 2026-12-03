@@ -7,7 +7,7 @@
 The same as loading SNOWBALL.BIN in the GUI (vx4gui.py). With the monitor
 running (S then 9): writes the package (the game image and the VM, one block
 just under the monitor), reads it back to check it, lowers RAMTOP to below it,
-and puts the launcher in P8 (10 MODE110(<the VM>)). Start the game with S then
+and puts the launcher in P8 (1 REM Snowball, 10 MODE110(<the VM>)). Start the game with S then
 8 from CAL mode (or RUN in P8); BRK leaves it, and it carries on next time.
 Takes about two minutes at 9600 baud.
 """

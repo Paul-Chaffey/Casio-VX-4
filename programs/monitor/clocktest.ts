@@ -31,6 +31,15 @@ function transact(cmd: number, payload: number[] = []): { status: number; change
   throw new Error(`no reply to cmd ${cmd}`);
 }
 
+// run until the CPU reaches a label (between the chunks step() runs, it stops anywhere)
+function runTo(label: string): void {
+  const at = sym.get(label)!;
+  sess.addBreakpoint(at);
+  for (let r = sess.run({ maxCycles: ms(100) }); !(r.reason === 'breakpoint' && r.breakpointHit === at);
+    r = sess.run({ maxCycles: ms(100) })) if (r.reason !== 'max-cycles') throw new Error(`stopped: ${r.reason}`);
+  sess.removeBreakpoint(at);
+}
+
 let failures = 0;
 function check(name: string, ok: boolean, detail = '') {
   console.log(`${ok ? 'pass' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
@@ -41,6 +50,7 @@ const v = (n: string) => peek(sym.get(n)!);
 const text = (a: number) => { let s = ''; for (let c; (c = peek(a++)); ) s += String.fromCharCode(c); return s; };
 const line = () => text(sym.get('DTBUF')!);
 const date = () => text(sym.get('DATEB')!);
+const short = () => `${date()} ${line()}`;   // the status screen's date and time
 const band = (b: number) => Array.from(sess.getMemory(0x123c + 192 * b, 192));
 const lit = (b: number) => band(b).filter(x => x).length;
 const LEFT = 10;   // key codes (see keytest.ts)
@@ -73,14 +83,17 @@ const now = () => `${v('THOUR')}:${v('TMIN')}:${v('TSEC')} ${v('TDAY')}/${v('TMO
 
 // ── Tests ───────────────────────────────────────────────────────────────────
 run(ms(100));
-check('before the PC sets it: CLOCK NOT SET', line() === 'CLOCK NOT SET: CONNECT THE PC' && lit(2) > 50, `"${line()}"`);
+check('before the PC sets it: dashes for the time and date', short() === '--/--/-- --:--' && lit(2) > 20, `"${short()}"`);
 check('SETTIME with the wrong length is refused', transact(0x0b, [1, 2, 3]).status === 4);
 check('no events before a PC program says HELLO', (run(ms(100)), events().length === 0));
 transact(0x08, [1]);   // HELLO: a PC program is attached
 let r = setTime(50, 35, 14, 1, 12, 2026, 1);
-check('SETTIME: the status line in the long format', r.status === 0 && line() === 'TUESDAY 1 DECEMBER 2026 14:35', `"${line()}"`);
+check('SETTIME: the time and date in the short form', r.status === 0 && short() === '01/12/26 14:35', `"${short()}"`);
+{ const b1 = band(1), b2 = band(2);
+  check('...the time at the right of band 1 (x = 162-191), the date under it in band 2 (x = 144-191)',
+    b1.slice(162).some(x => x) && b1.slice(138, 162).every(x => !x) && b2.slice(144).some(x => x) && b2.slice(0, 144).every(x => !x)); }
 run(ms(12000));
-check('a minute later the line is redrawn on its own', line() === 'TUESDAY 1 DECEMBER 2026 14:36' && v('CLOCK') === 0, `"${line()}", ${now()}`);
+check('a minute later the time is redrawn on its own', short() === '01/12/26 14:36' && v('CLOCK') === 0, `"${short()}", ${now()}`);
 run(ms(40000));
 check('not yet a minute idle: still the status screen', v('CLOCK') === 0, `idle ${v('IDLES')} s`);
 run(ms(15000));
@@ -138,7 +151,7 @@ check('...and the PC still draws it the same', pcFrame(14, 37, 1, 12, 2026, 1) =
   check('...and the CPU is back at 1/16 speed', def.speed === 4 && v('CLOCK') === 1, `speed ${def.speed}`);
 }
 kb.setKeyCode1(LEFT); run(ms(60)); kb.setKeyCode1(0); run(ms(200));
-check('a key wakes it to the status screen without moving the arrow', v('CLOCK') === 0 && v('SEL') === 9 && lit(2) > 50, `CLOCK ${v('CLOCK')}, SEL ${v('SEL')}`);
+check('a key wakes it to the status screen without moving the arrow', v('CLOCK') === 0 && v('SEL') === 9 && lit(2) > 20, `CLOCK ${v('CLOCK')}, SEL ${v('SEL')}`);
 check('awake: full speed again', def.speed === 0, `speed ${def.speed}`);
 check('a key ending the desk clock tells the PC (event 00)', JSON.stringify(events()) === '[1,0]', `events ${JSON.stringify(events())}`);
 run(ms(65000));
@@ -146,29 +159,32 @@ check('idle again: the desk clock again', v('CLOCK') === 1);
 check('idle again: event 01 again', JSON.stringify(events()) === '[1,0,1]', `events ${JSON.stringify(events())}`);
 toCalc.push(0x00); run(ms(150));   // the PC's wake-up byte (vx4mon does this when it knows the clock is showing)
 check('a single byte wakes the desk clock to full speed', def.speed === 0 && v('CLOCK') === 0, `speed ${def.speed}, CLOCK ${v('CLOCK')}`);
+runTo('WAITA5');   // the request then starts in the idle loop, not in a moment it is busy (TICK, the keys):
+                   // one landing there can lose its first bytes at any speed, and the PC's retry gets it
 r = transact(0x01);
-check('a PC request brings the status screen back, flagged for the PC', v('CLOCK') === 0 && r.changed && lit(2) > 50, `changed ${r.changed}`);
+check('a PC request brings the status screen back, flagged for the PC', v('CLOCK') === 0 && r.changed && lit(2) > 20, `changed ${r.changed}`);
 check('...answered first time after the wake-up byte', r.attempts === 1, `${r.attempts} attempts`);
 
 setTime(58, 59, 23, 31, 12, 2026, 3);
 run(ms(3000));
-check('new year: Thursday 31 December 2026 23:59:58 + 3 s', line() === 'FRIDAY 1 JANUARY 2027 00:00' && v('TSEC') === 1, `"${line()}"`);
+check('new year: Thursday 31 December 2026 23:59:58 + 3 s', short() === '01/01/27 00:00' && v('TWDAY') === 4 && v('TSEC') === 1, `"${short()}" wd ${v('TWDAY')}`);
 setTime(59, 59, 23, 28, 2, 2028, 0);
 run(ms(3000));
-check('a leap year has 29 February', line() === 'TUESDAY 29 FEBRUARY 2028 00:00', `"${line()}"`);
+check('a leap year has 29 February', short() === '29/02/28 00:00' && v('TWDAY') === 1, `"${short()}" wd ${v('TWDAY')}`);
 setTime(59, 59, 23, 28, 2, 2027, 6);
 run(ms(3000));
-check('other years go to 1 March', line() === 'MONDAY 1 MARCH 2027 00:00', `"${line()}"`);
+check('other years go to 1 March', short() === '01/03/27 00:00' && v('TWDAY') === 0, `"${short()}" wd ${v('TWDAY')}`);
 setTime(59, 59, 23, 30, 4, 2027, 4);
 run(ms(3000));
-check('30-day months', line() === 'SATURDAY 1 MAY 2027 00:00', `"${line()}"`);
-setTime(0, 0, 12, 30, 9, 2026, 2);
-check('a line over 32 characters shortens the day', line() === 'WED 30 SEPTEMBER 2026 12:00', `"${line()}" (${line().length})`);
+check('30-day months', short() === '01/05/27 00:00' && v('TWDAY') === 5, `"${short()}" wd ${v('TWDAY')}`);
 
 { // TM caught at 60 just before it goes back to 0 (seen on the VX-4: the clock jumped 256 s)
   setTime(0, 0, 10, 2, 12, 2026, 2);
   for (const tm0 = def.tm; def.tm === tm0; ) run(ms(10));   // just after a real tick: none comes in the next 600 ms
   run(ms(20));
+  // stop at TICK's entry before changing TM and LASTTM: stopped anywhere else
+  // (after TICK has read them into registers) the test itself makes a jump
+  runTo('TICK');
   def.setTm((def.tm & 0xc0) | 59);
   sess.loadBinary(sym.get('LASTTM')!, Uint8Array.from([59]));
   const secs = () => v('THOUR') * 3600 + v('TMIN') * 60 + v('TSEC');

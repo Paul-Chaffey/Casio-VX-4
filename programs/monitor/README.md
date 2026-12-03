@@ -20,14 +20,16 @@ possible next phase. See [`DESIGN.md`](DESIGN.md) for how it works.
    status screen on the LCD:
 
 ```
-[link] 9600  [PC]      [mem] 38074B [##----][M]   [battery]   <- status bar
-VX-4 MONITOR V21                        BRK=QUIT
-TUESDAY 1 DECEMBER 2026 14:35                     <- date and time
+[link] 9600  [PC]      [mem] 5760B [S|B####--][M]  [battery]   <- status bar
+VX-4 Monitor v24                             14:35   <- time
+                                          01/12/26   <- date (EXE to run at the left on a program)
   ●    ○    ○    ○    ○    ○    ○    ○    ○   ▶●  <- P0-P9 holding a program,
 ```                                                  and the menu arrow
 
    The PC icon is filled while vx4gui or vx4mon.py is attached; the bar shows
-   memory in use, with the monitor's own block [M] at the top end; the battery icon shows the ROM's low-battery signal (the
+   memory in use out of the whole 64 KB, as the GUI's bar does, with S
+   (the system) and B (BASIC's work area) cut out of its start and the
+   monitor's own block [M] at the top end; the battery icon shows the ROM's low-battery signal (the
    VX-4 has no level, only OK or low). When vx4gui connects it shows the
    Casio logo in the middle of the screen, then "Made by Paul & Claude" and
    the same in Japanese, with the status bar and the P0-P9 dots kept (it
@@ -38,7 +40,7 @@ TUESDAY 1 DECEMBER 2026 14:35                     <- date and time
    from P0 to P9 and back), and the title line names the program there:
    the text of a `REM` or `'` on its first line (`1 REM BLACKJACK` shows
    `BLACKJACK`, up to 23 characters), its size (`612 BYTES`) if it has
-   none, or `EMPTY`. On a program, `EXE=RUN` replaces `BRK=QUIT`, and
+   none, or `EMPTY`. On a program, `EXE to run` shows under it, and
    **EXE** runs it, the same as `vx4mon.py run`; when it ends, S then 9
    brings the monitor back. P9 (the launcher) and empty areas don't run.
    The PC link keeps working meanwhile: a request that arrives while the
@@ -48,14 +50,14 @@ TUESDAY 1 DECEMBER 2026 14:35                     <- date and time
    Casio logo and the credits as when it connects, and reads everything
    afresh.
 
-   **Clock.** The date and time line is updated each minute (only once the
-   PC link has been quiet for 2 s, so transfers aren't held up). Long dates
-   shorten the day (`WED 30 SEPTEMBER 2026 12:00`) to fit 32 characters.
+   **Clock.** The time (`14:35`) and the date under it (`01/12/26`, day/
+   month/year) at the right are updated each minute (only once the PC link
+   has been quiet for 2 s, so transfers aren't held up). **BRK** leaves the
+   monitor.
    The PC sets the clock whenever vx4gui or a `vx4mon.py` command connects;
    the monitor counts on from there with the CPU's 1 Hz timer. Nothing
    counts while the monitor is away (a program, BRK, power off), so after a
-   restart the line says `CLOCK NOT SET: CONNECT THE PC` until it is set
-   again.
+   restart they show `--:--` and `--/--/--` until it is set again.
 
    **Desk clock.** With the arrow on P9 and no keys or PC requests for a
    minute (and the clock set), the screen clears to a desk clock: the day
@@ -155,7 +157,7 @@ end to the same commands:
   entry, RAMTOP, launcher area), such as `programs/snowball/SNOWBALL.BIN`, is
   installed by Load selected after a Yes/No warning that it is binary and how
   much memory it takes: the GUI writes it above a lowered RAMTOP, reads it
-  back, and puts its launcher (`10 MODE110(entry)`) in its program area
+  back, and puts its launcher (`1 REM name` and `10 MODE110(entry)`, so the menu shows its name) in its program area
   (`vx4mon.install_package`; `programs/snowball/install.py` does the same from
   the command line). A `.BIN` without a description is refused.
 - **Program areas.** P0–P9 with name (the file it was loaded from, or its

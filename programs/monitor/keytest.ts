@@ -54,7 +54,8 @@ let retries = 0;
 function transact(cmd: number, payload: number[] = []): { status: number; changed: boolean; data: number[] } {
   const body = [cmd, payload.length & 0xff, payload.length >> 8, ...payload];
   for (let attempt = 0; attempt < 3; attempt++) {
-    if (attempt) retries++;
+    if (attempt) { retries++; run(ms(37 * attempt)); }   // off the 1 s tick: the emulator's bytes come every ~480
+                                                         // cycles (960 at the real 9600 baud), and TICK's 655 can miss one
     fromCalc.length = 0;
     toCalc.length = 0;
     toCalc.push(0xa5, ...body, ...sums(body));
@@ -79,6 +80,7 @@ const text = (a: number) => { let s = ''; for (let c; (c = peek(a++)); ) s += St
 const sel = () => peek(sym.get('SEL')!);
 const name = () => text(sym.get('NAMEBUF')!);
 const runok = () => peek(sym.get('RUNOK')!);
+const lit2 = (x0: number, x1: number) => Array.from(sess.getMemory(0x13bc + x0, x1 - x0)).some(b => b);   // band 2
 const ARROW = [0x3e, 0x1c, 0x08];
 const arrowAt = (area: number) => { const x = 0x147e + 19 * area; return Array.from(sess.getMemory(x, 3)).every((b, i) => b === ARROW[i]); };
 const arrows = () => Array.from({ length: 10 }, (_, i) => i).filter(arrowAt);
@@ -107,20 +109,25 @@ transact(0x03, [0xa7, 0x18, ...table]);
 run(ms(50));
 
 // ── Tests ───────────────────────────────────────────────────────────────────
-{ // the memory bar: 46 x free / space steps empty, the rest filled
+{ // the memory bar, as the PC's: 46 x free / 64 KB steps empty, the rest filled
   const w = (a: number) => peek(a) | peek(a + 1) << 8;
-  const ramtop = w(0x18d1), free = ramtop - w(0x18cf), space = ramtop - w(0x18a7);
+  const ramtop = w(0x18d1), free = ramtop - w(0x18cf), space = 0x10000;
   const filled = 46 - Math.floor(46 * free / space);
-  const bar = Array.from(sess.getMemory(0x12a3, 46));
-  const got = bar.filter(b => b === 0x7c).length;
-  check('memory bar', got === filled && bar.every((b, i) => b === (i < filled ? 0x7c : 0x44)),
-    `${got} of 46 steps filled, ${filled} expected (${free} of ${space} bytes free)`); }
+  const bar = Array.from(sess.getMemory(0x12a3, 46)).slice(11);   // steps 0-10 carry the S and B
+  const got = 11 + bar.filter(b => b === 0xfe).length;   // (on the VX-4, P0 at &H3CD0 alone fills 15)
+  check('memory bar', bar.every((b, i) => b === (i + 11 < filled ? 0xfe : 0x82)),
+    `${got} of 46 steps filled, ${filled} expected (${free} of ${space} bytes free)`);
+  const sb = [0xfe, 0xfe, 0x8a, 0xaa, 0xa2, 0xfe, 0xfe, 0xfe, 0x82, 0xaa, 0xd6, 0xfe];
+  const lab = Array.from(sess.getMemory(0x12a2, 12));
+  check('...with S (the system) and B (BASIC) cut out of its start', lab.join() === sb.join(), lab.map(b => b.toString(16)).join(' ')); }
 check('starts on P9 with the monitor title', sel() === 9 && runok() === 0 && arrows().join() === '9', `SEL ${sel()}, arrow at ${arrows()}`);
 press(RIGHT);
 check('-> from P9 goes round to P0 and names it from its REM', sel() === 0 && name() === 'BLACKJACK' && runok() === 1 && arrows().join() === '0',
   `SEL ${sel()}, "${name()}", arrow at ${arrows()}`);
+check('...with EXE to run at the left of band 2, under its name', lit2(0, 60) && !lit2(60, 144));
 press(RIGHT);
 check('an empty area says EMPTY and EXE is off', sel() === 1 && name() === 'EMPTY' && runok() === 0, `"${name()}"`);
+check('...and no EXE to run', !lit2(0, 144));
 press(RIGHT);
 check('without a REM: its size', sel() === 2 && name() === `${areas[2]!.length} BYTES` && runok() === 1, `"${name()}"`);
 press(RIGHT);

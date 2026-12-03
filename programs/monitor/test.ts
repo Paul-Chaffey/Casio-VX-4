@@ -51,6 +51,8 @@ check('set the UART up itself at 9600 baud', port.SerialRate === Math.round(def.
 { const dots = sess.getMemory(0x123c, 768); const lit = dots.reduce((n: number, b: number) => n + (b ? 1 : 0), 0);
   check('status screen drawn into the dot image', lit > 100, `${lit} columns lit`); }
 
+runFor(def.XTAL * 1000 * 100);   // 100 ms to settle into the idle loop: the emulator's bytes come 2.5 x as fast as
+                                  // 9600 baud's, so one sent the instant start-up ends can overrun (the PC would retry)
 let r = transact(0x01);
 check('first reply says the screen changed (start-up screen)', r.changed);
 const c1 = transact(0x02, [1, 0x3c, 0x12, 0, 1]);

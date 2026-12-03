@@ -350,7 +350,7 @@ class MemoryBar(QWidget):
             w = p.fontMetrics().horizontalAdvance(text)
             p.drawText(QRectF(cx + 14, bar.bottom() + 6, w + 4, 18), Qt.AlignVCenter, text)
             cx += w + 30
-        pct = 100 * (ramtop - free) / ramtop if ramtop else 0
+        pct = 100 * (0x10000 - free) / 0x10000                    # all 64 KB, as the calculator's gauge
         p.drawText(QRectF(bar.left(), bar.bottom() + 6, bar.width(), 18), Qt.AlignVCenter | Qt.AlignRight,
                    f"{pct:.0f}% of RAM in use")
 

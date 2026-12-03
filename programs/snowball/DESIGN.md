@@ -227,7 +227,7 @@ always a build for play.
    by the `MODE110` launcher in P8, may be replaced.
 3. Check the work area.
 4. Write the block and read it back.
-5. Put `10 MODE110(entry)` in P8.
+5. Put `1 REM Snowball` and `10 MODE110(entry)` in P8 (the REM is the name the monitor's menu shows).
 6. Lower RAMTOP.
 
 ## Testing

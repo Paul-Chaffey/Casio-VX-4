@@ -53,12 +53,12 @@ Low part (&HED00–&HF3FF):
 | 90 | Desk clock control: start-up, PC request or key press wakes it |
 | 73 | 0B SETTIME |
 | 364 | Timekeeping: seconds tick, minute check, date roll-over, month lengths, the hourly wipe trigger |
-| 106 | Status screen's time line |
+| 106 | Status screen's time line (v23; v24's short time and date are about the same) |
 | 281 | Big clock: builds the day, time and date text and sends the screen |
 | 36 | Clear the screen image (CLRW) |
 | 25 | Redraw only the menu arrow when it moves (MENUD) |
 | 198 | Big text: centring, double-size characters (CENTX, BIGTXT, DBLN, DBLT) |
-| 30 | "CLOCK NOT SET: CONNECT THE PC" |
+| 15 | "--:--" and "--/--/--" (v24; were "CLOCK NOT SET: CONNECT THE PC", 30) |
 | 143 | Day and month names |
 | 60 | Wipe: one character cell at a time to the LCD (SHOWX) |
 | 384 | Buffers: program name, date and time text, the 256-byte request buffer (&HF280–&HF3FF) |
@@ -555,6 +555,50 @@ Expected speed at 9600, at about 900 bytes/s after protocol overhead: Wumpus
 - **vx4gui:** on 03 it does what it does on connecting: HELLO with the low
   beep (which also sets the clock), the Casio logo and the credits, then
   reads the program areas and the screen again.
+
+## Version 24 (2026-12-04): the memory gauge as the PC's bar
+
+- **The gauge** on the status screen now shows the whole 64 KB, as the
+  PC's memory bar does: 46 x free / 64 KB steps empty, the rest (system,
+  BASIC, programs, files, machine code above RAMTOP and the monitor)
+  filled. It used to cover only P0 to RAMTOP, so with Snowball installed it
+  looked empty. The division is simpler too (each carry out of a 16-bit
+  total is a step free): the main part has 27 bytes spare again.
+- **The bar is 7 dots tall** (rows 0-6, as the icons), so letters fit in
+  it: the M block (the monitor, above RAMTOP) is on the same rows and
+  starts at x = 150, so the bar's end column is its left edge; S (the
+  system's steps 0-4, the 7 KB below IOBF) and B (BASIC's work area, steps
+  5-10, the 8 KB up to P0) are cut out of the bar's start, 3x5 as the
+  small digits, the M 5x5. Those 11 steps are always filled (P0 at &H3CD0
+  alone fills 15), so S and B are a fixed 12-column picture drawn over the
+  bar. The main part now has 4 bytes spare.
+- **The time and date go short, at the right:** `14:35` at the right of
+  band 1 and `01/12/26` (day/month/year) under it in band 2, redrawn each
+  minute (DTUPD clears just those two 48-dot patches). `BRK=QUIT` is gone
+  (anyone with the calculator knows BRK); on a program `EXE to run` (was `EXE=RUN`) moves to
+  the left of band 2, so the time is never covered; `--:--` and
+  `--/--/--` until the PC sets the clock (the "CLOCK NOT SET" text and the
+  long line's shortening went, which pays for it). The desk clock keeps
+  its long form. The year is shown as (year - 2000) mod 256, right for
+  2000-2099 (the PC sets it).
+- **The title** reads `VX-4 Monitor v24` (lower case, from the ROM's font).
+- **keytest:** a retry waits a little longer each time, so it doesn't land
+  on the 1 s clock tick again. The emulator delivers a byte every ~480
+  cycles (960 at the real 9600 baud), and TICK's 655 cycles without a UART
+  check can lose one there.
+- **vx4gui** works out "% of RAM in use" over the 64 KB as well (it left
+  out what is above RAMTOP).
+- **Launchers name their package:** `install_package` writes `1 REM name`
+  before `10 MODE110(entry)`, so the menu shows Snowball's name for P8
+  instead of its size.
+- **clocktest:** the TM 59 -> 60 -> 0 check now stops at TICK's entry
+  before changing TM and LASTTM. Stopped inside TICK (after it had read
+  them), the test made the jump itself; the v24 code's different timing
+  showed it.
+- **clocktest:** the request after the PC's wake-up byte now starts once
+  the CPU is back in WAITA5. Sent while the monitor was busy in TICK or the
+  key scan, its first bytes could be lost and only the retry answered (a
+  150 ms wait happened to land there with v24's timing).
 
 ## Version 23 (2026-12-03): the wipe that shows on the VX-4
 

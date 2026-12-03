@@ -609,7 +609,8 @@ def package_check(t, desc, old_entry=None):
 
 def install_package(m, path, backup_dir):
     """Install a machine-code package: write it, read it back, lower RAMTOP to
-    below it, and put its launcher (10 MODE110(entry)) in its program area.
+    below it, and put its launcher (1 REM name, 10 MODE110(entry)) in its
+    program area.
     Returns the launcher's tokenized bytes."""
     desc, data = read_package(path)
     why = package_check(m.table(), desc, launcher_entry(m, desc["launcher"]))
@@ -627,7 +628,7 @@ def install_package(m, path, backup_dir):
         raise MonitorError(f"it didn't read back the same (first difference at &H{load + bad:04X}); "
                            "nothing else was changed")
     with tempfile.NamedTemporaryFile("w", suffix=".bas", delete=False) as f:
-        f.write(f"10 MODE110({desc['entry']})\r\n")
+        f.write(f"1 REM {desc['name']}\r\n10 MODE110({desc['entry']})\r\n")   # the REM names it in the menu
         launcher_src = f.name
     try:
         launcher = tokenize(launcher_src)
