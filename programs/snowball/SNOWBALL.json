@@ -10,5 +10,10 @@
  "variable_area": [
   7424,
   15360
- ]
+ ],
+ "save": {
+  "slot": 60124,
+  "size": 548,
+  "format": "ca461ee4d8121d97"
+ }
 }

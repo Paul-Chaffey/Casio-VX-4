@@ -8,9 +8,10 @@ Start the monitor on the calculator (S then 9 from CAL mode), then:
     ... vx4gui.py --emu --screenshot out.png               render once and exit
 
 The window shows the calculator with its program areas on the LCD, a memory
-map, a file browser for loading one or many programs (and saved groups of
-them), and the keyboard commands along the bottom. Loading checks the space
-first and refuses, with a popup, anything that doesn't fit.
+map, a file browser for loading one or many programs, the saved games of an
+installed game such as Snowball, and the keyboard commands along the bottom.
+Loading checks the space first and refuses, with a popup, anything that
+doesn't fit.
 """
 import argparse
 import hashlib
@@ -21,13 +22,13 @@ import time
 import traceback
 
 from PySide6.QtCore import QDir, QObject, QRectF, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
-from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QFontDatabase, QKeySequence, QLinearGradient,
-                           QPainter, QPainterPath, QPen, QPixmap)
+from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QFontDatabase, QIcon, QKeySequence,
+                           QLinearGradient, QPainter, QPainterPath, QPen, QPixmap)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QDialogButtonBox,
                                QFileDialog, QFileSystemModel, QFrame, QGridLayout, QHBoxLayout,
-                               QHeaderView, QInputDialog, QLabel, QListWidget, QMainWindow, QMessageBox,
-                               QMenu, QProgressBar, QPushButton, QSizePolicy, QSplitter, QStyleFactory,
-                               QTableWidget, QTableWidgetItem, QTreeView, QVBoxLayout, QWidget)
+                               QHeaderView, QInputDialog, QLabel, QMainWindow, QMessageBox, QMenu,
+                               QProgressBar, QPushButton, QSizePolicy, QSplitter, QStyleFactory, QTableWidget,
+                               QTableWidgetItem, QTreeView, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -37,6 +38,7 @@ import deskclock  # noqa: E402
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 BACKUPS = os.path.join(REPO, "backups")
 CONFIG = os.path.join(os.path.expanduser("~"), ".config", "vx4gui")
+SAVES = os.path.join(CONFIG, "saves")     # saved games: SAVES/<game>/<title>.json
 PROGRAMS = [f"P{i}" for i in range(10)]
 LOADABLE = PROGRAMS[:9]           # P9 holds the monitor's launcher
 DESK_NOTE = "Casio Desk Clock in Low power mode. Press a key to wake up"
@@ -71,6 +73,11 @@ def save_json(name, data):
     os.makedirs(CONFIG, exist_ok=True)
     with open(os.path.join(CONFIG, name), "w") as f:
         json.dump(data, f, indent=2)
+
+
+def safe_name(text):
+    """A file name made from a title."""
+    return "".join(c if c.isalnum() or c in " -_." else "_" for c in text).strip() or "save"
 
 
 def area_key(size, head):
@@ -485,6 +492,30 @@ def logo_frame(height=16):
     return middle_frame(lambda p: r.render(p, QRectF((LCD_SHOWN - w) / 2, (16 - height) / 2, w, height)))
 
 
+def app_icon():
+    """The window and taskbar icon: the Casio logo on a white rounded tile."""
+    from PySide6.QtSvg import QSvgRenderer
+    icon = QIcon()
+    r = QSvgRenderer(LOGO)
+    if not r.isValid():
+        return icon
+    size = r.defaultSize()
+    for n in (16, 24, 32, 48, 64, 128, 256):
+        pm = QPixmap(n, n)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 255, 255))
+        p.drawRoundedRect(QRectF(0, 0, n, n), n * 0.18, n * 0.18)
+        w = n * (0.94 if n < 32 else 0.86)        # small sizes: as wide as possible to stay legible
+        h = w * size.height() / size.width()
+        r.render(p, QRectF((n - w) / 2, (n - h) / 2, w, h))
+        p.end()
+        icon.addPixmap(pm)
+    return icon
+
+
 def splash_frames():
     """(offset, image, seconds) for Monitor.splash: logo, English, Japanese."""
     frames = []
@@ -534,7 +565,7 @@ class MainWindow(QMainWindow):
         self.events.setInterval(250)
         self.events.timeout.connect(self.check_events)
         self.events.start()
-        self.groups = load_json("groups.json", {})
+        self.game = None              # (path, description) of the installed game with saves, if any
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -605,32 +636,33 @@ class MainWindow(QMainWindow):
         self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
         self.tree.doubleClicked.connect(lambda _: self.load_selected())
         ll.addWidget(self.tree)
-        row = QHBoxLayout()
         b = QPushButton("Load selected")
         b.clicked.connect(self.load_selected)
-        row.addWidget(b)
-        b = QPushButton("Save selection as group…")
-        b.clicked.connect(self.save_group)
-        row.addWidget(b)
-        ll.addLayout(row)
+        ll.addWidget(b)
         self.set_folder(os.path.join(REPO, "programs", "examples"))
         split.addWidget(left)
 
-        # Groups and area actions
+        # Game save data, and the whole calculator
         right = QWidget()
         rl = QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 0, 0)
-        rl.addWidget(QLabel("<b>Groups</b> (load several programs at once)"))
-        self.group_list = QListWidget()
-        self.group_list.itemDoubleClicked.connect(lambda _: self.load_group())
-        rl.addWidget(self.group_list)
+        rl.addWidget(QLabel("<b>Game Save Data</b>"))
+        self.game_label = QLabel()
+        self.game_label.setStyleSheet("color: gray")
+        self.game_label.setWordWrap(True)
+        rl.addWidget(self.game_label)
+        self.save_list = QTreeWidget()
+        self.save_list.setHeaderLabels(["Saved game", "When"])
+        self.save_list.setRootIsDecorated(True)
+        self.save_list.header().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.save_list.itemDoubleClicked.connect(lambda item, _: item.parent() and self.load_game_save())
+        rl.addWidget(self.save_list)
         row = QHBoxLayout()
-        b = QPushButton("Load group")
-        b.clicked.connect(self.load_group)
-        row.addWidget(b)
-        b = QPushButton("Delete group")
-        b.clicked.connect(self.delete_group)
-        row.addWidget(b)
+        for text, fn in (("Save from calculator…", self.save_game), ("Load to calculator", self.load_game_save),
+                         ("Delete", self.delete_game_save)):
+            b = QPushButton(text)
+            b.clicked.connect(fn)
+            row.addWidget(b)
         rl.addLayout(row)
         rl.addSpacing(8)
         rl.addWidget(QLabel("<b>Whole calculator</b>"))
@@ -642,8 +674,8 @@ class MainWindow(QMainWindow):
             grid.addWidget(b, 0, k)
         rl.addLayout(grid)
         split.addWidget(right)
-        split.setSizes([380, 420, 320])
-        self.refresh_groups()
+        split.setSizes([380, 380, 360])
+        self.refresh_saves()
 
         # Key legend
         self.keys = QLabel()
@@ -654,7 +686,7 @@ class MainWindow(QMainWindow):
         self.commands = [
             ("F9", "Run area", lambda: self.run_area(self.sel)),
             ("F5", "Refresh", self.refresh), ("Enter", "Load files", self.load_selected),
-            ("Ctrl+G", "Load group", self.load_group), ("Ctrl+S", "Save area", self.save_area),
+            ("Ctrl+G", "Save game", self.save_game), ("Ctrl+S", "Save area", self.save_area),
             ("Del", "Delete area", self.delete_area), ("Ctrl+B", "Backup", self.backup),
             ("Ctrl+R", "Restore", self.restore), ("Ctrl+T", "Set time", self.send_time),
             ("F2", "Connect", self.connect_monitor),
@@ -816,11 +848,14 @@ class MainWindow(QMainWindow):
                         if "PEEK(62467)" in first or "PEEK(63491)" in first:
                             first = "monitor launcher"
                         titles[i] = first.strip() or "?"
-            return t, {i: (heads[i][0], titles[i]) for i in heads}
+            game = mon.installed_package(self.m, t, mon.find_packages(os.path.join(REPO, "programs")))
+            return t, {i: (heads[i][0], titles[i]) for i in heads}, game
 
         def show(result):
-            t, used = result
+            t, used, game = result
             self.t = t
+            self.game = game
+            self.refresh_saves()
             self.areas = [(PROGRAMS[i], used[i][0] if i in used else 1, used[i][1] if i in used else "")
                           for i in range(10)]
             free = t["ramtop"] - t["areas"][20]
@@ -1024,45 +1059,135 @@ class MainWindow(QMainWindow):
             return
         self.load_files(files)
 
-    # ── Groups ──
-    def refresh_groups(self):
-        self.group_list.clear()
-        for name, files in sorted(self.groups.items()):
-            self.group_list.addItem(f"{name}  ({len(files)}: {', '.join(os.path.basename(f) for f in files)})")
+    # ── Game save data ──
+    # An installed game whose package describes a save slot (Snowball) keeps
+    # its SAVE there; these copy it to and from files under SAVES/<game>/.
+    def game_saves(self):
+        """{game: [(path, saved-game dict)]}, newest first."""
+        out = {}
+        if os.path.isdir(SAVES):
+            for game in sorted(os.listdir(SAVES)):
+                d = os.path.join(SAVES, game)
+                items = []
+                for name in os.listdir(d) if os.path.isdir(d) else []:
+                    if name.endswith(".json"):
+                        try:
+                            with open(os.path.join(d, name)) as f:
+                                sv = json.load(f)
+                        except (OSError, ValueError):
+                            continue
+                        if sv.get("format") == mon.SAVE_FORMAT:
+                            items.append((os.path.join(d, name), sv))
+                if items:
+                    out[game] = sorted(items, key=lambda x: x[1].get("saved", ""), reverse=True)
+        return out
 
-    def current_group(self):
-        item = self.group_list.currentItem()
-        return item.text().split("  (", 1)[0] if item else None
+    def refresh_saves(self):
+        if self.game:
+            self.game_label.setText(f"Installed: <b>{self.game[1]['name']}</b>. Type SAVE in the game, "
+                                    "then Save from calculator; Load to calculator, then RESTORE in the game.")
+        else:
+            self.game_label.setText("No game with saved games is installed (connect to see which is).")
+        self.save_list.clear()
+        current = self.game[1]["name"] if self.game else None
+        for game, items in self.game_saves().items():
+            top = QTreeWidgetItem([f"{game}  ({len(items)})", ""])
+            f = top.font(0)
+            f.setBold(True)
+            top.setFont(0, f)
+            for path, sv in items:
+                item = QTreeWidgetItem([sv.get("title", "?"), sv.get("saved", "")[:16]])
+                item.setData(0, Qt.UserRole, path)
+                if self.game and sv.get("state_format") != self.game[1]["save"]["format"] and game == current:
+                    item.setForeground(0, QColor("gray"))
+                    item.setToolTip(0, "Saved from a different build of the game: it can't be loaded into this one")
+                top.addChild(item)
+            self.save_list.addTopLevelItem(top)
+            top.setExpanded(game == current or current is None)
 
-    def save_group(self):
-        files = self.selected_files()
-        if len(files) < 1:
-            QMessageBox.information(self, "Group", "Select the files for the group in the file browser first.")
+    def chosen_save(self):
+        item = self.save_list.currentItem()
+        path = item.data(0, Qt.UserRole) if item else None
+        if not path:
+            QMessageBox.information(self, "Game Save Data", "Choose a saved game in the list first.")
+            return None, None
+        with open(path) as f:
+            return path, json.load(f)
+
+    def need_game(self, what):
+        if not self.need_monitor():
+            return False
+        if not self.game:
+            QMessageBox.information(self, what, "No game with saved games is installed on the calculator. "
+                                    "Install one (such as SNOWBALL.BIN) from the file browser first.")
+            return False
+        return True
+
+    def save_game(self):
+        if not self.need_game("Save a game") or self.busy:
             return
-        name, ok = QInputDialog.getText(self, "Save group", f"Name for these {len(files)} files:")
-        if ok and name.strip():
-            self.groups[name.strip()] = files
-            save_json("groups.json", self.groups)
-            self.refresh_groups()
+        path, desc = self.game
 
-    def load_group(self):
-        name = self.current_group()
-        if not name:
-            QMessageBox.information(self, "Group", "Choose a group in the list first.")
+        def got(state):
+            if state is None:
+                QMessageBox.information(self, "Save a game", f"{desc['name']} has no saved game on the calculator. "
+                                        "Play it, type SAVE, leave with BRK, then try again.")
+                return
+            same = [sv["title"] for p, sv in self.game_saves().get(desc["name"], [])
+                    if sv.get("state") == state.hex()]
+            if same:
+                QMessageBox.information(self, "Save a game", f"That saved game is already kept, as "
+                                        f"'{same[0]}'.")
+                return
+            title, ok = QInputDialog.getText(self, "Save a game", f"Name for this {desc['name']} saved game:",
+                                             text=time.strftime("%Y-%m-%d %H:%M"))
+            title = title.strip()
+            if not ok or not title:
+                return
+            d = os.path.join(SAVES, safe_name(desc["name"]))
+            os.makedirs(d, exist_ok=True)
+            out = os.path.join(d, safe_name(title) + ".json")
+            if os.path.exists(out) and QMessageBox.question(
+                    self, "Save a game", f"'{title}' exists already. Replace it?") != QMessageBox.Yes:
+                return
+            with open(out, "w") as f:
+                json.dump(mon.save_file(desc, state, title), f, indent=1)
+            self.refresh_saves()
+            self.statusBar().showMessage(f"{desc['name']}: saved game kept as '{title}'", 8000)
+
+        self.run(f"Reading {desc['name']}'s saved game", lambda: mon.read_save(self.m, desc), got)
+
+    def load_game_save(self):
+        path, sv = self.chosen_save()
+        if not path or not self.need_game("Load a saved game") or self.busy:
             return
-        files = [f for f in self.groups[name] if os.path.exists(f)]
-        missing = len(self.groups[name]) - len(files)
-        if missing:
-            QMessageBox.warning(self, "Group", f"{missing} file(s) of '{name}' no longer exist; loading the rest.")
-        self.load_files(files)
+        _, desc = self.game
+        if sv["game"] != desc["name"]:
+            QMessageBox.warning(self, "Load a saved game", f"'{sv['title']}' is a {sv['game']} game; "
+                                f"the calculator has {desc['name']} installed.")
+            return
+        if sv.get("state_format") != desc["save"]["format"]:
+            QMessageBox.warning(self, "Load a saved game", f"'{sv['title']}' was saved from a different build "
+                                f"of {desc['name']}, whose game state is laid out differently. It can't be loaded.")
+            return
+        if QMessageBox.question(
+                self, "Load a saved game",
+                f"<p>Put '<b>{sv['title']}</b>' ({sv['saved']}) in {desc['name']}'s save slot?</p>"
+                "<p>It replaces the game saved on the calculator now. Then start the game and type "
+                "<b>RESTORE</b>.</p>", QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        state = bytes.fromhex(sv["state"])
+        self.run(f"Loading '{sv['title']}'", lambda: mon.write_save(self.m, desc, state),
+                 lambda _: self.statusBar().showMessage(
+                     f"'{sv['title']}' is in the save slot: start {desc['name']} and type RESTORE", 10000))
 
-    def delete_group(self):
-        name = self.current_group()
-        if name and QMessageBox.question(self, "Delete group", f"Delete the group '{name}'? "
-                                         "(The files stay.)") == QMessageBox.Yes:
-            del self.groups[name]
-            save_json("groups.json", self.groups)
-            self.refresh_groups()
+    def delete_game_save(self):
+        path, sv = self.chosen_save()
+        if path and QMessageBox.question(self, "Delete a saved game",
+                                         f"Delete the {sv['game']} saved game '{sv['title']}' from the PC?",
+                                         QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
+            os.remove(path)
+            self.refresh_saves()
 
     # ── Area actions ──
     def save_area(self):
@@ -1229,6 +1354,8 @@ def main():
     args = p.parse_args()
     app = QApplication(sys.argv[:1])
     app.setStyle(QStyleFactory.create("Fusion"))
+    app.setWindowIcon(app_icon())
+    app.setDesktopFileName("vx4gui")          # Wayland: the taskbar matches the window to vx4gui.desktop
     w = MainWindow(args)
     w.show()
     sys.exit(app.exec())

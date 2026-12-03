@@ -52,8 +52,9 @@ cd programs/monitor
 ```
 
 Or use the desktop **Program Manager** (`./vx4gui`): the calculator with its
-program areas on the LCD, a memory map, a file browser that loads one file or a
-whole group of them into P0–P8, and the keyboard commands along the bottom.
+program areas on the LCD, a memory map, a file browser that loads one file or
+several into P0–P8, the saved games of an installed game (Snowball), and the
+keyboard commands along the bottom.
 Anything too big for the free memory is refused with a popup before the
 calculator is touched. First time:
 `python3 -m venv --system-site-packages .venv && .venv/bin/pip install -r requirements-gui.txt`.

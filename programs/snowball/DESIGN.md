@@ -182,7 +182,11 @@ A normal build writes:
   - `load`, `size` and `entry`;
   - `ramtop`;
   - the `launcher` area, P8;
-  - the `variable_area` it borrows.
+  - the `variable_area` it borrows;
+  - `save`: the SAVE slot's address and size, and `format`, a hash of the
+    state's variables, order and sizes (`STATE_KEY` from `build.py`). The
+    Program Manager copies the slot to and from saved-game files, and only
+    loads a file into a build with the same `format`.
 
 Test builds (`--route`, `--no-store`) write only `build/`, so the package is
 always a build for play.

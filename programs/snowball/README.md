@@ -28,7 +28,8 @@ the BASIC work area at its default 8 KB (see Memory below).
 same thing.
 
 Installing again replaces the copy already there (the GUI says so first). A
-game saved with SAVE is lost when you do that.
+game saved with SAVE is lost when you do that, so keep it on the PC first
+(Game Save Data, under Saving).
 
 ## Playing
 
@@ -54,6 +55,12 @@ are kept.
 - **SAVE / RESTORE** use a slot inside the installed program. It survives
   BRK, power-off and changing the AA batteries (the memory cell keeps it). It
   is lost when Snowball is reinstalled.
+- **Keeping saves on the PC:** in the Program Manager's **Game Save Data**
+  panel, *Save from calculator* copies the SAVE slot into a named saved game
+  (type SAVE in the game first). *Load to calculator* puts one back; then
+  type RESTORE in the game. You can keep as many as you like, and they
+  survive reinstalling, as long as the new build keeps the same game state
+  layout (`save.format` in `SNOWBALL.json`).
 - **RAM SAVE / RAM RESTORE** and **OOPS** use BASIC's work area. They last only
   while the game is running.
 

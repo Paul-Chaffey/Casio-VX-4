@@ -512,6 +512,75 @@ def launcher_entry(m, area):
     return int(match.group(1)) if match else None
 
 
+# ── Saved games of installed packages ──
+# A package whose description has "save": {"slot", "size", "format"} keeps a
+# saved game in a slot inside its block (a flag byte, 1 = holds a game, then
+# the state). Saves are kept on the PC as JSON files; one only goes back into
+# a build with the same "format" (the state's layout).
+SAVE_FORMAT = "vx4 game save 1"
+IMAGE_ID = 48            # bytes at the package's start that identify the build
+
+
+def find_packages(*dirs):
+    """[(path of NAME.BIN, description)] for the packages with saved games
+    in these directories and their subdirectories."""
+    found = []
+    for top in dirs:
+        for root, _, files in os.walk(top):
+            for name in sorted(files):
+                if name.lower().endswith(".bin"):
+                    try:
+                        desc, _ = read_package(os.path.join(root, name))
+                    except (OSError, ValueError, KeyError, MonitorError):
+                        continue
+                    if "save" in desc:
+                        found.append((os.path.join(root, name), desc))
+    return found
+
+
+def installed_package(m, t, packages):
+    """(path, description) of the package installed on the calculator, from
+    those given, or None: its launcher's MODE110 address and its first bytes
+    must both match."""
+    for path, desc in packages:
+        i = AREAS.index(desc["launcher"].upper())
+        a = t["areas"]
+        size = a[i + 1] - a[i]
+        if not 1 < size <= 64:
+            continue
+        if f"MODE110({desc['entry']})" not in " ".join(detokenize(m.read(a[i], size))).replace(" ", ""):
+            continue
+        with open(path, "rb") as f:
+            head = f.read(IMAGE_ID)
+        if m.read(desc["load"], IMAGE_ID) == head:
+            return path, desc
+    return None
+
+
+def read_save(m, desc):
+    """The package's save slot: its state bytes, or None if SAVE hasn't been used."""
+    sv = desc["save"]
+    data = m.read(sv["slot"], sv["size"])
+    return data[1:] if data[0] == 1 else None
+
+
+def write_save(m, desc, state):
+    """Put a saved state in the package's save slot (the game's RESTORE loads it)."""
+    sv = desc["save"]
+    if len(state) != sv["size"] - 1:
+        raise MonitorError(f"the saved game is {len(state)} bytes; {desc['name']} needs {sv['size'] - 1}")
+    data = b"\x01" + bytes(state)
+    m.write(sv["slot"], data)
+    if m.read(sv["slot"], len(data)) != data:
+        raise MonitorError("the saved game didn't read back the same")
+
+
+def save_file(desc, state, title):
+    """A saved game as the JSON kept on the PC."""
+    return {"format": SAVE_FORMAT, "game": desc["name"], "state_format": desc["save"]["format"],
+            "title": title, "saved": time.strftime("%Y-%m-%d %H:%M:%S"), "state": bytes(state).hex()}
+
+
 def package_check(t, desc, old_entry=None):
     """Why the package can't go on a calculator with pointer table t, or None.
     old_entry: the address the package's launcher area already starts (an

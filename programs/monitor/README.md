@@ -148,22 +148,30 @@ end to the same commands:
   run, right-click for Run / Save / Delete. Alt+0–9 also selects.
 - **Memory map.** All 64 KB: the ROM's system area, BASIC's work area (set by `CLEAR`), each program in its own
   colour, the file areas, free space, and the monitor's 2 KB.
-- **Files and groups.** Select one or several files and press Enter (or *Load
+- **Files.** Select one or several files and press Enter (or *Load
   selected*): a plan assigns them to areas, filling empty ones first, and each
-  assignment can be changed. A selection can be saved as a named group and
-  loaded again with Ctrl+G. If the plan needs more memory than is free, a popup
+  assignment can be changed. If the plan needs more memory than is free, a popup
   says how much is missing, and nothing is changed.
+- **Game Save Data.** For an installed game whose package has a save slot
+  (Snowball), the panel names the game and lists the saved games kept on the
+  PC, by game. *Save from calculator* (Ctrl+G) copies what the game's SAVE
+  wrote into a named file; *Load to calculator* puts one back in the slot, for
+  the game's RESTORE. A save only loads into a build of the game with the same
+  state layout (the package's `save.format`). The game is recognised by its
+  launcher (`MODE110(entry)`) and the first 48 bytes of its block, matched
+  against the packages under `programs/`.
 - **Run.** Double-click a program in the Program areas panel (or select it
   and press F9 or *Run*): it runs on the calculator. When it ends, S then 9
   brings the monitor back and the window reconnects by itself.
 - **Area actions.** Save an area to a file, delete it (P9, the launcher, is
   protected), back up the RAM, restore the program areas, set the calculator's clock to the PC's time.
-- **Keys** along the bottom: F9 run, F5 refresh, Enter load, Ctrl+G group, Ctrl+S save,
+- **Keys** along the bottom: F9 run, F5 refresh, Enter load, Ctrl+G save game, Ctrl+S save,
   Del delete, Ctrl+B backup, Ctrl+R restore, Ctrl+T set time, F2 connect, Ctrl+Q quit the
   monitor, F1 help.
 
-Long operations run in the background with a progress bar. Groups and the
-remembered file names are kept in `~/.config/vx4gui/`. `--emu` (with
+Long operations run in the background with a progress bar. The remembered
+file names are kept in `~/.config/vx4gui/`, and saved games in
+`~/.config/vx4gui/saves/<game>/`. `--emu` (with
 `--emu-image backups/ram.bin`) runs it against the emulated calculator.
 
 ## Phase 0 results (tested on a VX-4, 2026-11-30)

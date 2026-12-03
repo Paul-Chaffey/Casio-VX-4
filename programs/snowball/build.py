@@ -14,6 +14,7 @@ opcode numbers below are the contract between them.
 """
 
 import ast
+import hashlib
 import json
 import os
 import re
@@ -846,6 +847,10 @@ def build(base, route=False, store=False, bss=None):
             for v in vals:
                 img.extend([v & 0xFF] if size == 1 else [v & 0xFF, (v >> 8) & 0xFF])
     sym["STATE_END"] = at()
+    # what a saved game depends on: the state's variables, their order and sizes
+    key = ["rng:4"] + ["%s:2" % n for n in state] + \
+          ["%s:%d" % (n, len(v) * sz) for n, (v, sz, _, _) in prog.tables.items() if n.startswith("s_")]
+    sym["STATE_KEY"] = hashlib.sha256(",".join(key).encode()).hexdigest()[:16]
     for n, (vals, size, b0, isconst) in prog.tables.items():
         if isconst:
             if size == 1:

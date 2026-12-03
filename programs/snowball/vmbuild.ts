@@ -153,6 +153,9 @@ export async function buildAll(route = false, store = true) {
       launcher: 'P8',
       // the game borrows BASIC's variable area (IOBF up to P0) for its buffers
       variable_area: [layout.SYMBOLS.BORROW, layout.SYMBOLS.BORROWEND],
+      // the SAVE slot (a flag byte, 1 = holds a game, then the state), for
+      // keeping saved games on the PC; saves only fit a build with the same format
+      save: { slot: layout.SYMBOLS.SAVESLOT, size: savesize, format: sym.STATE_KEY },
     }, null, 1) + '\n');
   }
   return { vm: vm.bin, img, layout, sym };
