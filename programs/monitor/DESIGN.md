@@ -12,15 +12,28 @@ the ROM. No on-calculator user interface beyond a status line.
 
 ## Where it lives
 
-- **Code at &HF400–&HFFFF, buffers at &HF2C0–&HF3FF** (since version 15;
-  code and buffers in 3 KB at &HF400 from version 8, 2 KB at &HF800
-  before), protected by lowering RAMTOP (&H18D1) to &HF2BF. Phase 0
-  showed that this survives LOAD, RUN, NEW, CLEAR and power-off. Only All
-  Reset undoes it.
+- **&HED00–&HFFFF (4,864 bytes), protected by lowering RAMTOP (&H18D1)
+  to &HECFF** (version 16 on). Phase 0 showed that this survives LOAD, RUN,
+  NEW, CLEAR and power-off. Only All Reset undoes it. In three parts:
+  - **the main part, &HF400–&HFFFF:** the entry (`JP MAIN` at &HF400),
+    the command loop, the commands, the status screen and the keys;
+  - **the work buffers, &HF280–&HF3FF:** the program name, the date and
+    time text, and the 256-byte request buffer at &HF300–&HF3FF;
+  - **the low part, from &HED00 up to the buffers:** the clock, the desk
+    clock and its fonts and names, and the wipe's SHOWX. `build.ts`
+    assembles once to size it, starts it on a 256-byte boundary and pads
+    from its end to the buffers, so the entry and the signature stay put.
+- **Both code parts are full** (v23: 2 bytes spare in each; the breakdown
+  is in the next section). The low part can't grow downwards: Snowball's
+  package ends at &HECFF, just under it.
 - The code starts with a signature and version (`VXMON` + version, at
-  &HF403), so the launcher can tell whether the monitor is installed.
-- The request buffer is the 256 bytes under the code, &HF300–&HF3FF (the
-  top 256 bytes, &HFF00–&HFFFF, until version 14).
+  &HF403), so the launcher (P9) can tell whether the monitor is installed.
+- **Earlier layouts:**
+  - 2 KB at &HF800 (to version 7);
+  - 3 KB at &HF400 with the buffers inside, the request buffer at
+    &HFF00–&HFFFF (versions 8–14);
+  - code at &HF400–&HFFFF with the buffers below it, RAMTOP &HF2BF
+    (version 15).
 
 The sections below are kept as they were written at each milestone, so the
 early ones give the 2 KB addresses.
