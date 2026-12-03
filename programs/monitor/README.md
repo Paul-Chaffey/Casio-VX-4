@@ -26,11 +26,12 @@ VX-4 Monitor v24                             14:35   <- time
   ●    ○    ○    ○    ○    ○    ○    ○    ○   ▶●  <- P0-P9 holding a program,
 ```                                                  and the menu arrow
 
-   The PC icon is filled while vx4gui or vx4mon.py is attached; the bar shows
-   memory in use out of the whole 64 KB, as the GUI's bar does, with S
-   (the system) and B (BASIC's work area) cut out of its start and the
-   monitor's own block [M] at the top end; the battery icon shows the ROM's low-battery signal (the
-   VX-4 has no level, only OK or low). When vx4gui connects it shows the
+   The PC icon is filled while vx4gui or vx4mon.py is attached. The bar
+   shows memory in use out of the whole 64 KB, the same as the GUI's "% of
+   RAM in use": 46 steps, each about 1.4 KB, with S (the system) and B
+   (BASIC's work area) cut out of its start and the monitor's own block
+   [M] joined to its top end. The battery icon shows the ROM's low-battery
+   signal (the VX-4 has no level, only OK or low). When vx4gui connects it shows the
    Casio logo in the middle of the screen, then "Made by Paul & Claude" and
    the same in Japanese, with the status bar and the P0-P9 dots kept (it
    sends the pictures; the calculator keeps nothing). The installer beeps when the monitor first starts.
@@ -43,6 +44,7 @@ VX-4 Monitor v24                             14:35   <- time
    none, or `EMPTY`. On a program, `EXE to run` shows under it, and
    **EXE** runs it, the same as `vx4mon.py run`; when it ends, S then 9
    brings the monitor back. P9 (the launcher) and empty areas don't run.
+   **BRK** leaves the monitor for BASIC.
    The PC link keeps working meanwhile: a request that arrives while the
    screen is redrawn after a key (about 80 ms) is sent again by the PC.
    The GUI doesn't follow the arrow: it shows only which areas are loaded.
@@ -52,15 +54,14 @@ VX-4 Monitor v24                             14:35   <- time
 
    **Clock.** The time (`14:35`) and the date under it (`01/12/26`, day/
    month/year) at the right are updated each minute (only once the PC link
-   has been quiet for 2 s, so transfers aren't held up). **BRK** leaves the
-   monitor.
-   The PC sets the clock whenever vx4gui or a `vx4mon.py` command connects;
+   has been quiet for 2 s, so transfers aren't held up). The PC sets the clock whenever vx4gui or a `vx4mon.py` command connects;
    the monitor counts on from there with the CPU's 1 Hz timer. Nothing
    counts while the monitor is away (a program, BRK, power off), so after a
    restart they show `--:--` and `--/--/--` until it is set again.
 
    **Desk clock.** With the arrow on P9 and no keys or PC requests for a
-   minute (and the clock set), the screen clears to a desk clock: the day
+   minute (and the clock set; with the arrow on any other area it stays on
+   the status screen), the screen clears to a desk clock: the day
    and the time in double-size bold letters (`TUESDAY 14:35`) with the date
    (`1 DECEMBER 2026`) under them, redrawn each minute, with the CPU at 1/16 speed in between to save power. Any key brings the
    status screen back without acting on it; so does any PC request.
@@ -81,7 +82,7 @@ VX-4 Monitor v24                             14:35   <- time
    back in P9.
 
    When the installer doesn't fit (it needs about 19 KB of program space;
-   with Snowball installed there is 1.7 KB), use `vx4mon.py upgrade`
+   with Snowball installed there is 5.6 KB), use `vx4mon.py upgrade`
    instead, with the old monitor running. It writes `MONUPG.BIN` (a small
    copier and the new monitor) into BASIC's work area at &H1D00, checks it,
    and CALLs it: the copier puts the new monitor over the old one and starts
@@ -222,15 +223,15 @@ Other things learned on the way:
 | `phase0/BAUD96R.BAS` | Prints 5 lines the PC sends at 9600. |
 | `RMON.BAS` | A stand-in monitor in BASIC: answers read and write requests from the PC over COM0 at 4800 baud. |
 | `rmon.py` | The PC side: `status` (RAMTOP, MEMEN, IOBF, program table, markers), `peek`, `poke`, `quit`. |
-| `MON.S` | The monitor (machine code, version 17): the clock part from &HED00 (its address set by build.ts), the main part at &HF400. |
+| `MON.S` | The monitor (machine code, version 24): the low part from &HED00 (the clock, the time and date, the desk clock; its address set by build.ts), the main part at &HF400. |
 | `build.ts` | Assembles it, stamps the build id, writes the installer `MONINST.BAS` and the launcher `MON.BAS`. |
 | `MONINST.BAS` | The installer: lowers RAMTOP to &HECFF, POKEs the monitor in, beeps, starts it. |
 | `MONUPG.BIN`, `MONUPG.json` | The upgrade over the link (`vx4mon.py upgrade`): a copier at &H1D00 and the monitor. |
-| `glyphs.py` | The status screen's icons and small digits, as pictures (build.ts includes them). |
+| `glyphs.py` | The status screen's icons, small digits and the memory bar's S, B and M, as pictures (build.ts includes them). |
 | `MON.BAS` | The 2-line launcher that stays in P9. |
 | `test.ts` | Runs the monitor in the emulator and plays the PC through the emulator's UART. |
 | `keytest.ts` | Tests the program menu in the emulator, pressing keys through its key matrix. |
-| `clocktest.ts` | Tests the clock, the date line and the desk clock in the emulator. |
+| `clocktest.ts` | Tests the clock, the status screen's time and date, and the desk clock in the emulator. |
 | `vx4mon.py` | The PC side of the monitor. |
 | `basic.ts` | Tokenizes BASIC by running the calculator's own ROM routine (&H1D07) in the emulator, so `put` stores exactly what `LOAD` would; detokenizes with the emulator's tables. |
 | `emu.ts` | Runs the monitor in the emulator with its UART on byte queues (shared by the tests). |
