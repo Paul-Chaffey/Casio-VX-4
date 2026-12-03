@@ -31,7 +31,7 @@ PREFB:	EQU	&H29C0		;the prefix for the next line ("A lamp: ")
 PREFEND:EQU	&H2A00
 INB:	EQU	&H2A00		;the input line
 INMAX:	EQU	&H003C		;60 characters
-DSTK:	EQU	&H2A50		;the text decoder's stack
+DSTK:	EQU	&H2A50		;LETTERS: the code stack
 DSTKEND:EQU	&H2B00
 ROWS:	EQU	&H2B00		;the transcript: 64 rows of 32
 SLOTS:	EQU	&H3300		;RAM, OOPS and BEFORE slots (&H230 each)
@@ -63,11 +63,11 @@ VNFUNC:	DS	2
 VFRESTART:DS	2
 VFINPUT:DS	2
 VFPROMPT:DS	2
-VCHARMAP:DS	2
-VPAIRS:	DS	2
-VFIRST:	DS	2
+VSYMT:	DS	2		;the one-byte symbols' table, less 2
+VWIDX:	DS	2		;the dictionary's index
+VNVOC:	DS	2		;vocabulary entries (then the text's own words)
 VMSGIDX:DS	2
-VMSGS:	DS	2
+VDTAB:	DS	2		;the dictionary's letter codes
 VVOCIDX:DS	2
 VPINS:	DS	2
 VSTORE:	DS	2
@@ -655,10 +655,17 @@ H_ARGT:	LDIW	$0,(ix+$31)
 	JP	NEXT
 
 ;---------------------------------------------------------------
-; Text: DECODE appends message $0,$1 to the sink ($16 = where, $18 =
-; its end). Each message is codes ending in 0: 1 is the placeholder (the
-; argument), below the first pair code a character (CHARMAP), from it a
-; pair of codes, expanded from a stack. Uses $0-$15.
+; Text: DECODE appends message $0,$1 to the sink ($16,$17 = where,
+; $18,$19 = its end). build.py (message_symbols, encode_messages) has the
+; format: a message is codes ending in 0. 1-&HBF: a symbol from the table
+; (VSYMT); &HC0-&HEF and the next byte: the symbol (code-&HC0)*256+byte;
+; &HF0-&HFF: a phrase, the (code-&HEE) symbols at the address in the next
+; two bytes. A symbol below &H100 is a character (1 the placeholder, 2 no
+; space before the next word); otherwise its bits 0-11 are a word's number
+; + &H100 in the dictionary and bits 12-13 its case. A space goes before a
+; word or the placeholder when the symbol before was one, or . , ; : ! ?
+; Keeps $4-$7 (where), $24 (symbols left of a phrase), $25 (a space due).
+; Uses $0-$15 and $24-$29.
 ;---------------------------------------------------------------
 DECODE:	LD	$2,$0
 	AN	$2,&H07		;which of its group of 8
@@ -672,67 +679,249 @@ DECODE:	LD	$2,$0
 	LDW	$4,($4)
 DC1:	ANC	$2,$2
 	JR	Z,DC3
-DC2:	LD	$0,($4)
+DC2:	LD	$0,($4)		;past a message
 	ADW	$4,$30
 	ANC	$0,$0
-	JR	NZ,DC2
-	SB	$2,$30
+	JR	Z,DC2E
+	SBC	$0,&HC0
+	JR	C,DC2
+	ADW	$4,$30
+	SBC	$0,&HF0
+	JR	C,DC2
+	ADW	$4,$30
+	JR	DC2
+DC2E:	SB	$2,$30
 	JR	DC1
-DC3:	LDW	$6,DSTK
-	LDW	$8,VFIRST
-	LD	$8,($8)
-	LDW	$10,VPAIRS
-	LDW	$10,($10)
-	LDW	$12,VCHARMAP
-	LDW	$12,($12)
+DC3:	LD	$24,$31		;not in a phrase
+	LD	$25,$31		;no space before the first word
 DC4:	LD	$0,($4)
 	ADW	$4,$30
 	ANC	$0,$0
 	RTN	Z
-	ST	$0,($6)
-	ADW	$6,$30
-DC5:	LDW	$14,DSTK	;the stack empty: the next code
-	SBCW	$6,$14
-	JR	Z,DC4
-	SBW	$6,$30
-	LD	$0,($6)
-	SBC	$0,$8
+	SBC	$0,&HF0
+	JR	C,DC5
+	SB	$0,&HEE		;a phrase
+	LD	$24,$0
+	LDW	$0,($4)
+	ADW	$4,$30
+	ADW	$4,$30
+	LDW	$6,$4
+	LDW	$4,$0
+	JR	DC4
+DC5:	SBC	$0,&HC0
 	JR	C,DC6
-	SB	$0,$8		;a pair: push its second code, then its first
-	LD	$1,$31
+	SB	$0,&HC0		;a symbol in two bytes
+	LD	$1,$0
+	LD	$0,($4)
+	ADW	$4,$30
+	JR	DC7
+DC6:	LD	$1,$31		;in one: from the table
 	ADW	$0,$0
-	ADW	$0,$10
-	LD	$14,($0)
-	ADW	$0,$30
-	LD	$15,($0)
-	ST	$15,($6)
-	ADW	$6,$30
-	ST	$14,($6)
-	ADW	$6,$30
-	JR	DC5
-DC6:	SBC	$0,$30
-	JR	Z,DC8
-	SB	$0,&H02		;a character
-	LD	$1,$31
-	ADW	$0,$12
-	LD	$0,($0)
-	SBCW	$16,$18
-	JR	NC,DC5
-	ST	$0,($16)
-	ADW	$16,$30
-	JR	DC5
-DC8:	LDW	$0,ARGP		;the placeholder: the argument
+	LDW	$2,VSYMT
+	LDW	$2,($2)
+	ADW	$0,$2
+	LDW	$0,($0)
+DC7:	CAL	SYMOUT
+	ANC	$24,$24
+	JR	Z,DC4
+	SB	$24,$30
+	JR	NZ,DC4
+	LDW	$4,$6		;the phrase done
+	JR	DC4
+
+; SYMOUT: symbol $0,$1 to the sink
+SYMOUT:	ANC	$1,$1
+	JR	NZ,SO4
+	SBC	$0,$30
+	JR	Z,SO3
+	SBC	$0,&H02
+	JR	Z,SO2
+	CAL	PUTC		;a character
+	LDW	$2,SPACERS
+SO1:	LD	$1,($2)
+	ADW	$2,$30
+	ANC	$1,$1
+	JR	Z,SO2
+	SBC	$1,$0
+	JR	NZ,SO1
+	LD	$25,$30
+	RTN
+SO2:	LD	$25,$31
+	RTN
+SPACERS:DB	&H2E,&H2C,&H3B,&H3A,&H21,&H3F,0	;. , ; : ! ?
+SO3:	CAL	SPC		;the placeholder: the argument
+	LDW	$0,ARGP
 	LDW	$0,($0)
 	LDW	$2,ARGB
-DC9:	SBCW	$2,$0
-	JR	NC,DC5
+SO3A:	SBCW	$2,$0
+	JR	NC,SOA
 	LD	$14,($2)
 	ADW	$2,$30
 	SBCW	$16,$18
-	JR	NC,DC9
+	JR	NC,SO3A
 	ST	$14,($16)
 	ADW	$16,$30
-	JR	DC9
+	JR	SO3A
+SO4:	LD	$15,$1		;a word: its case
+	BID	$15
+	BID	$15
+	BID	$15
+	BID	$15
+	AN	$1,&H0F
+	SB	$1,$30
+	LDW	$10,$0		;its number
+	CAL	SPC
+	LD	$14,$10
+	AN	$14,&H07	;its place in its group of 8
+	AN	$10,&HF8
+	LDW	$8,$10		;the group's index entry
+	BIDW	$9
+	BIDW	$9
+	LDW	$0,VWIDX
+	LDW	$0,($0)
+	ADW	$8,$0
+	LDW	$8,($8)
+	LDW	$12,WBUF	;note each entry up to the word: shared, where
+SO6:	LD	$0,($8)
+	ADW	$8,$30
+	LD	$1,$0
+	AN	$0,&H07
+	ST	$0,($12)
+	ADW	$12,$30
+	STW	$8,($12)
+	ADW	$12,$30
+	ADW	$12,$30
+	ANC	$14,$14
+	JR	Z,SO7B
+SO6A:	LD	$0,($8)		;past its codes
+	ADW	$8,$30
+	ANC	$0,&H80
+	JR	Z,SO6A
+	LDW	$2,VNVOC	;and its meanings, if any
+	LDW	$2,($2)
+	SBCW	$10,$2
+	JR	NC,SO7
+	LD	$0,$1
+	BID	$0
+	BID	$0
+	BID	$0
+	BID	$0
+	BID	$0
+	BID	$0
+	AD	$0,$30
+	CAL	SKIPM
+SO7:	ADW	$10,$30
+	SB	$14,$30
+	JR	SO6
+SO7B:	LD	$0,&H20		;back: mark (bit 7) each entry that shares fewer
+	LDW	$2,$12		;letters than all after it
+SO7C:	SBW	$2,$30
+	SBW	$2,$30
+	SBW	$2,$30
+	LD	$1,($2)
+	SBC	$1,$0
+	JR	NC,SO7D
+	LD	$0,$1
+	OR	$1,&H80
+	ST	$1,($2)
+SO7D:	ANC	$0,$0
+	JR	NZ,SO7C
+	LDW	$10,WBUF	;forward: expand the marked ones
+SO7E:	SBCW	$10,$12
+	JR	NC,SO8
+	LD	$0,($10)
+	ADW	$10,$30
+	LDW	$8,($10)
+	ADW	$10,$30
+	ADW	$10,$30
+	ANC	$0,&H80
+	JR	Z,SO7E
+	AN	$0,&H7F
+	LD	$1,$31
+	LDW	$2,CURB
+	ADW	$2,$0
+	CAL	LETTERS
+	JR	SO7E
+SO8:	LDW	$12,CURB	;the word, in its case
+SO9:	SBCW	$12,$2
+	JR	NC,SOA
+	LD	$0,($12)
+	ADW	$12,$30
+	ANC	$15,$15
+	JR	Z,SOB
+	SBC	$0,&H61
+	JR	C,SO9A
+	SBC	$0,&H7B
+	JR	NC,SO9A
+	AN	$0,&HDF
+SO9A:	SBC	$15,$30
+	JR	NZ,SOB
+	LD	$15,$31		;a capital: only the first letter
+SOB:	CAL	PUTC
+	JR	SO9
+SOA:	LD	$25,$30		;a space before the next word
+	RTN
+; SPC: a space to the sink if one is due; PUTC: character $0
+SPC:	ANC	$25,$25
+	RTN	Z
+	LD	$0,&H20
+PUTC:	SBCW	$16,$18
+	RTN	NC
+	ST	$0,($16)
+	ADW	$16,$30
+	RTN
+
+;LETTERS: the codes of a word from $8,$9 (up to the one with bit 7) as
+; letters to $2,$3: each code's DTAB entry is a character and 0, or a pair
+; of codes; a pair's second code waits on a stack (0 at its bottom) while
+; its first is expanded. Uses $0,$1 and $26-$29.
+LETTERS:LDW	$28,VDTAB
+	LDW	$28,($28)
+	LDW	$26,DSTK
+LT0:	LD	$0,($8)
+	ADW	$8,$30
+	ST	$31,($26)	;the stack's bottom
+	ADW	$26,$30
+	AN	$0,&H7F
+LT1:	LD	$1,$31
+	ADW	$0,$0
+	ADW	$0,$28
+	LDW	$0,($0)
+	ANC	$1,$1
+	JR	Z,LT2
+	ST	$1,($26)	;a pair: its second code waits
+	ADW	$26,$30
+	JR	LT1
+LT2:	ST	$0,($2)		;a character
+	ADW	$2,$30
+	SBW	$26,$30
+	LD	$0,($26)
+	ANC	$0,$0
+	JR	NZ,LT1
+	SBW	$8,$30		;was that the last code?
+	LD	$0,($8)
+	ADW	$8,$30
+	ANC	$0,&H80
+	JR	Z,LT0
+	RTN
+
+; SKIPM: $8,$9 past $0 meanings (build.py, encode_meanings). Uses $1,
+; $26, $27.
+SKIPM:	LD	$1,($8)
+	ADW	$8,$30
+	SBC	$1,&HF5
+	JR	NZ,SM1
+	LD	$26,($8)	;scenery: its count and rooms
+	LD	$27,$31
+	ADW	$8,$26
+	ADW	$8,$30
+	JR	SM2
+SM1:	SBC	$1,&HF6
+	JR	NZ,SM2
+	ADW	$8,$30
+SM2:	SB	$0,$30
+	JR	NZ,SKIPM
+	RTN
 
 ; sinks: the line, the argument, the prefix
 SINKL:	LDW	$16,LINEP
@@ -1058,28 +1247,19 @@ N_NMEAN:LDDW	$1,(iz-$30)
 	RTN
 ; MPTR: pop i and e; $4,$5 = meaning i's byte, $0 = the byte
 MPTR:	LDDW	$3,(iz-$30)	;i
-	LDDW	$5,(iz-$30)	;e
-	ADW	$4,$30
-MP1:	LD	$0,($4)		;the letters, the last with bit 7
-	ADW	$4,$30
+	LDDW	$9,(iz-$30)	;e
+	ADW	$8,$30
+MP1:	LD	$0,($8)		;the letters' codes, the last with bit 7
+	ADW	$8,$30
 	ANC	$0,&H80
 	JR	Z,MP1
-MP2:	LD	$0,($4)
-	ANC	$2,$2
-	RTN	Z
-	ADW	$4,$30
-	SBC	$0,&HF5
-	JR	NZ,MP3
-	LD	$0,($4)		;scenery: its count and rooms
-	LD	$1,$31
-	ADW	$4,$0
-	ADW	$4,$30
-	JR	MP4
-MP3:	SBC	$0,&HF6
-	JR	NZ,MP4
-	ADW	$4,$30
-MP4:	SB	$2,$30
-	JR	MP2
+	LD	$0,$2
+	ANC	$0,$0
+	JR	Z,MP2
+	CAL	SKIPM
+MP2:	LDW	$4,$8
+	LD	$0,($8)
+	RTN
 N_MKIND:CAL	MPTR
 	LD	$1,$31
 	SBC	$0,&H48
@@ -1323,6 +1503,7 @@ LK4:	ADW	$4,$30
 	ADW	$4,$30
 	ADW	$4,$30
 	LDW	$10,($4)	;... up to here
+	LD	$17,$31		;m: the word's letters the last entry expanded starts with
 LK5:	SBCW	$8,$10
 	JR	NC,LK0
 	LDW	$24,$8		;the entry
@@ -1343,54 +1524,51 @@ LK5:	SBCW	$8,$10
 	BID	$16
 	BID	$16
 	AD	$16,$30
-	LDW	$4,CURB		;the rest of the word after the shared letters
+	SBC	$17,$14		;(the entries are in order) the whole word matched: expand
+	JR	Z,LK6
+	ANC	$12,$12		;none shared: expand
+	JR	Z,LK6
+	SBC	$12,$17
+	JR	Z,LK6
+	JR	NC,LKS		;shares more: it differs where the last did
+	SBC	$12,&H07	;shares fewer: past the word (unless 7 = 7 or more)
+	JR	NZ,LK0
+LK6:	LDW	$2,CURB		;the rest of the word after the shared letters
 	LD	$0,$12
 	LD	$1,$31
-	ADW	$4,$0
-LK6:	LD	$0,($8)
-	ADW	$8,$30
-	LD	$1,$0
-	AN	$1,&H7F
-	ST	$1,($4)
-	ADW	$4,$30
-	AD	$12,$30
-	ANC	$0,&H80
-	JR	Z,LK6
-	SBC	$14,$12		;n <= the length?
-	JR	Z,LK7
-	JR	NC,LK9
-LK7:	LD	$0,$12		;n >= the length - left off?
-	SB	$0,$13
-	SBC	$14,$0
-	JR	C,LK9
-	LDW	$4,WBUF		;the first n letters the same?
+	ADW	$2,$0
+	CAL	LETTERS
+	LDW	$0,CURB		;the entry's length
+	SBW	$2,$0
+	LD	$12,$2
+	LD	$17,$31		;m
+	LDW	$4,WBUF
 	LDW	$6,CURB
-	LD	$2,$14
-LK8:	LD	$0,($4)
+LK7:	SBC	$17,$14
+	JR	Z,LK8
+	SBC	$17,$12
+	JR	Z,LK9		;the entry is shorter than the word
+	LD	$0,($4)
 	LD	$1,($6)
 	SBC	$0,$1
+	JR	C,LK0		;the entry is past the word
 	JR	NZ,LK9
 	ADW	$4,$30
 	ADW	$6,$30
-	SB	$2,$30
-	JR	NZ,LK8
+	AD	$17,$30
+	JR	LK7
+LK8:	LD	$0,$12		;all the word's letters: n >= the length - left off?
+	SB	$0,$13
+	SBC	$14,$0
+	JR	C,LK9
 	LDW	$0,$24		;found
 	RTN
-LK9:	LD	$0,($8)		;skip the meanings
-	SBC	$0,&HF5
-	JR	NZ,LKA
+LKS:	LD	$0,($8)		;past its letters' codes
 	ADW	$8,$30
-	LD	$0,($8)
-	LD	$1,$31
-	ADW	$8,$0
-	ADW	$8,$30
-	JR	LKB
-LKA:	SBC	$0,&HF6
-	JR	NZ,LKC
-	ADW	$8,$30
-LKC:	ADW	$8,$30
-LKB:	SB	$16,$30
-	JR	NZ,LK9
+	ANC	$0,&H80
+	JR	Z,LKS
+LK9:	LD	$0,$16		;past the meanings
+	CAL	SKIPM
 	JR	LK5
 LK0:	XRW	$0,$0
 	RTN

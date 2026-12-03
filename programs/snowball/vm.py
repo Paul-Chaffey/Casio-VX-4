@@ -32,7 +32,7 @@ class VM:
         self.base = b
         h = lambda i: self.m[b + 2 + 2 * i] | self.m[b + 3 + 2 * i] << 8
         (self.globals, self.state, self.state_end, self.functab, self.nfuncs, self.f_restart, self.f_input,
-         self.f_prompt, self.charmap, self.pairs, self.firstpair, self.msgidx, self.msgs, self.vocidx,
+         self.f_prompt, self.symt, self.widx, self.nvoc, self.msgidx, self.dtab, self.vocidx,
          self.pins, self.store, self.rng_slot, self.nmsgs, self.work, self.worksize) = [h(i) for i in range(20)]
         ops = sym["OPCODES"]
         self.op = {v: k for k, v in ops.items()}
@@ -63,32 +63,117 @@ class VM:
 
     # -- text
     def text(self, n, filled):
-        """Decode message n: the pairs expand from a stack, 1 is the placeholder."""
+        """Decode message n (build.py: message_symbols, encode_messages)."""
         p = self.rw(self.msgidx + 2 * (n // 8))
         for _ in range(n % 8):
             while self.m[p]:
-                p += 1
+                p += 3 if self.m[p] >= 0xF0 else 2 if self.m[p] >= 0xC0 else 1
             p += 1
         out = []
+        sp = False
+        count = back = 0
         while True:
             c = self.m[p]
             p += 1
             if c == 0:
+                assert not count
                 break
-            stack = [c]
-            while stack:
-                c = stack.pop()
-                if c >= self.firstpair:
-                    q = self.pairs + 2 * (c - self.firstpair)
-                    stack.append(self.m[q + 1])
-                    stack.append(self.m[q])
-                elif c == 1:
-                    if not filled:
-                        raise RuntimeError("message %d has a placeholder but no argument" % n)
-                    out.append(self.arg)
-                else:
-                    out.append(chr(self.m[self.charmap + c - 2]))
+            if c >= 0xF0:                       # a phrase
+                count, back, p = c - 0xEE, p + 2, self.rw(p)
+                continue
+            if c >= 0xC0:
+                v = (c - 0xC0) << 8 | self.m[p]
+                p += 1
+            else:
+                v = self.rw(self.symt + 2 * c)
+            if v >= 0x100:                      # a word
+                if sp:
+                    out.append(" ")
+                w = self.word((v & 0xFFF) - 0x100)
+                case = v >> 12
+                if case == 1:
+                    w = w[0].upper() + w[1:]
+                elif case == 2:
+                    w = w.upper()
+                out.append(w)
+                sp = True
+            elif v == 1:                        # the placeholder
+                if not filled:
+                    raise RuntimeError("message %d has a placeholder but no argument" % n)
+                if sp:
+                    out.append(" ")
+                out.append(self.arg)
+                sp = True
+            elif v == 2:                        # no space before the next word
+                sp = False
+            else:
+                out.append(chr(v))
+                sp = chr(v) in ".,;:!?"
+            if count:
+                count -= 1
+                if not count:
+                    p = back
         return "".join(out)
+
+    def letters(self, a, word):
+        """The codes of a word's rest from a into word; returns where they end."""
+        while True:
+            c = self.m[a]
+            a += 1
+            stack = [c & 0x7F]
+            while stack:
+                x = stack.pop()
+                q = self.dtab + 2 * x
+                if self.m[q + 1]:
+                    stack += [self.m[q + 1], self.m[q]]
+                else:
+                    word.append(self.m[q])
+            if c & 0x80:
+                return a
+
+    def word(self, n):
+        """Word n of the dictionary (build.py: encode_dictionary). The entries
+        from the index point up to it are noted, and only those whose letters
+        the word shares are expanded: an entry whose shared count is below
+        every later one's."""
+        a = self.rw(self.widx + 2 * (n // 8))
+        k = n - n % 8
+        chain = []
+        while True:
+            hdr = self.m[a]
+            chain.append([hdr & 7, a + 1, False])
+            if k == n:
+                break
+            a = self.skip_codes(a + 1)
+            if k < self.nvoc:
+                a = self.skip_meanings(a, (hdr >> 6) + 1)
+            k += 1
+        need = 32
+        for e in reversed(chain):
+            if e[0] < need:
+                e[2] = True
+                need = e[0]
+        word = bytearray()
+        for shared, p, use in chain:
+            if use:
+                del word[shared:]
+                self.letters(p, word)
+        return word.decode("ascii")
+
+    def skip_codes(self, a):
+        while not self.m[a] & 0x80:
+            a += 1
+        return a + 1
+
+    def skip_meanings(self, a, count):
+        for _ in range(count):
+            if self.m[a] == 0xF5:
+                a += 2 + self.m[a + 1]
+            elif self.m[a] == 0xF6:
+                a += 2
+            else:
+                a += 1
+        return a
 
     def endline(self):
         if not self.line:
@@ -133,6 +218,10 @@ class VM:
 
     # -- the vocabulary search (as VM.S does it)
     def lookup(self, start, length):
+        """The entry for the word in its first letter's group (as VM.S does
+        it). The entries are in order: only those that can be the word are
+        expanded, and the search stops once past it. m = how many of the
+        word's letters the last expanded entry starts with."""
         w = bytes(c + 32 if 65 <= c <= 90 else c for c in self.input[start:start + length])
         if not w:
             return 0
@@ -146,27 +235,29 @@ class VM:
         else:
             return 0
         word = bytearray()
+        m = 0
         while a < end:
             entry = a
             hdr = self.m[a]
             a += 1
             shared, drop, count = hdr & 7, (hdr >> 3) & 7, (hdr >> 6) + 1
+            if m != len(w) and shared:
+                if shared < m and shared < 7:   # (7 = 7 or more)
+                    return 0                    # past it
+                if shared > m:                  # differs where the last one did
+                    a = self.skip_meanings(self.skip_codes(a), count)
+                    continue
             del word[shared:]
-            while True:
-                c = self.m[a]
-                a += 1
-                word.append(c & 0x7F)
-                if c & 0x80:
-                    break
-            if len(word) - drop <= len(w) <= len(word) and bytes(word[:len(w)]) == w:
+            a = self.letters(a, word)
+            m = 0
+            while m < len(w) and m < len(word) and word[m] == w[m]:
+                m += 1
+            if m < len(w) and m < len(word):
+                if w[m] < word[m]:
+                    return 0                    # past it
+            elif m == len(w) and len(word) - drop <= len(w):
                 return entry
-            for _ in range(count):              # skip the meanings
-                if self.m[a] == 0xF5:
-                    a += 2 + self.m[a + 1]
-                elif self.m[a] == 0xF6:
-                    a += 2
-                else:
-                    a += 1
+            a = self.skip_meanings(a, count)
         return 0
 
     # -- natives

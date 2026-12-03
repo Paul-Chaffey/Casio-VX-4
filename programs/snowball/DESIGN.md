@@ -60,15 +60,16 @@ code ("hard natives").
 ## The image (`build.py`)
 
 The image is laid out at a fixed address chosen by `vmbuild.ts`. The current
-build is 37,668 bytes:
+build is 33,154 bytes (37,668 before the text was compressed the Level 9 way,
+on 3 December 2026):
 
 | Part | Bytes | Notes |
 |---|---|---|
 | Game state | 547 | The `s_` variables, in one block |
 | Tables | 1,785 | Rooms and exits, object definitions and starts, robot route, containers, scoring |
 | Bytecode | 9,286 | 107 functions |
-| Text | 18,741 | 657 messages, compressed |
-| Vocabulary | 6,791 | 1,049 entries |
+| Text | 11,409 | 657 messages as word numbers, with their tables (was 18,741, byte pairs) |
+| Dictionary | 9,609 | The 1,049 vocabulary entries and the 994 words only the text uses (was 6,791, vocabulary only) |
 
 A work area (448 bytes of arrays that start at zero and aren't saved) goes in
 the borrowed RAM, not the image.
@@ -91,31 +92,57 @@ opcode numbers in `build.py` are the contract between `build.py`, `vm.py` and
 
 ### Text
 
-Messages are byte-pair encoded:
+As in Level 9's own games, a message is a list of words from one dictionary,
+shared with the parser, with the spaces between words implied
+(`message_symbols`, `encode_messages`):
 
-- Code 0 ends a message.
-- Code 1 is the placeholder: `{obj}`, `{n}` and so on are filled in by the
-  rules through the argument buffer.
-- Codes 2 up to 76 are the 75 characters used.
-- Codes 77–255 each stand for a pair of codes. There are 179 pairs.
+- **Symbols** are 16 bits. Below &H100 a symbol is a character: 1 is the
+  placeholder (`{obj}`, `{n}` and so on, filled in by the rules through the
+  argument buffer) and 2 means no space before the next word. From &H100,
+  bits 0–11 are a word's number + &H100 and bits 12–13 its case: as stored
+  (lower case), a capital first letter, or all capitals. Words of mixed case
+  (two of them) are spelt out letter by letter.
+- **Spaces:** one goes before a word or the placeholder when the symbol
+  before it in the message was one, or one of `. , ; : ! ?`. Other spaces are
+  characters (about 200 in all).
+- **Codes:** 0 ends a message. 1–&HBF stand for the 191 commonest symbols
+  (a table of 2 bytes each); &HC0–&HEF and the next byte for any symbol
+  ((code − &HC0) × 256 + byte). &HF0–&HFF are phrases: the next
+  (code − &HEE) symbols are the ones stored at the address in the next two
+  bytes, somewhere earlier in the text (177 of them).
+- Every 8th message's address is in an index; `DECODE` skips the rest by
+  their codes.
 
-The decoder (`DECODE`) expands pairs with a small stack, so it needs no
-recursion. The rules handle capitalisation, the "a, b and c" lists, and word
-wrap at 32 columns, all as in the remake.
+Raw, the text is 33,868 bytes. The byte pairs used until 3 December 2026
+made it 18,741, the words and phrases 11,409. The rules handle
+capitalisation, the "a, b and c" lists, and word wrap at 32 columns, all as
+in the remake.
 
-### Vocabulary
+### Dictionary
 
 The remake lists 2,636 abbreviations. Each is folded into its full word
-instead of being stored:
+instead of being stored. The text's own words follow the vocabulary in the
+same dictionary (`encode_dictionary`):
 
-- Entries are grouped by first letter and sorted.
+- Vocabulary entries are grouped by first letter and sorted, for the
+  parser. The text's 994 other words come after them, sorted.
 - A header byte gives:
-  - the number of letters shared with the previous word;
-  - how many letters may be left off the end;
-  - the number of meanings.
-- Then come the rest of the word (last letter with bit 7 set) and its
-  meaning bytes: a verb, a noun, a preposition, *then*, a filler, or scenery
-  with its rooms.
+  - the number of letters shared with the previous word (at most 7);
+  - for vocabulary entries, how many letters may be left off the end and
+    the number of meanings.
+- Then come the rest of the word in codes (the last with bit 7 set) and,
+  for vocabulary entries, the meaning bytes: a verb, a noun, a preposition,
+  *then*, a filler, or scenery with its rooms.
+- **The letters are byte-pair coded:** each code 1–127 is a character or a
+  pair of codes (`DTAB`, 256 bytes). That saves 2.4 KB. `LETTERS` expands
+  them, with a stack for the pairs' second halves.
+- **Every 8th word starts afresh** (shares no letters) and its address is in
+  an index (`WIDX`), so the decoder can find word *n*. It notes the entries
+  from there to the word and expands only those holding letters the word
+  shares.
+- **The parser's search** (`N_LOOKUP`) goes through the word's first-letter
+  group in order. It expands only an entry that can be the word (sharing as
+  many letters as matched so far), and stops once it is past the word.
 
 `build.py` checks that every string that can match is one of the remake's
 listed keys, with the same meanings.
@@ -155,8 +182,8 @@ listed keys, with the same meanings.
 | Range | What |
 |---|---|
 | &H1D00–&H3BFF | Borrowed while the game runs, from BASIC's work area (IOBF to P0). It holds the data and return stacks, the work arrays, the line, argument and prefix buffers, the input line, the decoder stack, the transcript (64 × 32), the RAM/OOPS/BEFORE slots, and the jump table. `INIT` checks that IOBF ≤ &H1D00 and P0 ≥ &H3C00, and otherwise shows `VARIABLE AREA TOO SMALL (BRK)`. |
-| &H43F0–&HD713 | The image. |
-| &HD720–&HECFF | `VM.S` (5,592 bytes), ending with the SAVE slot. |
+| &H53E0–&HD561 | The image. |
+| &HD570–&HECF7 | `VM.S` (6,024 bytes), ending with the SAVE slot. |
 
 - **Why borrow BASIC's work area:** it is the only large RAM nothing else
   uses while a machine-code program runs. The user's decision (2026-12-01)
@@ -210,13 +237,15 @@ always a build for play.
 | `pyrt.py --route` against `snowball_text --route` | The rules |
 | `vm.py --build --route` against the same | The compiler and the encodings |
 | `vmtest.ts --route` against the same | `VM.S` in the emulator; also the time each command takes |
+| `msgtest.ts` | Every message (`DECODE`) and 12,377 vocabulary searches (`N_LOOKUP`) on `VM.S`, against `vm.py` on the same image |
 | `uitest.ts` | Start-up, wrapping, scrolling limits and the more-above/below marks, typing, BS, EXE, and BRK and coming back |
 
 For the transcript comparisons, set `SNOWBALL_TEXT=remake` so the opening
 line is the remake's (`pyrt.CASIO_TEXT` holds this port's own text).
 
-Speed in the emulator: a median of 0.76 s per reply, 90% under 0.93 s, the
-slowest 1.8 s. On the VX-4 it feels the same.
+Speed in the emulator: a median of 0.86 s per reply, 90% under 1.2 s, the
+slowest 2.6 s. Before the text was compressed the Level 9 way it was 0.76 s,
+0.93 s and 1.8 s: finding words in the dictionary costs about 0.1 s a reply.
 
 ## Things that bit
 

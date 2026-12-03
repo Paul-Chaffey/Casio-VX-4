@@ -66,17 +66,17 @@ are kept.
 
 ## Memory
 
-The package is one 42.3 KB block, from &H43F0 to &HECFF, just under the
+The package is one 38.3 KB block, from &H53E0 to &HECFF, just under the
 monitor:
 
 | Address | What |
 |---|---|
 | &H1D00–&H3BFF | Borrowed while the game runs: BASIC's work area (IOBF to P0) holds its stacks, buffers, transcript and RAM/OOPS slots. |
-| &H43F0–&HD713 | The game image: rules as bytecode, compressed text, vocabulary, tables and the game state. |
-| &HD720–&HECFF | The interpreter (`VM.S`) and the SAVE slot. |
+| &H53E0–&HD561 | The game image: rules as bytecode, compressed text, the dictionary, tables and the game state. |
+| &HD570–&HECFF | The interpreter (`VM.S`) and the SAVE slot. |
 
-- **RAMTOP** is lowered to &H43EF, which leaves about 1.7 KB for BASIC
-  programs.
+- **RAMTOP** is lowered to &H53DF, which leaves about 5.7 KB for BASIC
+  programs (1.7 KB before the text was compressed the Level 9 way).
 - **BASIC's work area** must cover &H1D00–&H3BFF. With the default 8 KB
   (IOBF &H1CD0, P0 &H3CD0) it does. If it is too small, the game says
   `VARIABLE AREA TOO SMALL (BRK)` and changes nothing; enlarge it with
@@ -93,6 +93,7 @@ Needs `bun`, Python 3 and the emulator checkout next to this repository
 ```sh
 bun vmbuild.ts                 # SNOWBALL.BIN + SNOWBALL.json, and build/
 bun uitest.ts                  # screen, keys and scrolling in the emulator
+bun msgtest.ts                 # every message and the vocabulary search on VM.S
 python3 pyrt.py < cmds.txt     # the rules in plain Python
 python3 vm.py --build < cmds.txt                       # the Python model of the VM
 bun vmtest.ts < cmds.txt       # the real VM.S in the emulator (prints timings)
@@ -120,7 +121,7 @@ rewrites the package. Run `bun vmbuild.ts` again before installing.
 | `vm.py` | Reference model of the virtual machine, in Python |
 | `VM.S` | The virtual machine for the HD61700, with the screen and keyboard |
 | `vmbuild.ts` | Lays out and builds everything; writes the package |
-| `vmtest.ts`, `uitest.ts` | Tests in the headless emulator |
+| `vmtest.ts`, `uitest.ts`, `msgtest.ts` | Tests in the headless emulator |
 | `install.py` | Command-line installer (`vx4mon.install_package`) |
 | `SNOWBALL.BIN`, `SNOWBALL.json` | The package the GUI installs, and where it goes |
 

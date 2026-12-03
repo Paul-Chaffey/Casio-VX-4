@@ -4,9 +4,10 @@
     python3 build.py [--base 0x5000] [--route] [--store] [-o build/IMAGE.BIN]
 
 Compiles rules.py and natives.py (a small Python subset, see rules.py) to
-bytecode for a 16-bit stack machine, compresses the text (byte-pair
-encoding), encodes the vocabulary and the room/object tables, and lays it
-all out as one image at a fixed address. Writes the image and a JSON map of
+bytecode for a 16-bit stack machine, compresses the text (as Level 9 did:
+word numbers into a dictionary shared with the vocabulary, plus phrases),
+encodes the dictionary and the room/object tables, and lays it all out as
+one image at a fixed address. Writes the image and a JSON map of
 its layout (build/IMAGE.json: addresses, opcodes, natives) for the VM and tests.
 
 vm.py (a reference model in Python) and VM.S (the calculator) run it; the
@@ -96,44 +97,261 @@ def message_keys():
 
 
 def encode_text(t):
-    """A message as bytes: printable ASCII, \\n, and 1 for the {placeholder}."""
-    return re.sub(r"\{\w+\}", "\x01", t).encode("ascii")
+    """A message as text: printable ASCII, \n, and \x01 for the {placeholder}."""
+    return re.sub(r"\{\w+\}", "\x01", t)
 
 
-def compress(texts):
-    """Byte-pair encoding. Returns (charmap, pairs, first_pair_code, encoded texts).
+# ---------------------------------------------------------------- the dictionary and the text
+#
+# As in Level 9's own games, a message is a list of words from one
+# dictionary, the parser's vocabulary plus the words only the text uses,
+# with the spaces between them implied.
+#
+# Symbols (16 bits): below &H100 a character (1 = the placeholder, 2 = no
+# space before the next word or placeholder); otherwise bits 0-11 a word's
+# number + &H100 and bits 12-13 its case (0 as stored, 1 the first letter
+# a capital, 2 all capitals). A space goes before a word or the placeholder
+# when the symbol before it in the message was one, or one of . , ; : ! ?
+#
+# Codes in a message: 0 ends it; 1 to SYM1_LAST a symbol from the table
+# (the commonest ones); SYM2 to REF0-1 and the next byte a symbol
+# ((code - SYM2) * 256 + byte); REF0 to &HFF a phrase, the (code - REF0 +
+# 2) symbols stored at the address in the next two bytes (somewhere in an
+# earlier message, never another phrase).
 
-    Code 0 ends a message, 1 is the placeholder, 2.. are the characters in
-    charmap, and from first_pair_code up each code stands for a pair of codes."""
-    chars = sorted({b for t in texts for b in t if b != 1})
-    code = {c: 2 + i for i, c in enumerate(chars)}
-    data = [[code.get(b, 1) for b in t] for t in texts]
-    first = 2 + len(chars)
+SYM1_LAST, SYM2, REF0 = 0xBF, 0xC0, 0xF0
+NOSPACE, PLACEHOLDER = 2, 1
+WSTEP = 8                                        # the dictionary's index: every 8th word
+WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9'-]*")
+SPACERS = ".,;:!?"
+
+
+def word_case(w):
+    if w == w.lower():
+        return 0
+    if w == w[0].upper() + w[1:].lower():
+        return 1
+    if w == w.upper():
+        return 2
+    return None                                  # mixed: spelt out
+
+
+def vocab_entries():
+    """The vocabulary with the listed abbreviations folded into their full
+    words: [(word, minlen, meanings)], sorted (spelling, the dictionary's order).
+
+    A word of length n matches an entry when it is the entry's first n
+    letters and n is at least minlen; every string that can match is one of
+    the listed keys, with the same meanings (checked here)."""
+    raw = json.load(open(os.path.join(pyrt.DATA, "vocab.json")))
+    covered = set()
+    entries = []
+    for w in sorted(raw, key=lambda k: (-len(k), k)):
+        if w in covered:
+            continue
+        m = raw[w]
+        minlen = len(w)
+        while minlen > 1 and minlen > len(w) - 7 and raw.get(w[:minlen - 1]) == m:
+            minlen -= 1
+        for n in range(minlen, len(w) + 1):
+            covered.add(w[:n])
+        entries.append((w, minlen, m))
+    entries.sort()
+    for k, m in raw.items():
+        found = next((mm for w, minlen, mm in entries if w[0] == k[0] and minlen <= len(k) <= len(w)
+                      and w.startswith(k)), None)
+        assert found == m, ("vocabulary fold", k)
+    return entries
+
+
+def text_words(texts):
+    """The words of the text, lower case."""
+    return {m.group().lower() for t in texts for m in WORD_RE.finditer(t) if word_case(m.group()) is not None}
+
+
+def encode_dictionary(entries, extra):
+    """The vocabulary (entries) and then the words only the text uses (extra).
+
+    Vocabulary entries are grouped by first letter for the parser (VOCIDX).
+    Each holds a header byte: bits 0-2 the number of letters shared with the
+    word before (none for the first of a letter, nor for every WSTEP'th
+    word, where the text's index starts), bits 3-5 how many letters may be
+    left off the end, bits 6-7 the number of meanings less 1; then the rest
+    of the word in codes, the last with bit 7 set; then its meanings
+    (encode_meanings). The text's own words follow, the same but with only
+    the shared count in the header and no meanings.
+
+    The codes (1-127) are the letters' byte pairs: DTAB, two bytes per code,
+    holds either a pair of codes or a character and 0.
+
+    Returns (buckets {letter: [offset, end]}, bytes, offsets of every
+    WSTEP'th word, DTAB)."""
+    words = [(w, minlen, m) for w, minlen, m in entries] + [(w, None, None) for w in extra]
+    shares, rests = [], []
+    prev = ""
+    for i, (w, minlen, m) in enumerate(words):
+        assert len(w) < 32, w
+        if (m is not None and prev[:1] != w[:1]) or i == len(entries) or i % WSTEP == 0:
+            prev = ""
+        shared = 0
+        while shared < min(len(prev), len(w), 7) and prev[shared] == w[shared]:
+            shared += 1
+        assert shared < len(w), w
+        shares.append(shared)
+        rests.append(w[shared:])
+        prev = w
+    # byte pairs over the rests of the words
+    chars = sorted({c for r in rests for c in r})
+    code = {c: i + 1 for i, c in enumerate(chars)}
+    data = [[code[c] for c in r] for r in rests]
     pairs = []
-    while first + len(pairs) < 256:
+    while len(chars) + len(pairs) < 127:
         cnt = Counter()
         for d in data:
             for i in range(len(d) - 1):
                 cnt[(d[i], d[i + 1])] += 1
         if not cnt:
             break
-        (a, b), n = cnt.most_common(1)[0]
+        (x, y), n = cnt.most_common(1)[0]
         if n < 3:
             break
-        nxt = first + len(pairs)
-        pairs.append((a, b))
+        nxt = len(chars) + len(pairs) + 1
+        pairs.append((x, y))
         for d in data:
-            out = []
-            i = 0
+            o, i = [], 0
             while i < len(d):
-                if i < len(d) - 1 and d[i] == a and d[i + 1] == b:
-                    out.append(nxt)
+                if i < len(d) - 1 and d[i] == x and d[i + 1] == y:
+                    o.append(nxt)
                     i += 2
                 else:
-                    out.append(d[i])
+                    o.append(d[i])
                     i += 1
-            d[:] = out
-    return chars, pairs, first, data
+            d[:] = o
+    dtab = bytearray(256)
+    for c, i in code.items():
+        dtab[2 * i] = ord(c)
+    for i, (x, y) in enumerate(pairs):
+        dtab[2 * (len(chars) + 1 + i)] = x
+        dtab[2 * (len(chars) + 1 + i) + 1] = y
+    out = bytearray()
+    starts = []
+    buckets = {}
+    for i, (w, minlen, m) in enumerate(words):
+        if m is not None and w[0] not in buckets:
+            buckets[w[0]] = [len(out), None]
+        if i % WSTEP == 0:
+            starts.append(len(out))
+        rest = list(data[i])
+        rest[-1] |= 0x80
+        if m is None:
+            out.extend(bytes([shares[i]] + rest))
+        else:
+            drop = len(w) - minlen
+            assert drop < 8 and 1 <= len(m) <= 4, w
+            out.extend(bytes([shares[i] | drop << 3 | (len(m) - 1) << 6] + rest + encode_meanings(m)))
+            buckets[w[0]][1] = len(out)
+    return buckets, out, starts, bytes(dtab)
+
+
+def message_symbols(t, wordno):
+    """One message as symbols (see above)."""
+    out = []
+    sp = implied = False
+    i = 0
+
+    def spacey(j):
+        if j >= len(t):
+            return False
+        if t[j] == "\x01":
+            return True
+        m = WORD_RE.match(t, j)
+        return bool(m) and word_case(m.group()) is not None
+
+    while i < len(t):
+        c = t[i]
+        assert c != "\x02"
+        if c == " " and sp and spacey(i + 1):
+            implied = True
+            i += 1
+            continue
+        m = WORD_RE.match(t, i)
+        if c == "\x01" or (m and word_case(m.group()) is not None):
+            if sp and not implied:
+                out.append(NOSPACE)
+            if c == "\x01":
+                out.append(PLACEHOLDER)
+                i += 1
+            else:
+                w = m.group()
+                out.append(word_case(w) << 12 | (wordno[w.lower()] + 0x100))
+                i = m.end()
+            sp, implied = True, False
+        elif m:                                  # mixed case: letter by letter
+            out.extend(ord(ch) for ch in m.group())
+            sp = implied = False
+            i = m.end()
+        else:
+            out.append(ord(c))
+            sp, implied = c in SPACERS, False
+            i += 1
+    return out
+
+
+def encode_messages(syms, at):
+    """The messages' symbols as codes, with phrases (see above). at = where
+    the first message will be. Returns (table of the one-byte symbols,
+    [bytes of each message], the number of phrases)."""
+    freq = Counter(x for s in syms for x in s)
+    table = [x for x, _ in freq.most_common(SYM1_LAST)]
+    one = {x: i + 1 for i, x in enumerate(table)}
+    assert max(freq) < (REF0 - SYM2) * 256
+
+    def code(x):
+        return bytes([one[x]]) if x in one else bytes([SYM2 + (x >> 8), x & 0xFF])
+
+    nref = 0
+    runs = []                                    # stored runs of symbols: [address, [symbols], [their sizes]]
+    where = {}                                   # (symbol, symbol) -> [(run, index)]
+    out = []
+    p = at
+    for s in syms:
+        m = bytearray()
+        run = None
+        i = 0
+        while i < len(s):
+            best, bestgain = 0, 0
+            for r, j in where.get(tuple(s[i:i + 2]), ()):
+                addr, rs, sizes = runs[r]
+                n = 0
+                while n < REF0_MAX and i + n < len(s) and j + n < len(rs) and rs[j + n] == s[i + n]:
+                    n += 1
+                gain = sum(sizes[j:j + n]) - 3
+                if n >= 2 and gain > bestgain:
+                    best, bestgain, target = n, gain, addr + sum(sizes[:j])
+            if best:
+                m.extend([REF0 + best - 2, target & 0xFF, target >> 8])
+                nref += 1
+                run = None
+                i += best
+                continue
+            c = code(s[i])
+            if run is None:
+                runs.append([p + len(m), [], []])
+                run = len(runs) - 1
+            rs = runs[run]
+            if rs[1]:
+                where.setdefault((rs[1][-1], s[i]), []).append((run, len(rs[1]) - 1))
+            rs[1].append(s[i])
+            rs[2].append(len(c))
+            m.extend(c)
+            i += 1
+        m.append(0)
+        out.append(bytes(m))
+        p += len(m)
+    return table, out, nref
+
+
+REF0_MAX = 0x100 - REF0 + 1                      # the longest phrase
 
 
 # ---------------------------------------------------------------- vocabulary
@@ -164,50 +382,6 @@ def encode_meanings(ms):
         else:
             out.append(V_MENTION)
     return out
-
-
-def encode_vocab():
-    """Fold the listed abbreviations into their full words and encode the entries.
-
-    Entries are grouped by first letter and sorted. Each holds a header byte:
-    bits 0-2 the number of letters shared with the previous word in the group
-    (none for the first), bits 3-5 how many letters may be left off the end,
-    bits 6-7 the number of meanings less 1; then the rest of the word, its last
-    letter with bit 7 set; then its meanings (encode_meanings).
-    A word of length n matches when it is the entry's first n letters and n is
-    at least the entry's length minus that number; every string that can match
-    is one of the listed keys, with the same meanings (checked here)."""
-    raw = json.load(open(os.path.join(pyrt.DATA, "vocab.json")))
-    covered = set()
-    entries = []
-    for w in sorted(raw, key=lambda k: (-len(k), k)):
-        if w in covered:
-            continue
-        m = raw[w]
-        minlen = len(w)
-        while minlen > 1 and minlen > len(w) - 7 and raw.get(w[:minlen - 1]) == m:
-            minlen -= 1
-        for n in range(minlen, len(w) + 1):
-            covered.add(w[:n])
-        entries.append((w, minlen, m))
-    for k, m in raw.items():
-        found = next((mm for w, minlen, mm in sorted(entries) if w[0] == k[0] and minlen <= len(k) <= len(w)
-                      and w.startswith(k)), None)
-        assert found == m, ("vocabulary fold", k)
-    buckets = {}
-    for w, minlen, m in sorted(entries):
-        prev = buckets.get(w[0], ("", None))[0]
-        shared = 0
-        while shared < min(len(prev), len(w), 7) and prev[shared] == w[shared]:
-            shared += 1
-        drop = len(w) - minlen
-        assert drop < 8 and shared < len(w) and 1 <= len(m) <= 4, w
-        suffix = list(w[shared:].encode("ascii"))
-        suffix[-1] |= 0x80
-        b = bytes([shared | drop << 3 | (len(m) - 1) << 6] + suffix + encode_meanings(m))
-        old = buckets.get(w[0], ("", b""))[1] or b""
-        buckets[w[0]] = (w, old + b)
-    return {c: v[1] for c, v in buckets.items()}, len(entries)
 
 
 # ---------------------------------------------------------------- the compiler
@@ -906,44 +1080,59 @@ def build(base, route=False, store=False, bss=None):
         def here_():
             return p + len(r)
 
-        texts = [encode_text(pyrt.TEXT[k]) if k else b"" for k in keys]
-        charmap, pairs, firstpair, enc = compress(texts)
-        s["CHARMAP"] = here_()
-        r.extend(bytes(charmap))
-        s["PAIRS"] = here_()
-        for a, b in pairs:
-            r.extend([a, b])
+        texts = [encode_text(pyrt.TEXT[k]) if k else "" for k in keys]
+        entries = vocab_entries()
+        vwords = {w for w, _, _ in entries}
+        extra = sorted(text_words(texts) - vwords)
+        wordno = {w: i for i, (w, _, _) in enumerate(entries)}
+        wordno.update({w: len(entries) + i for i, w in enumerate(extra)})
+        syms = [message_symbols(t, wordno) for t in texts]
+        buckets, dictbytes, wstarts, dtab = encode_dictionary(entries, extra)
+        s["DTAB"] = here_()
+        r.extend(dtab)
+        nsym1 = SYM1_LAST
+        s["SYM1"] = here_()
+        r.extend(bytes(2 * nsym1))
+        s["WIDX"] = here_()
+        widx = len(r)
+        r.extend(bytes(2 * len(wstarts)))
         s["MSGIDX"] = here_()
         idx = len(r)
-        r.extend(bytes(2 * ((len(enc) + 7) // 8)))     # where every 8th message starts
+        r.extend(bytes(2 * ((len(texts) + 7) // 8)))     # where every 8th message starts
         s["MSGS"] = here_()
+        table, enc, s["NPHRASES"] = encode_messages(syms, here_())
+        for i, x in enumerate(table):
+            r[s["SYM1"] - p + 2 * i] = x & 0xFF
+            r[s["SYM1"] - p + 2 * i + 1] = x >> 8
         for i, d in enumerate(enc):
             if i % 8 == 0:
                 v = here_()
                 r[idx + 2 * (i // 8)] = v & 0xFF
                 r[idx + 2 * (i // 8) + 1] = v >> 8
-            r.extend(bytes(d) + b"\0")
-        s["TEXT_SIZE"] = here_() - s["CHARMAP"]
-        s["FIRSTPAIR"] = firstpair
-        s["NPAIRS"] = len(pairs)
-        s["NCHARS"] = len(charmap)
-        buckets, nentries = encode_vocab()
+            r.extend(d)
+        s["TEXT_SIZE"] = here_() - s["DTAB"]
+        s["NVOC"] = len(entries)
+        s["NWORDS"] = len(entries) + len(extra)
         firsts = sorted(buckets)
         s["VOCIDX"] = here_()
         r.append(len(firsts))
         vi = len(r)
         r.extend(bytes(3 * len(firsts) + 3))  # and a last entry (letter 0) holding the end
+        dstart = here_()
         for i, ch in enumerate(firsts):
-            v = here_()
+            v = dstart + buckets[ch][0]
             r[vi + 3 * i] = ord(ch)
             r[vi + 3 * i + 1] = v & 0xFF
             r[vi + 3 * i + 2] = v >> 8
-            r.extend(buckets[ch])
-        v = here_()
+        v = dstart + buckets[firsts[-1]][1]
         r[vi + 3 * len(firsts) + 1] = v & 0xFF
         r[vi + 3 * len(firsts) + 2] = v >> 8
+        for i, o in enumerate(wstarts):
+            r[widx + 2 * i] = (dstart + o) & 0xFF
+            r[widx + 2 * i + 1] = (dstart + o) >> 8
+        r.extend(dictbytes)
         s["VOCAB_SIZE"] = here_() - s["VOCIDX"]
-        s["VOCAB_ENTRIES"] = nentries
+        s["VOCAB_ENTRIES"] = len(entries)
         pins = [77, 4, 59, 179, 210, 128] if route else [-1] * 6
         s["PINS"] = here_()
         for v in pins:
@@ -973,7 +1162,7 @@ def build(base, route=False, store=False, bss=None):
 
     hdr = [sym["GLOBALS"], sym["STATE"], sym["STATE_END"], functab, len(names),
            funcno["restart"], funcno["input_line"], funcno["prompt"],
-           sym["CHARMAP"], sym["PAIRS"], sym["FIRSTPAIR"], sym["MSGIDX"], sym["MSGS"], sym["VOCIDX"],
+           sym["SYM1"] - 2, sym["WIDX"], sym["NVOC"], sym["MSGIDX"], sym["DTAB"], sym["VOCIDX"],
            sym["PINS"], 1 if store else 0, rng_slot, len(keys), work_base, worksize, funcno["resume"]]
     for i, v in enumerate(hdr):
         img[2 + 2 * i] = v & 0xFF
@@ -1004,7 +1193,8 @@ if __name__ == "__main__":
     h = lambda x: "&H%04X" % x
     print("image %d bytes at %s-%s, work area %d bytes after it" % (len(img), h(sym["BASE"]), h(sym["END"] - 1),
                                                                    sym["WORK_SIZE"]))
-    print("  state %d, tables %d, bytecode %d (%d functions), text %d (%d messages, %d pairs),"
-          " vocabulary %d (%d entries)" % (sym["STATE_END"] - sym["STATE"], sym["FUNCS"] - sym["STATE_END"],
-                                           sym["CODE_SIZE"], sym["NFUNCS"], sym["TEXT_SIZE"], sym["NMSGS"],
-                                           sym["NPAIRS"], sym["VOCAB_SIZE"], sym["VOCAB_ENTRIES"]))
+    print("  state %d, tables %d, bytecode %d (%d functions), text %d (%d messages, %d phrases),"
+          " dictionary %d (%d vocabulary entries, %d words in all)" % (
+              sym["STATE_END"] - sym["STATE"], sym["FUNCS"] - sym["STATE_END"], sym["CODE_SIZE"], sym["NFUNCS"],
+              sym["TEXT_SIZE"], sym["NMSGS"], sym["NPHRASES"], sym["VOCAB_SIZE"], sym["VOCAB_ENTRIES"],
+              sym["NWORDS"]))
