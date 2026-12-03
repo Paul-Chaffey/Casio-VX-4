@@ -56,8 +56,9 @@ const KEYCODE: Record<string, number> = {
   Y: 29, U: 30, I: 31, O: 32, P: 33, Z: 35, X: 36, C: 37, V: 38, B: 39, N: 40, M: 41, ',': 42, ' ': 44,
   '7': 63, '8': 64, '9': 65, '4': 68, '5': 69, '6': 70, '1': 73, '2': 74, '3': 75, '0': 78, '.': 79,
   EXE: 81, BS: 66, BRK: 67, UP: 8, DOWN: 9,
+  LOG: 51, MR: 57,      // beside the screen's top and bottom: scroll up and down too
 };
-const SPECIAL: Record<string, number> = { EXE: 1, BS: 2, BRK: 3, UP: 4, DOWN: 5 };
+const SPECIAL: Record<string, number> = { EXE: 1, BS: 2, BRK: 3, UP: 4, DOWN: 5, LOG: 4, MR: 5 };
 
 async function keyTable(): Promise<string> {
   const kb = await import(`${emuDir}/src/emulator/keyboard.ts`);

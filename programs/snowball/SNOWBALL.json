@@ -2,17 +2,17 @@
  "format": "vx4 machine code 1",
  "name": "Snowball",
  "description": "The Snowball text adventure (bytecode VM and game image)",
- "load": 17408,
- "size": 43264,
- "entry": 55088,
- "ramtop": 17407,
+ "load": 17392,
+ "size": 43272,
+ "entry": 55072,
+ "ramtop": 17391,
  "launcher": "P8",
  "variable_area": [
   7424,
   15360
  ],
  "save": {
-  "slot": 60124,
+  "slot": 60116,
   "size": 548,
   "format": "ca461ee4d8121d97"
  }

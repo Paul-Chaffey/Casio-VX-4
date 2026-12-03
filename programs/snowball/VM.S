@@ -1568,7 +1568,7 @@ DMARK:	LDW	$2,VIEWTOP	;markers
 	LD	$0,($2)
 	ANC	$0,$0
 	JR	Z,DW5
-	LDW	$8,&H12F6	;row 0, x = 186
+	LDW	$8,&H13B6	;row 1 (level with the log key), x = 186
 	LDW	$6,IUP
 	CAL	BLIT5
 DW5:	CAL	MAXTOP
@@ -1725,8 +1725,8 @@ BL1:	LD	$0,($6)
 	SB	$5,$30
 	JR	NZ,BL1
 	RTN
-IUP:	DB	&H08,&H18,&H38,&H18,&H08	;a small triangle up
-IDOWN:	DB	&H10,&H18,&H1C,&H18,&H10	;and down
+IUP:	DB	&H04,&H0C,&H1C,&H0C,&H04	;a small triangle up (dots 11-13: beside log)
+IDOWN:	DB	&H10,&H18,&H1C,&H18,&H10	;and down (dots 27-29: beside MR)
 
 ; calling the ROM (as the monitor does): it returns through &H5324
 ; (PST ua,&H55 / RTN). ROMC4: the routine in $4,$5 (CHRPAT takes $2).

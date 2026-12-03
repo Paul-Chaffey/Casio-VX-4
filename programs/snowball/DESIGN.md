@@ -136,12 +136,14 @@ listed keys, with the same meanings.
 - **Screen:** `DRAW` shows four rows from `VIEWTOP`: transcript rows, then
   the prompt row (`What now? ` + input + `_`). Characters are drawn with the
   ROM's font (CHRPAT &H0336) into the dot image, then shown with DOTDS
-  (&H930F), as the monitor does. Small ▲/▼ marks (columns 186–190, top and
-  bottom rows) show more above or below.
+  (&H930F), as the monitor does. Small ▲/▼ marks (columns 186–190; dots 11–13,
+  level with the log key, and 27–29, level with MR) show more above or
+  below. Rows hold 31 characters, so the marks never cover text.
 - **Keys:** `SCANKEY` reads the key matrix from `KEYTAB`. `vmbuild.ts` builds
   the table from the emulator's own key tables, sorted by key line so each
   line is read once. `WAITKEY` debounces and repeats held keys, which
-  scrolling needs.
+  scrolling needs. log and MR (beside the screen's right edge) give the
+  same codes as ↑ and ↓.
 - **Random numbers:** the remake's 32-bit generator (r × 1664525 + 1013904223), seeded at the start. A
   `--route` build pins the values to the winning route's.
 - **Leaving:** BRK goes back to BASIC through END's code (&H3523), as the
@@ -153,8 +155,8 @@ listed keys, with the same meanings.
 | Range | What |
 |---|---|
 | &H1D00–&H3BFF | Borrowed while the game runs, from BASIC's work area (IOBF to P0). It holds the data and return stacks, the work arrays, the line, argument and prefix buffers, the input line, the decoder stack, the transcript (64 × 32), the RAM/OOPS/BEFORE slots, and the jump table. `INIT` checks that IOBF ≤ &H1D00 and P0 ≥ &H3C00, and otherwise shows `VARIABLE AREA TOO SMALL (BRK)`. |
-| &H4400–&HD723 | The image. |
-| &HD730–&HECFF | `VM.S` (5,584 bytes), ending with the SAVE slot. |
+| &H43F0–&HD713 | The image. |
+| &HD720–&HECFF | `VM.S` (5,592 bytes), ending with the SAVE slot. |
 
 - **Why borrow BASIC's work area:** it is the only large RAM nothing else
   uses while a machine-code program runs. The user's decision (2026-12-01)

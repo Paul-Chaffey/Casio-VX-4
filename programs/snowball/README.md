@@ -41,12 +41,12 @@ in P8). The game starts where you left it last time.
 | A–Z, 0–9, space, `,` `.` | Type the command (up to 60 characters) |
 | BS | Rub out the last character |
 | EXE | Do the command |
-| ↑ / ↓ | Scroll the transcript one line (hold to repeat) |
+| ↑ / ↓, or **log** / **MR** | Scroll the transcript one line (hold to repeat). log and MR are the keys just right of the screen, beside the ▲ and ▼ |
 | BRK | Back to BASIC. The game carries on next time |
 
 The screen is one scrolling transcript ending in `What now? ` and what you
 are typing. After EXE, the view starts at your command so you can read the
-reply from the top. A small ▲ (top row) or ▼ (bottom row) at the right shows there
+reply from the top. A small ▲ (beside log) or ▼ (beside MR) at the right shows there
 is more text above or below. Typing any letter jumps back to the prompt. The last 64 lines
 are kept.
 
@@ -66,16 +66,16 @@ are kept.
 
 ## Memory
 
-The package is one 42.3 KB block, from &H4400 to &HECFF, just under the
+The package is one 42.3 KB block, from &H43F0 to &HECFF, just under the
 monitor:
 
 | Address | What |
 |---|---|
 | &H1D00–&H3BFF | Borrowed while the game runs: BASIC's work area (IOBF to P0) holds its stacks, buffers, transcript and RAM/OOPS slots. |
-| &H4400–&HD723 | The game image: rules as bytecode, compressed text, vocabulary, tables and the game state. |
-| &HD730–&HECFF | The interpreter (`VM.S`) and the SAVE slot. |
+| &H43F0–&HD713 | The game image: rules as bytecode, compressed text, vocabulary, tables and the game state. |
+| &HD720–&HECFF | The interpreter (`VM.S`) and the SAVE slot. |
 
-- **RAMTOP** is lowered to &H43FF, which leaves about 1.7 KB for BASIC
+- **RAMTOP** is lowered to &H43EF, which leaves about 1.7 KB for BASIC
   programs.
 - **BASIC's work area** must cover &H1D00–&H3BFF. With the default 8 KB
   (IOBF &H1CD0, P0 &H3CD0) it does. If it is too small, the game says

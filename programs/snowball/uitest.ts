@@ -54,7 +54,7 @@ function run(ms: number) {
 const CODE: Record<string, number> = {
   A: 14, S: 15, D: 16, F: 17, G: 18, H: 19, J: 20, K: 21, L: 22, Q: 24, W: 25, E: 26, R: 27, T: 28, Y: 29,
   U: 30, I: 31, O: 32, P: 33, Z: 35, X: 36, C: 37, V: 38, B: 39, N: 40, M: 41, ' ': 44,
-  EXE: 81, BS: 66, BRK: 67, UP: 8, DOWN: 9,
+  EXE: 81, BS: 66, BRK: 67, UP: 8, DOWN: 9, LOG: 51, MR: 57,
 };
 function press(k: string, hold = 60) {
   kb.setKeyCode1(CODE[k]!);
@@ -113,6 +113,18 @@ check('down at the end stays', v('VIEWTOP') === maxtop());
 picture('end');
 press('UP');
 check('up goes back one line', v('VIEWTOP') === maxtop() - 1);
+press('MR');
+check('MR scrolls down too', v('VIEWTOP') === maxtop());
+press('LOG');
+check('log scrolls up too', v('VIEWTOP') === maxtop() - 1);
+{ // the markers: up level with log (band 1, dots 11-13), down level with MR (band 3)
+  const cols = (band: number) => Array.from(sess.getMemory(0x123c + 192 * band + 186, 5));
+  const up = [0x04, 0x0c, 0x1c, 0x0c, 0x04], down = [0x10, 0x18, 0x1c, 0x18, 0x10];
+  check('the up marker beside log, the down marker beside MR',
+    cols(1).join() === up.join() && cols(3).join() === down.join() && cols(0).every(b => b === 0) && cols(2).every(b => b === 0),
+    [0, 1, 2, 3].map(b => cols(b).map(x => x.toString(16)).join(',')).join(' | '));
+  picture('markers');
+}
 type('PULL LEVR');
 check('typing goes to the prompt line', v('VIEWTOP') === maxtop() && v('INLEN') === 9, `input ${v('INLEN')}`);
 press('BS');
