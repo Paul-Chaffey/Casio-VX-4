@@ -16,16 +16,21 @@ the ROM. No on-calculator user interface beyond a status line.
   to &HECFF** (version 16 on). Phase 0 showed that this survives LOAD, RUN,
   NEW, CLEAR and power-off. Only All Reset undoes it. In three parts:
   - **the main part, &HF400–&HFFFF:** the entry (`JP MAIN` at &HF400),
-    the command loop, the commands, the status screen and the keys;
-  - **the work buffers, &HF280–&HF3FF:** the program name, the date and
-    time text, and the 256-byte request buffer at &HF300–&HF3FF;
-  - **the low part, from &HED00 up to the buffers:** the clock, the desk
-    clock and its fonts and names, and the wipe's SHOWX. `build.ts`
-    assembles once to size it, starts it on a 256-byte boundary and pads
-    from its end to the buffers, so the entry and the signature stay put.
-- **Both code parts are full** (v24: 5 bytes spare in the low part, 3 in the main; the breakdown
-  is in the next section). The low part can't grow downwards: Snowball's
-  package ends at &HECFF, just under it.
+    the command loop, the commands, the status screen (with the memory
+    bar and its S, B and M), the keys and the screen texts;
+  - **the work buffers, &HF280–&HF3FF:** the program name, the time and
+    date text, and the 256-byte request buffer at &HF300–&HF3FF;
+  - **the low part, from &HED00 up to the buffers:** the clock, the
+    status screen's short time and date (DTUPD, DTLINE), the desk clock
+    and its fonts and names, and the wipe's SHOWX. `build.ts` assembles
+    once to size it, starts it on a 256-byte boundary and pads from its
+    end to the buffers, so the entry and the signature stay put.
+- **Both code parts are full** (v24: 5 bytes spare in the low part, 3 in
+  the main; the breakdown is in the next section). The low part can't
+  grow downwards: Snowball's package sits just under it (&H53E0–&HECF7,
+  RAMTOP &H53DF), so a low part over 5 bytes longer would move the monitor down
+  to &HEC00 and onto Snowball. `build.ts` reports the spare bytes after
+  each build.
 - The code starts with a signature and version (`VXMON` + version, at
   &HF403), so the launcher (P9) can tell whether the monitor is installed.
 - **Earlier layouts:**
