@@ -25,6 +25,93 @@ the ROM. No on-calculator user interface beyond a status line.
 The sections below are kept as they were written at each milestone, so the
 early ones give the 2 KB addresses.
 
+## Memory breakdown (version 23, 2026-12-03)
+
+The monitor now takes **4,864 bytes at &HED00–&HFFFF** (RAMTOP &HECFF):
+a low part of 1,792 bytes at &HED00–&HF3FF and the main part of 3,072
+bytes at &HF400–&HFFFF. That is 4,478 bytes of code and data, 384 bytes of
+buffers and 4 spare. The sizes are taken from MON.LST (label to label).
+The low part can't grow downwards while Snowball ends at &HECFF.
+
+Low part (&HED00–&HF3FF):
+
+| Bytes | Item |
+|---:|---|
+| 90 | Desk clock control: start-up, PC request or key press wakes it |
+| 73 | 0B SETTIME |
+| 364 | Timekeeping: seconds tick, minute check, date roll-over, month lengths, the hourly wipe trigger |
+| 106 | Status screen's time line |
+| 281 | Big clock: builds the day, time and date text and sends the screen |
+| 36 | Clear the screen image (CLRW) |
+| 25 | Redraw only the menu arrow when it moves (MENUD) |
+| 198 | Big text: centring, double-size characters (CENTX, BIGTXT, DBLN, DBLT) |
+| 30 | "CLOCK NOT SET: CONNECT THE PC" |
+| 143 | Day and month names |
+| 60 | Wipe: one character cell at a time to the LCD (SHOWX) |
+| 384 | Buffers: program name, date and time text, the 256-byte request buffer (&HF280–&HF3FF) |
+| 2 | Spare |
+
+Main part (&HF400–&HFFFF):
+
+| Bytes | Item |
+|---:|---|
+| 11 | Header: entry jump, "VXMON" signature, version, build id |
+| 38 | State variables: flags, keys, clock, wipe column |
+| 53 | Start-up (MAIN) |
+| 223 | Command loop: receive a request, check its checksum, dispatch it, report errors |
+| 22 | 01 INFO |
+| 95 | 02 READ |
+| 80 | 03 WRITE |
+| 105 | 04 MOVE |
+| 92 | 05 CALL |
+| 39 | 06 QUIT, BRK exit, return to BASIC |
+| 123 | 07 RUN a program area |
+| 49 | 08 HELLO |
+| 110 | 0A SHOW |
+| 93 | Reply sender (REPLY) |
+| 53 | Events sent to the PC unasked (EVENT) |
+| 104 | Serial I/O: status, send and receive bytes, error clearing |
+| 60 | Serial port set-up (UINIT) |
+| 145 | Idle loop: waits for the PC, slow mode, key debounce (WAITA5) |
+| 83 | Keyboard scan (KEYS, KROW) |
+| 97 | Key actions: menu arrows, EXE, ^ (KACT) |
+| 36 | Beep |
+| 112 | Hourly wipe loop (WIPE) |
+| 75 | ROM-call trampolines |
+| 184 | Status gathering: free memory, program areas, battery, PC flag (STATE) |
+| 337 | Status screen drawing (DRAW) |
+| 31 | Screen start-up, character and digit output |
+| 8 | Screen-changed flag (SCRSET) |
+| 12 | One-character helpers (SPACE, ZERO) |
+| 20 | Bit-image copy (BLIT) |
+| 117 | Number formatting (SDIG, SNUM, DIVS) |
+| 96 | Memory gauge bar (GAUGE) |
+| 36 | Text drawing (TEXT) |
+| 167 | Program name from the first REM line (GETNAME) |
+| 47 | Screen messages |
+| 33 | Small digit font |
+| 84 | Icons: link, PC, memory, battery, dots, arrow |
+| 2 | Spare |
+
+By feature:
+
+| Bytes | Feature |
+|---:|---|
+| 1,321 | Desk clock and timekeeping |
+| 172 | Hourly wipe |
+| 1,248 | PC link: protocol, the 10 commands, serial I/O |
+| 1,185 | Status screen: gathering, drawing, gauge, names, icons, font |
+| 373 | Idle loop, keyboard, key actions, beep |
+| 177 | Header, variables, start-up, ROM calls |
+| 384 | Buffers |
+| 4 | Spare |
+| **4,864** | **Total** |
+
+If space is needed: the status screen is the largest part (the program-name
+reader, 167 bytes, and the gauge, 96 bytes, are optional); the day and
+month names (143) could be shortened; 04 MOVE (105) may no longer be
+needed by the PC side. The protocol and timekeeping are the core.
+
 ## Launch and exit
 
 **Program area P9 holds the launcher and installer**, a BASIC program:
