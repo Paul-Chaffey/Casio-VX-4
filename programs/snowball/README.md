@@ -22,10 +22,15 @@ the BASIC work area at its default 8 KB (see Memory below).
 3. A popup warns that this is a binary (machine-code) file and says how much
    memory it takes. Click **Yes**.
 4. Writing and checking it takes about 2 minutes. P8 then shows as
-   `SNOWBALL.BIN`.
+   `SNOWBALL.BIN` in the GUI, and as `Snowball` in the monitor's menu on
+   the calculator.
 
 **From the command line:** `python3 programs/snowball/install.py` does the
 same thing.
+
+P8 holds the launcher, a two-line BASIC program: `1 REM Snowball` (the REM
+is the name the monitor's menu shows) and `10 MODE110(54640)`, which starts
+the game's VM. The game itself sits above RAMTOP, out of BASIC's way.
 
 Installing again replaces the copy already there (the GUI says so first). A
 game saved with SAVE is lost when you do that, so keep it on the PC first
@@ -33,8 +38,10 @@ game saved with SAVE is lost when you do that, so keep it on the PC first
 
 ## Playing
 
-Leave the monitor with BRK, then press **S then 8** from CAL mode (or `RUN`
-in P8). The game starts where you left it last time.
+In the monitor, move the arrow to P8 with **←** / **→** (it shows
+`Snowball`) and press **EXE**. Or leave the monitor with BRK, then press
+**S then 8** from CAL mode (or `RUN` in P8). The game starts where you left
+it last time.
 
 | Key | What it does |
 |---|---|
