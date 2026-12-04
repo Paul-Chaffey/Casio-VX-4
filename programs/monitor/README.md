@@ -11,8 +11,10 @@ possible next phase. See [`DESIGN.md`](DESIGN.md) for how it works.
 1. Once (or after an All Reset): in BASIC mode select P9 with **S** then **9**,
    `LOAD "COM0:6,N,8,1,N,N,N,N,N"`, send the installer `MONINST.BAS`
    (`vx4_transfer.py send programs/monitor/MONINST.BAS`), and `RUN`. It lowers
-   RAMTOP to &HEDFF if needed, installs the monitor at &HEE00-&HFFFF (4.5 KB:
-   the clock, the text buffers, then the main part from &HF400) and starts it.
+   RAMTOP to &HEDFF if needed, installs the monitor at &HEE00-&HFFFF (4,608
+   bytes: the clock, the text buffers, then the main part from &HF400; 135 of
+   them spare) and starts it. Requests from the PC go through the ROM's line
+   buffer at &H1000, which is idle while the monitor runs.
    Then `vx4mon.py launcher` (or simply starting `vx4gui`) replaces the
    installer in P9 with the 2-line launcher `MON.BAS`, 91 bytes.
 2. From then on, start it with **S** then **9** from CAL mode, or type
@@ -87,8 +89,10 @@ VX-4 Monitor v25                             14:35   <- time
    copier and the new monitor) into BASIC's work area at &H1D00, checks it,
    and CALLs it: the copier puts the new monitor over the old one and starts
    it. Nothing else changes, except that BASIC's variables are lost. It
-   needs the new monitor to start at or above the old one (&HEE00), so it doesn't reach
-   down into what lies under the monitor.
+   needs the new monitor to start no lower than the old one, so it doesn't
+   reach down into what lies under the monitor. It never raises RAMTOP:
+   after an upgrade from v24 (which started at &HED00) RAMTOP stays &HECFF,
+   and &HED00-&HEDFF is free but unused.
 
 3. On the PC:
 
@@ -165,7 +169,7 @@ end to the same commands:
   first line, such as a REM title) and size. Click to select, double-click to
   run, right-click for Run / Save / Delete. Alt+0–9 also selects.
 - **Memory map.** All 64 KB: the ROM's system area, BASIC's work area (set by `CLEAR`), each program in its own
-  colour, the file areas, free space, and the monitor's 2 KB.
+  colour, the file areas, free space, and the monitor (4.5 KB at &HEE00).
 - **Files.** Select one or several files and press Enter (or *Load
   selected*): a plan assigns them to areas, filling empty ones first, and each
   assignment can be changed. If the plan needs more memory than is free, a popup
