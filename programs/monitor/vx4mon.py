@@ -481,7 +481,9 @@ def cmd_del(m, name, backup_dir, force=False):
     print(f"{name.upper()} is empty")
 
 
-MONITOR_LOW = 0xED00    # the monitor's lowest byte (build.ts): machine code must end below it
+# The monitor's lowest byte, as build.ts placed it (MONUPG.json): machine code must end below it
+with open(os.path.join(HERE, "MONUPG.json")) as _f:
+    MONITOR_LOW = json.load(_f)["load"]
 
 
 def read_package(path):

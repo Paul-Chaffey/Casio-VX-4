@@ -12,25 +12,31 @@ the ROM. No on-calculator user interface beyond a status line.
 
 ## Where it lives
 
-- **&HED00–&HFFFF (4,864 bytes), protected by lowering RAMTOP (&H18D1)
-  to &HECFF** (version 16 on). Phase 0 showed that this survives LOAD, RUN,
-  NEW, CLEAR and power-off. Only All Reset undoes it. In three parts:
+- **&HEE00–&HFFFF (4,608 bytes), protected by lowering RAMTOP (&H18D1)
+  to &HEDFF** (version 25; &HED00 from version 16). Phase 0 showed that
+  this survives LOAD, RUN, NEW, CLEAR and power-off. Only All Reset undoes
+  it. In three parts:
   - **the main part, &HF400–&HFFFF:** the entry (`JP MAIN` at &HF400),
     the command loop, the commands, the status screen (with the memory
     bar and its S, B and M), the keys and the screen texts;
-  - **the work buffers, &HF280–&HF3FF:** the program name, the time and
-    date text, and the 256-byte request buffer at &HF300–&HF3FF;
-  - **the low part, from &HED00 up to the buffers:** the clock, the
+  - **the text buffers, &HF380–&HF3FF:** the program name and the time
+    and date text;
+  - **the low part, from &HEE00 up to the buffers:** the clock, the
     status screen's short time and date (DTUPD, DTLINE), the desk clock
     and its fonts and names, and the wipe's SHOWX. `build.ts` assembles
     once to size it, starts it on a 256-byte boundary and pads from its
     end to the buffers, so the entry and the signature stay put.
-- **Both code parts are full** (v24: 5 bytes spare in the low part, 3 in
-  the main; the breakdown is in the next section). The low part can't
-  grow downwards: Snowball's package sits just under it (&H53E0–&HECF7,
-  RAMTOP &H53DF), so a low part over 5 bytes longer would move the monitor down
-  to &HEC00 and onto Snowball. `build.ts` reports the spare bytes after
-  each build.
+- **The request buffer is the ROM's line buffer at &H1000–&H10FF**
+  (version 25 on), not the monitor's own. BASIC builds a typed or LISTed
+  line there (tokenized), but nothing uses it while the monitor runs: the
+  monitor never returns into the line that started it (it leaves through
+  END's code, or RUN after its checks), and its ROM calls (the screen,
+  the font, the beeper) don't touch it. clocktest marks it and checks it
+  survives the screen copies, the font, the desk clock and the wipe.
+- **Spare:** 48 bytes in the low part, 87 in the main (v25). The low
+  part has to save another 208 bytes before the monitor could start at
+  &HEF00. Snowball's package still ends at &HECFF, so &HED00–&HEDFF is
+  free but unused until Snowball is rebuilt 256 bytes higher.
 - The code starts with a signature and version (`VXMON` + version, at
   &HF403), so the launcher (P9) can tell whether the monitor is installed.
 - **Earlier layouts:**
@@ -38,35 +44,39 @@ the ROM. No on-calculator user interface beyond a status line.
   - 3 KB at &HF400 with the buffers inside, the request buffer at
     &HFF00–&HFFFF (versions 8–14);
   - code at &HF400–&HFFFF with the buffers below it, RAMTOP &HF2BF
-    (version 15).
+    (version 15);
+  - &HED00–&HFFFF, the low part, the buffers with the 256-byte request
+    buffer at &HF300–&HF3FF, then the main part, RAMTOP &HECFF (versions
+    16–24).
 
 The sections below are kept as they were written at each milestone, so the
 early ones give the 2 KB addresses.
 
-## Memory breakdown (version 24, 2026-12-04)
+## Memory breakdown (version 25, 2026-12-04)
 
-The monitor now takes **4,864 bytes at &HED00–&HFFFF** (RAMTOP &HECFF):
-a low part of 1,792 bytes at &HED00–&HF3FF and the main part of 3,072
-bytes at &HF400–&HFFFF. That is 4,472 bytes of code and data, 384 bytes of
-buffers and 8 spare. The sizes are taken from MON.LST (label to label).
-The low part can't grow downwards while Snowball ends at &HECFF.
+The monitor now takes **4,608 bytes at &HEE00–&HFFFF** (RAMTOP &HEDFF):
+a low part of 1,536 bytes at &HEE00–&HF3FF and the main part of 3,072
+bytes at &HF400–&HFFFF. That is 4,345 bytes of code and data, 128 bytes of
+text buffers and 135 spare; the request buffer is the ROM's at &H1000. The
+sizes are taken from the symbol table (label to label). Version 24 took
+4,864 bytes (4,472 of code and data, 8 spare).
 
-Low part (&HED00–&HF3FF):
+Low part (&HEE00–&HF3FF):
 
 | Bytes | Item |
 |---:|---|
-| 90 | Desk clock control: start-up, PC request or key press wakes it |
+| 86 | Desk clock control: start-up, PC request or key press wakes it |
 | 73 | 0B SETTIME |
-| 364 | Timekeeping: seconds tick, minute check, date roll-over, month lengths, the hourly wipe trigger |
+| 348 | Timekeeping: seconds tick, minute check, date roll-over, month lengths, the hourly wipe trigger |
 | 158 | Status screen's short time and date at the right (DTUPD, DTLINE) |
-| 267 | Big clock: builds the day, time and date text and sends the screen |
+| 261 | Big clock: builds the day, time and date text and sends the screen |
 | 36 | Clear the screen image (CLRW) |
 | 14 | Clear bands 1-3 when the menu arrow moves (MENUD) |
 | 198 | Big text: centring, double-size characters (CENTX, BIGTXT, DBLN, DBLT) |
-| 143 | Day and month names |
+| 126 | Day and month names |
 | 60 | Wipe: one character cell at a time to the LCD (SHOWX) |
-| 384 | Buffers: program name, date and time text, the 256-byte request buffer (&HF280–&HF3FF) |
-| 5 | Spare |
+| 48 | Spare |
+| 128 | Buffers: program name, date and time text (&HF380–&HF3FF) |
 
 Main part (&HF400–&HFFFF):
 
@@ -75,7 +85,7 @@ Main part (&HF400–&HFFFF):
 | 11 | Header: entry jump, "VXMON" signature, version, build id |
 | 38 | State variables: flags, keys, clock, wipe column |
 | 53 | Start-up (MAIN) |
-| 223 | Command loop: receive a request, check its checksum, dispatch it, report errors |
+| 221 | Command loop: receive a request, check its checksum, dispatch it, report errors |
 | 22 | 01 INFO |
 | 95 | 02 READ |
 | 80 | 03 WRITE |
@@ -86,7 +96,7 @@ Main part (&HF400–&HFFFF):
 | 49 | 08 HELLO |
 | 110 | 0A SHOW |
 | 93 | Reply sender (REPLY) |
-| 53 | Events sent to the PC unasked (EVENT) |
+| 52 | Events sent to the PC unasked (EVENT) |
 | 104 | Serial I/O: status, send and receive bytes, error clearing |
 | 60 | Serial port set-up (UINIT) |
 | 145 | Idle loop: waits for the PC, slow mode, key debounce (WAITA5) |
@@ -94,40 +104,42 @@ Main part (&HF400–&HFFFF):
 | 97 | Key actions: menu arrows, EXE, ^ (KACT) |
 | 36 | Beep |
 | 112 | Hourly wipe loop (WIPE) |
-| 75 | ROM-call trampolines |
-| 184 | Status gathering: free memory, program areas, battery, PC flag (STATE) |
-| 343 | Status screen drawing (DRAW) |
-| 31 | Screen start-up, character and digit output |
+| 57 | ROM-call trampolines |
+| 180 | Status gathering: free memory, program areas, battery, PC flag (STATE) |
+| 226 | Status screen drawing (DRAW) |
+| 29 | Screen start-up, character and digit output |
 | 8 | Screen-changed flag (SCRSET) |
 | 12 | One-character helpers (SPACE, ZERO) |
-| 20 | Bit-image copy (BLIT) |
-| 117 | Number formatting (SDIG, SNUM, DIVS) |
-| 71 | Memory gauge bar, share of the 64 KB (GAUGE) |
+| 18 | Bit-image copy (BLIT) |
+| 87 | Band 0's icons and their table (ICONS, ICTAB) |
+| 109 | Number formatting (SDIG, SNUM, TNUM) |
+| 59 | Memory gauge bar, share of the 64 KB (GAUGE) |
 | 36 | Text drawing (TEXT) |
-| 167 | Program name from the first REM line (GETNAME) |
+| 161 | Program name from the first REM line (GETNAME) |
 | 56 | Screen messages (title, EXE to run, --:-- and --/--/--) |
 | 33 | Small digit font |
-| 93 | Icons: link, PC, memory, battery, dots, arrow, the bar's S, B and M |
-| 3 | Spare |
+| 94 | Icons: link, PC, memory, battery, dots, arrow, the bar's S, B and M |
+| 87 | Spare |
 
 By feature:
 
 | Bytes | Feature |
 |---:|---|
-| 1,329 | Desk clock and timekeeping |
+| 1,286 | Desk clock and timekeeping |
 | 172 | Hourly wipe |
-| 1,248 | PC link: protocol, the 10 commands, serial I/O |
-| 1,173 | Status screen: gathering, drawing, gauge, names, icons, font |
+| 1,245 | PC link: protocol, the 10 commands, serial I/O |
+| 1,110 | Status screen: gathering, drawing, icons, gauge, names, font |
 | 373 | Idle loop, keyboard, key actions, beep |
-| 177 | Header, variables, start-up, ROM calls |
-| 384 | Buffers |
-| 8 | Spare |
-| **4,864** | **Total** |
+| 159 | Header, variables, start-up, ROM calls |
+| 128 | Buffers |
+| 135 | Spare |
+| **4,608** | **Total** |
 
 If space is needed: the status screen is the largest part (the program-name
-reader, 167 bytes, and the gauge, 71 bytes, are optional); the day and
-month names (143) could be shortened; 04 MOVE (105) may no longer be
-needed by the PC side. The protocol and timekeeping are the core.
+reader, 161 bytes, and the gauge, 59 bytes, are optional); 04 MOVE (105)
+may no longer be needed by the PC side. The protocol and timekeeping are
+the core. Not done yet: pointing IZ at the variables for good (about 100
+bytes, but every ROM call and UART access would have to restore it).
 
 ## Launch and exit
 
@@ -559,6 +571,36 @@ Expected speed at 9600, at about 900 bytes/s after protocol overhead: Wumpus
 - **vx4gui:** on 03 it does what it does on connecting: HELLO with the low
   beep (which also sets the clock), the Casio logo and the credits, then
   reads the program areas and the screen again.
+
+## Version 25 (2026-12-04): 256 bytes smaller, the same features
+
+Ideas from shrinking Snowball, applied to the monitor. Nothing on the
+screen or the link changes; test, keytest and clocktest all pass.
+
+- **The request buffer moved to the ROM's line buffer at &H1000** (see
+  "Where it lives"): 256 bytes, so the monitor starts at &HEE00 and RAMTOP
+  is &HEDFF. clocktest checks that nothing the monitor calls writes there.
+- **Band 0's icons come from a table** (ICONS, ICTAB: x, width, picture,
+  and the flag that picks the second picture). The battery's low and ok
+  pictures sit one after the other, as do the PC's off and on. The bar's
+  end column moved into the M picture, so GAUGE draws only the steps.
+- **Numbers are converted as the ROM does** (&H0AB2): 16 rounds of
+  "double the BCD number, add the next bit" (ADBM, BIUW), then the digits
+  shifted out from the top (DIUM). No table of powers of ten, no
+  subtraction loop.
+- **Weekdays are stored without "DAY"** (MON, TUES, ...), added when the
+  desk clock writes the name. NTH goes straight on into COPYS.
+- **Fewer pointer loads:** PUTC writes through $12,$13 (`ST $0,($12)`), so
+  its callers no longer save and restore IX; the ROM-call trampolines share
+  one tail; 7 variable accesses use an offset from a variable IX already
+  points at (each commented with the base, e.g. `;DIRTY (IX on CLOCK)`);
+  4 JPs became JRs.
+- **build.ts stops on a label given twice:** the assembler silently keeps
+  one of them (a second `CS1` sent SETTIME into the wrong loop).
+- **clocktest:** the wipe check lets the column just right of the line be
+  part drawn; it used to depend on the old timing.
+- Looked at and left: no day or month names in the ROM; packing the names
+  5 bits a letter would save about 20 bytes after its decoder.
 
 ## Version 24 (2026-12-04): the memory gauge as the PC's bar
 

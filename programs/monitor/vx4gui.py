@@ -42,7 +42,7 @@ SAVES = os.path.join(CONFIG, "saves")     # saved games: SAVES/<game>/<title>.js
 PROGRAMS = [f"P{i}" for i in range(10)]
 LOADABLE = PROGRAMS[:9]           # P9 holds the monitor's launcher
 DESK_NOTE = "Casio Desk Clock in Low power mode. Press a key to wake up"
-MONITOR_BASE = 0xED00   # the monitor's low part (build.ts); anything between RAMTOP and here is other machine code
+MONITOR_BASE = mon.MONITOR_LOW   # the monitor's low part (build.ts); between RAMTOP and here is other machine code
 
 AREA_COLOURS = ["#e8743b", "#19a979", "#ed4a7b", "#945ecf", "#13a4b4",
                 "#525df4", "#bf399e", "#6c8893", "#ee6868", "#2f6497"]

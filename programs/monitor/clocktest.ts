@@ -18,6 +18,7 @@ const sums = (bytes: number[]) => bytes.reduce(([a, b], x) => { a = (a + x) & 0x
 function transact(cmd: number, payload: number[] = []): { status: number; changed: boolean; attempts: number } {
   const body = [cmd, payload.length & 0xff, payload.length >> 8, ...payload];
   for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) run(ms(37 * attempt));   // off the 1 s tick, as keytest's retries
     fromCalc.length = 0;
     toCalc.length = 0;
     toCalc.push(0xa5, ...body, ...sums(body));
@@ -82,6 +83,10 @@ function setTime(s: number, m: number, h: number, d: number, mo: number, y: numb
 const now = () => `${v('THOUR')}:${v('TMIN')}:${v('TSEC')} ${v('TDAY')}/${v('TMON')}/${v('TYEAR') | peek(sym.get('TYEAR')! + 1)! << 8} wd ${v('TWDAY')}`;
 
 // ── Tests ───────────────────────────────────────────────────────────────────
+// The request buffer is the ROM's INTOP (&H1000-&H10FF): mark its top half (this test's requests
+// are short) and check at the end that the ROM routines the clock uses never wrote there
+const MARK = Array.from({ length: 128 }, (_, k) => (k * 37 + 11) & 0xff);
+sess.loadBinary(0x1080, Uint8Array.from(MARK));
 run(ms(100));
 check('before the PC sets it: dashes for the time and date', short() === '--/--/-- --:--' && lit(2) > 20, `"${short()}"`);
 check('SETTIME with the wrong length is refused', transact(0x0b, [1, 2, 3]).status === 4);
@@ -138,7 +143,8 @@ check('...and the PC still draws it the same', pcFrame(14, 37, 1, 12, 2026, 1) =
       let front = x;
       while (front < 190 && [0, 1, 2, 3].every(b => d[192 * b + front + 1] === 0xff)) front++;
       if (front - x > 5) kept = false;
-      for (let b = 0; b < 4; b++) for (let c = front + 1; c < 191; c++) if (d[192 * b + c] !== old[192 * b + c]) kept = false;
+      for (let b = 0; b < 4; b++) for (let c = front + 1; c < 191; c++)   // (the next column may be part drawn)
+        if (d[192 * b + c] !== old[192 * b + c] && !(c === front + 1 && d[192 * b + c] === 0xff)) kept = false;
       if (x > 60 && x < 130) keptAt++;
     }
   }
@@ -194,6 +200,8 @@ check('30-day months', short() === '01/05/27 00:00' && v('TWDAY') === 5, `"${sho
   check('TM 59 -> 60 -> 0 moves the clock 1 s, not 256', secs() - t0 === 1, `moved ${secs() - t0} s`); }
 
 fromCalc.length = 0;
+check('INTOP, the request buffer, kept by the screen copies, the font, the desk clock and the wipe',
+  Array.from(sess.getMemory(0x1080, 128)).every((x: number, k: number) => x === MARK[k]));
 kb.setKeyCode1(BRK); run(ms(100)); kb.setKeyCode1(0); run(ms(500));
 check('BRK tells the PC (event 02) and leaves', JSON.stringify(events()) === '[2]' && state.exited, `events ${JSON.stringify(events())}, exited ${state.exited}`);
 

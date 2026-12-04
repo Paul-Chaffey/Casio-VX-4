@@ -11,8 +11,8 @@ possible next phase. See [`DESIGN.md`](DESIGN.md) for how it works.
 1. Once (or after an All Reset): in BASIC mode select P9 with **S** then **9**,
    `LOAD "COM0:6,N,8,1,N,N,N,N,N"`, send the installer `MONINST.BAS`
    (`vx4_transfer.py send programs/monitor/MONINST.BAS`), and `RUN`. It lowers
-   RAMTOP to &HECFF if needed, installs the monitor at &HED00-&HFFFF (4.75 KB:
-   the clock, the buffers, then the main part from &HF400) and starts it.
+   RAMTOP to &HEDFF if needed, installs the monitor at &HEE00-&HFFFF (4.5 KB:
+   the clock, the text buffers, then the main part from &HF400) and starts it.
    Then `vx4mon.py launcher` (or simply starting `vx4gui`) replaces the
    installer in P9 with the 2-line launcher `MON.BAS`, 91 bytes.
 2. From then on, start it with **S** then **9** from CAL mode, or type
@@ -21,7 +21,7 @@ possible next phase. See [`DESIGN.md`](DESIGN.md) for how it works.
 
 ```
 [link] 9600  [PC]      [mem] 5760B [S|B####--][M]  [battery]   <- status bar
-VX-4 Monitor v24                             14:35   <- time
+VX-4 Monitor v25                             14:35   <- time
                                           01/12/26   <- date (EXE to run at the left on a program)
   ●    ○    ○    ○    ○    ○    ○    ○    ○   ▶●  <- P0-P9 holding a program,
 ```                                                  and the menu arrow
@@ -87,7 +87,7 @@ VX-4 Monitor v24                             14:35   <- time
    copier and the new monitor) into BASIC's work area at &H1D00, checks it,
    and CALLs it: the copier puts the new monitor over the old one and starts
    it. Nothing else changes, except that BASIC's variables are lost. It
-   needs the new monitor to start at or above &HED00, so it doesn't reach
+   needs the new monitor to start at or above the old one (&HEE00), so it doesn't reach
    down into what lies under the monitor.
 
 3. On the PC:
@@ -223,9 +223,9 @@ Other things learned on the way:
 | `phase0/BAUD96R.BAS` | Prints 5 lines the PC sends at 9600. |
 | `RMON.BAS` | A stand-in monitor in BASIC: answers read and write requests from the PC over COM0 at 4800 baud. |
 | `rmon.py` | The PC side: `status` (RAMTOP, MEMEN, IOBF, program table, markers), `peek`, `poke`, `quit`. |
-| `MON.S` | The monitor (machine code, version 24): the low part from &HED00 (the clock, the time and date, the desk clock; its address set by build.ts), the main part at &HF400. |
+| `MON.S` | The monitor (machine code, version 25): the low part from &HEE00 (the clock, the time and date, the desk clock; its address set by build.ts), the main part at &HF400. |
 | `build.ts` | Assembles it, stamps the build id, writes the installer `MONINST.BAS` and the launcher `MON.BAS`. |
-| `MONINST.BAS` | The installer: lowers RAMTOP to &HECFF, POKEs the monitor in, beeps, starts it. |
+| `MONINST.BAS` | The installer: lowers RAMTOP to &HEDFF, POKEs the monitor in, beeps, starts it. |
 | `MONUPG.BIN`, `MONUPG.json` | The upgrade over the link (`vx4mon.py upgrade`): a copier at &H1D00 and the monitor. |
 | `glyphs.py` | The status screen's icons, small digits and the memory bar's S, B and M, as pictures (build.ts includes them). |
 | `MON.BAS` | The 2-line launcher that stays in P9. |

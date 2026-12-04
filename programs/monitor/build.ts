@@ -3,7 +3,7 @@
 //   bun build.ts          MON.BIN, MON.LST, MONINST.BAS, MON.BAS
 //
 // MONINST.BAS, the installer (into P9 and RUN, after an All Reset or for a
-// new version): lowers RAMTOP to &HF2BF when needed, POKEs the monitor in from
+// new version): lowers RAMTOP to just below the monitor when needed, POKEs the monitor in from
 // its DATA lines, beeps (high, low) and starts it. vx4gui (or vx4mon.py launcher) then replaces
 // it in P9 with MON.BAS.
 //
@@ -31,10 +31,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const emu = resolve(process.env.FX870P_EMU ?? resolve(here, '../../../fx870p-emulator'));
 // The monitor's entry, signature and main code stay at &HF400 (the P9
 // launcher calls MODE110(62464)); the clock's code sits below the work
-// buffers (&HF280-&HF2FF) and the request buffer (&HF300-&HF3FF). build
-// sizes that low part, puts it on a 256-byte boundary (LOAD) and pads it up
-// to &HF400; RAMTOP is LOAD - 1.
-export const ORG = 0xf400, OFS_BUILD = 9, BUF = 0xf300, TOP = 0x10000, WORK = 0xf280;
+// buffers (&HF380-&HF3FF; the request buffer is the ROM's INTOP at &H1000,
+// see MON.S). build sizes that low part, puts it on a 256-byte boundary
+// (LOAD) and pads it up to the buffers; RAMTOP is LOAD - 1.
+export const ORG = 0xf400, OFS_BUILD = 9, BUF = 0x1000, TOP = 0x10000, WORK = 0xf380;
 
 interface AsmLine { label?: string; mnemonic?: string; operands?: string }
 
@@ -54,6 +54,13 @@ function parseSource(text: string): AsmLine[] {
     }
     if (line.mnemonic?.toLowerCase() === 'start') continue; // HD61 only
     lines.push(line);
+  }
+  // the assembler takes a label given twice without a word: one of them would win
+  const seen = new Set<string>();
+  for (const l of lines) if (l.label) {
+    const k = l.label.toUpperCase();
+    if (seen.has(k)) throw new Error(`label ${l.label} defined twice`);
+    seen.add(k);
   }
   return lines;
 }
