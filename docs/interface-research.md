@@ -12,6 +12,10 @@ adapter; only a real RS-232 port (±12 V) needs a MAX232 in between. An
 interface is therefore nothing more than a USB-TTL serial adapter wired to
 three pins. Ready-made cables cost €30–55; a DIY one costs ~€10.
 
+The same UART is also on the **2.5 mm stereo jack** on the side of the
+calculator: a USB-serial adapter at 5 V on a 2.5 mm plug runs the monitor
+and the GUI unchanged (tested December 2026, see below).
+
 ## Option A — buy a ready-made cable
 
 | Source | Product | Price | Notes |
@@ -150,6 +154,32 @@ adapter (`usb-1a86_USB_Serial`, `/dev/ttyUSB0`, in-kernel `ch341` driver).
   joining the group, as the logged-in user gets an ACL on `/dev/ttyUSB0`.
 
 Test program: [`programs/datetime.bas`](../programs/datetime.bas).
+
+## The 2.5 mm side jack (tested December 2026)
+
+The VX-4 has a 2.5 mm 3-pole (stereo) jack next to the 30-pin connector.
+It is a serial port: Japanese sources give tip = TXD (calculator out),
+ring = RXD (calculator in), sleeve = GND, no handshake lines, and
+[lsigame.com](https://lsigame.com/) built a PC cable for it from an FTDI
+TTL-232R-5V.
+
+- **Tested 2026-12-05:** a 2.5 mm stereo plug wired to a 5 V USB-serial
+  adapter (TXD, RXD and GND only), with vx4gui connected over it to the
+  running monitor: it works perfectly, with no change to the monitor, the
+  GUI or the settings (9600 baud, 8N1, no handshake).
+- **So it is COM0**, the same UART as the 30-pin port (the ROM
+  knows only `COM0:`, `CAS0:` and `CAS1:`), at 5 V TTL levels like the
+  30-pin port: no level shifting or inversion is needed.
+- **What it frees:** the PC link no longer needs the 30-pin connector, so
+  that can be left to the bus (J3 peripherals) or to nothing at all. A
+  ready-made alternative is Takamatsu Seisakusho's USB cable for the
+  FX-890P/Z-1 (tmfg.jp, ¥6,050).
+- **Not checked yet:** both cables plugged in at once (two drivers on one
+  UART line would fight; plug in one at a time), and `LOAD`/`SAVE` from
+  BASIC over the jack with `vx4_transfer.py` (expected to work the same).
+- The earlier bench note in `hardware/vx4-usb/REV-C-PLAN.md` (tip reaches
+  battery + through a diode pointing out) fits a TXD output idling high.
+  Don't feed power into the jack.
 
 ## The other pins: printer lines and the expansion bus
 

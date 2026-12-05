@@ -79,8 +79,9 @@ Keep the CR1220 memory cell healthy, since it holds RAM while supplies change.
 - **The jack next to the 30-pin connector is not a power input.** Its sleeve is
   ground and its tip connects to battery + only through a diode pointing out of
   the calculator (0.4 V with red on battery +, open the other way). So it is an
-  output. A beep test should show whether it is the buzzer's sound output. Don't
-  feed power into it.
+  output. Don't feed power into it. (2026-12-05: it is the serial port's
+  2.5 mm jack, TXD idling high; a 5 V USB-serial adapter on it runs the
+  monitor and GUI. See docs/interface-research.md.)
 - **NiMH rechargeables give 4.8 V nominal**, not 6 V, so the low-battery warning
   may come sooner. That is worth remembering when judging any power problem.
 
