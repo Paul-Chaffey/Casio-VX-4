@@ -14,6 +14,7 @@ Contents:
 | [`hardware/vx4-usb/`](hardware/vx4-usb/) | KiCad 10 project for a 30-pin → FTDI TTL-232R-5V adapter PCB with a 2×10 CPU-bus header (gerbers, BOM, renders in `outputs/`); rev B is built and working, [rev C is planned](hardware/vx4-usb/REV-C-PLAN.md) |
 | [`programs/monitor/`](programs/monitor/) | **A machine-code monitor**, driven from the PC at 9600 baud: put/get programs, backup/restore, ROM dump, peek/poke |
 | [`programs/snowball/`](programs/snowball/) | **Snowball**, Level 9's text adventure, as a bytecode VM in machine code with the game built on the PC; installed from the GUI as `SNOWBALL.BIN` |
+| [`programs/progcalc/`](programs/progcalc/) | **A programmer's calculator** in BASIC: hex/dec/oct/bin, 8/16/32 bits, signed, bitwise operations, shifts and rotates |
 | [`programs/examples/`](programs/examples/) | BASIC programs that run on the VX-4 (Wumpus, Life, 2048, Blackjack, …) |
 | [`programs/music/`](programs/music/) | A machine-code buzzer music player, with MIDI import |
 | [`programs/sprtest/`](programs/sprtest/) | A sprite, keyboard and frame-rate test in machine code |
