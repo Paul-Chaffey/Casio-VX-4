@@ -108,6 +108,7 @@ python3 programs/monitor/vx4mon.py rom backups/rom1.bin      # 128 KB, about 2.5
 python3 programs/monitor/vx4mon.py peek F800 64   # RAM; --bank 0 or 2 reads the ROM
 python3 programs/monitor/vx4mon.py poke 8000 12 34
 python3 programs/monitor/vx4mon.py launcher       # P9 <- MON.BAS after installing
+python3 programs/monitor/vx4mon.py uninstall      # remove machine code (Snowball): launcher + RAMTOP
 python3 programs/monitor/vx4mon.py run P1 --wait  # run P1; S then 9 afterwards returns
 python3 programs/monitor/vx4mon.py quit           # back to Ready (or hold BRK)
 ```
@@ -187,6 +188,10 @@ end to the same commands:
   brings the monitor back and the window reconnects by itself.
 - **Area actions.** Save an area to a file, delete it (P9, the launcher, is
   protected), back up the RAM, restore the program areas, set the calculator's clock to the PC's time.
+  Deleting a machine-code package's launcher (Snowball's P8) removes the
+  package: the launcher goes and RAMTOP goes back up under the monitor. If the
+  code is found above RAMTOP with its launcher gone, the window offers to
+  remove it when it connects.
 - **Keys** along the bottom: F9 run, F5 refresh, Enter load, Ctrl+G save game, Ctrl+S save,
   Del delete, Ctrl+B backup, Ctrl+R restore, Ctrl+T set time, F2 connect, Ctrl+Q quit the
   monitor, F1 help.

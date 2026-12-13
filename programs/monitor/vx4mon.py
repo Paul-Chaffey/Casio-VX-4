@@ -12,6 +12,8 @@ from CAL mode, or RUN in P9. The screen shows "VX-4 MONITOR 9600".
                                     emulator's rom1.bin
     vx4mon.py put P3 prog.bas       send a program into an area (P0-P9)
     vx4mon.py del P3                empty an area
+    vx4mon.py uninstall             remove an installed machine-code package
+                                    (Snowball): its launcher, and RAMTOP back up
     vx4mon.py launcher              put the 2-line launcher MON.BAS into P9
                                     (after MONINST.BAS has installed the monitor)
     vx4mon.py restore ram.bin       put back all program and file areas from a
@@ -526,9 +528,9 @@ SAVE_FORMAT = "vx4 game save 1"
 IMAGE_ID = 48            # bytes at the package's start that identify the build
 
 
-def find_packages(*dirs):
-    """[(path of NAME.BIN, description)] for the packages with saved games
-    in these directories and their subdirectories."""
+def find_packages(*dirs, saves_only=True):
+    """[(path of NAME.BIN, description)] for the packages (by default only
+    those with saved games) in these directories and their subdirectories."""
     found = []
     for top in dirs:
         for root, _, files in os.walk(top):
@@ -538,7 +540,7 @@ def find_packages(*dirs):
                         desc, _ = read_package(os.path.join(root, name))
                     except (OSError, ValueError, KeyError, MonitorError):
                         continue
-                    if "save" in desc:
+                    if "save" in desc or not saves_only:
                         found.append((os.path.join(root, name), desc))
     return found
 
@@ -560,6 +562,53 @@ def installed_package(m, t, packages):
         if m.read(desc["load"], IMAGE_ID) == head:
             return path, desc
     return None
+
+
+def package_in_memory(m, t, packages):
+    """(path, description, launcher) of the package whose machine code is still
+    installed, from those given, or None: its first bytes are at its load
+    address and RAMTOP still keeps BASIC below it. launcher is False when its
+    launcher area no longer starts it (deleted or replaced), which leaves the
+    code taking memory that nothing can reach."""
+    for path, desc in packages:
+        if t["ramtop"] != desc["ramtop"]:
+            continue
+        with open(path, "rb") as f:
+            head = f.read(IMAGE_ID)
+        if m.read(desc["load"], IMAGE_ID) != head:
+            continue
+        return path, desc, launcher_entry(m, desc["launcher"]) == desc["entry"]
+    return None
+
+
+def monitor_low(m):
+    """The lowest byte of the running monitor: MONITOR_LOW if it is the build in
+    MONUPG.json, otherwise &HED00, where versions up to 24 began (lower is
+    the safe side: RAMTOP goes just under it)."""
+    sig = m.read(0xF403, 8)
+    with open(os.path.join(HERE, "MONUPG.json")) as f:
+        built = json.load(f)
+    if sig[:5] == b"VXMON" and sig[5] == built["version"] and sig[6] | sig[7] << 8 == built["build"]:
+        return MONITOR_LOW
+    return min(MONITOR_LOW, 0xED00)
+
+
+def uninstall_package(m, desc, backup_dir):
+    """Remove an installed package: empty its launcher area (if it still holds
+    the launcher) and put RAMTOP back up under the monitor, so BASIC has the
+    memory again. The code's bytes stay until BASIC writes over them; its
+    saved game goes with it. Returns the new RAMTOP."""
+    t = m.table()
+    if t["ramtop"] != desc["ramtop"]:
+        raise MonitorError(f"RAMTOP is &H{t['ramtop']:04X}, not {desc['name']}'s &H{desc['ramtop']:04X}: "
+                           "it isn't installed, or other machine code is under it. Nothing was changed")
+    if launcher_entry(m, desc["launcher"]) == desc["entry"]:
+        put_area(m, desc["launcher"], b"\x00", backup_dir)
+    top = monitor_low(m) - 1
+    m.write(0x18D1, bytes([top & 0xFF, top >> 8]))
+    print(f"{desc['name']} removed: RAMTOP &H{desc['ramtop']:04X} -> &H{top:04X}, "
+          f"{top - desc['ramtop']} bytes back for BASIC")
+    return top
 
 
 def read_save(m, desc):
@@ -803,10 +852,11 @@ def main(argv=None):
     pu = sub.add_parser("put"); pu.add_argument("area"); pu.add_argument("file")
     de = sub.add_parser("del"); de.add_argument("area")
     rs = sub.add_parser("restore"); rs.add_argument("file")
+    un = sub.add_parser("uninstall", help="remove an installed machine-code package (Snowball) and raise RAMTOP")
     la = sub.add_parser("launcher")
     ru = sub.add_parser("run"); ru.add_argument("area")
     ru.add_argument("--wait", action="store_true", help="wait until the monitor is back (S then 9)")
-    for sp in (pu, de, rs):
+    for sp in (pu, de, rs, un):
         sp.add_argument("--no-backup", action="store_true", help="skip the safety copy")
     for sp in (pu, de):
         sp.add_argument("--force", action="store_true", help="allow changing P9 (the launcher)")
@@ -843,6 +893,11 @@ def main(argv=None):
             cmd_del(m, a.area, None if a.no_backup else a.backups, a.force)
         elif a.cmd == "restore":
             cmd_restore(m, a.file, None if a.no_backup else a.backups)
+        elif a.cmd == "uninstall":
+            found = package_in_memory(m, m.table(), find_packages(os.path.join(HERE, ".."), saves_only=False))
+            if not found:
+                raise MonitorError("no machine-code package from programs/ is installed")
+            uninstall_package(m, found[1], None if a.no_backup else a.backups)
         elif a.cmd == "launcher":
             cmd_launcher(m, a.backups)
         elif a.cmd == "run":

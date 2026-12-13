@@ -36,6 +36,14 @@ Installing again replaces the copy already there (the GUI says so first). A
 game saved with SAVE is lost when you do that, so keep it on the PC first
 (Game Save Data, under Saving).
 
+**Removing it:** select P8 in the GUI and press Delete. That removes the
+whole game, not only the launcher: P8 is emptied and RAMTOP goes back up
+under the monitor, giving BASIC the 38 KB again (the GUI asks first, and
+the saved game goes too). From the command line: `python3
+programs/monitor/vx4mon.py uninstall`. If P8 was emptied some other way, the
+code is still above RAMTOP; the GUI notices when it connects and offers to
+remove it, and `uninstall` works then too.
+
 ## Playing
 
 In the monitor, move the arrow to P8 with **←** / **→** (it shows

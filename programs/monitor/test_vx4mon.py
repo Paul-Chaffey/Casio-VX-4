@@ -134,6 +134,43 @@ def main():
           f"&H8000 = {m.read(0x8000, 1).hex() if back else '?'}")
     check("run P1: memory intact afterwards", snapshot(m)[1]["P9"] == before["P9"])
 
+    # 9. A machine-code package (Snowball). Deleting only its launcher leaves
+    #    the code above RAMTOP (what the GUI used to do); uninstall gives the
+    #    memory back, with or without the launcher.
+    pkgs = v.find_packages(os.path.join(HERE, ".."), saves_only=False)
+    snow = next(((p, d) for p, d in pkgs if d["name"] == "Snowball"), None)
+    if not snow:
+        check("Snowball package found in programs/", False)
+    else:
+        path, desc = snow
+        area = desc["launcher"]
+        run(v.install_package, m, path, backups)
+        found = v.package_in_memory(m, m.table(), pkgs)
+        check("install: the package is found, with its launcher",
+              bool(found) and found[1]["name"] == "Snowball" and found[2])
+        run(v.cmd_del, m, area, backups)
+        t9 = m.table()
+        found = v.package_in_memory(m, t9, pkgs)
+        check(f"del {area} alone: the code is still there, its launcher gone",
+              bool(found) and not found[2] and t9["ramtop"] == desc["ramtop"], f"RAMTOP &H{t9['ramtop']:04X}")
+        run(v.uninstall_package, m, desc, backups)
+        t10, s10 = snapshot(m)
+        low = v.monitor_low(m)
+        check("uninstall without a launcher: RAMTOP just under the monitor", t10["ramtop"] == low - 1,
+              f"RAMTOP &H{t10['ramtop']:04X}, monitor from &H{low:04X}")
+        check("uninstall: nothing found any more", v.package_in_memory(m, t10, pkgs) is None)
+        run(v.install_package, m, path, backups)
+        run(v.uninstall_package, m, desc, backups)
+        t11, s11 = snapshot(m)
+        check(f"uninstall with the launcher: {area} empty, RAMTOP back, other areas unchanged",
+              s11[area] == b"\x00" and t11["ramtop"] == low - 1
+              and all(s11[n] == s10[n] for n in v.AREAS if n != area))
+        try:
+            run(v.uninstall_package, m, desc, backups)
+            check("uninstall when not installed is refused", False)
+        except v.MonitorError as e:
+            check("uninstall when not installed is refused", m.table()["ramtop"] == low - 1, str(e))
+
     m.quit()
     m.ser.close()
     print(f"\n{failures} FAILED" if failures else "\nall passed")
