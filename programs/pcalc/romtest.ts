@@ -57,9 +57,10 @@ check('installed: RAMTOP below PCALC, P8 above the programs', w(0x18d1) === org 
 
 H.pressKey(13); run(300); H.pressKey(64); run(1500);   // S, then 8
 check('S 8: PCALC is running', inPcalc(), `PC &H${def.pc.toString(16)}`);
-check('its screen: the divider, the HEX box', [0, 10, 31].every(y => dot(152, y)) && dot(175, 8) && dot(190, 14));
+check('its screen: the banner (its frame, the EXP key cap)', [0, 190].every(x => dot(x, 0) && dot(x, 31)) && dot(85, 17) && !dot(152, 10));
 keys('1+2{EXE}');
-check('1 + 2 = 3', rd64(S('ACC')) === 3n, rd64(S('ACC')).toString(16));
+check('1 + 2 = 3 (the 1 cleared the banner too)', rd64(S('ACC')) === 3n, rd64(S('ACC')).toString(16));
+check('its screen: the divider, the HEX box', [0, 10, 31].every(y => dot(152, y)) && dot(175, 8) && dot(190, 14));
 keys('{MODE}{MODE}{MODE}');                     // HEX, BIN, OCT, DEC
 check('MODE three times: DEC', ram()[S('MODE')] === 1);
 keys('{BRK}');

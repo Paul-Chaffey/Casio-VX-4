@@ -137,6 +137,21 @@ function umodel(op: string, a: bigint, n: number): Res {
   }
   throw new Error(op);
 }
+// Z, N and V of a result r: V when the operation on a and b, as signed numbers, gives a number out of range
+function flags(op: string, a: bigint, b: bigint, r: bigint, n: number, twos: boolean): number {
+  const lo = -(1n << BigInt(n - 1)), hi = (1n << BigInt(n - 1)) - 1n, sa = signed(a, n), sb = signed(b, n);
+  const out = (x: bigint) => x < lo || x > hi;
+  let v = false;
+  switch (op) {
+    case '+': v = out(sa + sb); break;
+    case '-': v = out(sa - sb); break;
+    case '*': v = out(sa * sb); break;
+    case '/': v = twos && out(sa / sb); break;
+    case '<': { const k = b > BigInt(n + 1) ? BigInt(n + 1) : b; v = out(sa * (1n << k)); break; }
+    case 'N': v = out(-sa); break;
+  }
+  return (r === 0n ? 0x10 : 0) | ((r >> BigInt(n - 1)) & 1n ? 0x20 : 0) | (v ? 0x40 : 0);
+}
 function setw(widx: number, twos: boolean) {
   wr(S('WIDX'), [widx]);
   wr(S('TWOS'), [twos ? 1 : 0]);
@@ -174,8 +189,10 @@ for (const twos of [false, true]) {
         if (cyc > slowest) { slowest = cyc; slowOp = `${op} at ${n} bits`; }
         const want = model(op, a, b, n, twos);
         const errp = rd(S('ERRMSG'), 2), err = errp[0]! | errp[1]! << 8;
-        const got = err ? { err: str(err) } : { v: rd64(S('ACC')), c: rd(S('CARRY'))[0]! };
-        const same = 'err' in want ? 'err' in got && got.err === want.err : !('err' in got) && got.v === want.v && got.c === want.c;
+        const got = err ? { err: str(err) } : { v: rd64(S('ACC')), c: rd(S('CARRY'))[0]!, f: rd(S('FLAGS'))[0]! };
+        if (!('err' in want)) (want as any).f = flags(op, a, b, want.v, n, twos);
+        const same = 'err' in want ? 'err' in got && got.err === want.err
+          : !('err' in got) && got.v === want.v && got.c === want.c && got.f === (want as any).f;
         check(`${a.toString(16)} ${op} ${b.toString(16)}, ${n} bits${twos ? ' 2S' : ''}`, same,
           `got ${JSON.stringify(got, (_, x) => typeof x === 'bigint' ? x.toString(16) : x)}, want ${JSON.stringify(want, (_, x) => typeof x === 'bigint' ? x.toString(16) : x)}`);
       }
@@ -189,9 +206,10 @@ for (const twos of [false, true]) {
         call('TUNARY', 'TDONE2');
         const want = umodel(op, a, n);
         const errp = rd(S('ERRMSG'), 2), err = errp[0]! | errp[1]! << 8;
-        const got = err ? { err: str(err) } : { v: rd64(S('VA')) };
-        const same = 'err' in want ? 'err' in got && got.err === want.err : !('err' in got) && got.v === want.v;
-        check(`${op} ${a.toString(16)}, ${n} bits`, same, `got ${'err' in got ? got.err : got.v.toString(16)}, want ${'err' in want ? want.err : want.v.toString(16)}`);
+        const got = err ? { err: str(err) } : { v: rd64(S('VA')), f: rd(S('FLAGS'))[0]! };
+        const wf = 'err' in want ? 0 : flags(op, a, 0n, want.v, n, twos);
+        const same = 'err' in want ? 'err' in got && got.err === want.err : !('err' in got) && got.v === want.v && got.f === wf;
+        check(`${op} ${a.toString(16)}, ${n} bits`, same, `got ${'err' in got ? got.err : got.v.toString(16) + ' flags ' + got.f.toString(16)}, want ${'err' in want ? want.err : want.v.toString(16) + ' flags ' + wf.toString(16)}`);
       }
     }
   }
@@ -292,7 +310,8 @@ function text(p: Pic, s: string, x: number, y: number) {
   }
 }
 const box = (p: Pic, x0: number, y0: number, x1: number, y1: number) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) p[y]![x] = 1; };
-function panel(p: Pic, mode: number, twos: boolean, w: number, carry: boolean, shift = false) {
+type Status = { shift?: boolean; mem?: boolean; up?: boolean; down?: boolean; flags?: number };
+function panel(p: Pic, mode: number, twos: boolean, w: number, carry: boolean, st: Status = {}) {
   box(p, 152, 0, 152, 31);
   const order = [1, 4, 2, 3], names = ['DEC', 'HEX', 'BIN', 'OCT'];     // DEC HEX BIN OCT
   const top = order.indexOf(mode) === 3 ? 1 : 0;                       // OCT: the list moves up one
@@ -304,9 +323,15 @@ function panel(p: Pic, mode: number, twos: boolean, w: number, carry: boolean, s
   text(p, ['W8', 'W16', 'W32', 'W64'][w]!, 155, 1);
   if (twos) box(p, 154, 8, 171, 14);
   text(p, "2'S", 157, 9);
+  if (st.up) { box(p, 158, 18, 158, 18); box(p, 157, 19, 159, 19); box(p, 156, 20, 160, 20); }    // the history's arrows
+  if (st.down) { box(p, 163, 18, 167, 18); box(p, 164, 19, 166, 19); box(p, 165, 20, 165, 20); }
   box(p, 152, 24, 190, 24);                                            // the status row
-  if (shift) text(p, 'S', 156, 26);
-  if (carry) { box(p, 164, 25, 172, 31); text(p, 'C', 167, 26); }
+  const lit = { N: (st.flags ?? 0) & 0x20, Z: (st.flags ?? 0) & 0x10, C: carry, V: (st.flags ?? 0) & 0x40, M: st.mem, S: st.shift };
+  Object.entries(lit).forEach(([l, on], i) => {                       // N Z C V M S, inverted while set
+    const x = 155 + 6 * i;
+    if (on) box(p, x, 25, x + 4, 31);
+    text(p, l, x + 1, 26);
+  });
 }
 // the edit lines: [operator, text] from the top; DEC numbers to the right of their field
 function edit(p: Pic, lines: [string, string][], dec = 0) {
@@ -380,19 +405,65 @@ function helpPic(top: number): Pic {
   for (let i = 0; i < 4; i++) text(p, HELP[top + i]!, 4, 3 + 7 * i);
   return p;
 }
+// the banner at the start: a frame, two lines in double-height letters, the EXP key as a key cap
+function bannerPic(): Pic {
+  const p = blank();
+  box(p, 0, 0, 190, 0); box(p, 0, 31, 190, 31); box(p, 0, 0, 0, 31); box(p, 190, 0, 190, 31);
+  const text2 = (s: string, x: number, y: number) => {
+    for (const ch of s) {
+      if (ch === '\\') {
+        for (const [a, b, c, d] of [[0, 1, 0, 11], [1, 0, 1, 12], [2, 0, 2, 1], [2, 11, 2, 12], [3, 0, 3, 1], [3, 3, 3, 5], [3, 7, 3, 9], [3, 11, 3, 12], [4, 0, 4, 1], [4, 11, 4, 12], [5, 0, 5, 1], [5, 3, 5, 5], [5, 7, 5, 9], [5, 11, 5, 12], [6, 0, 6, 1], [6, 3, 6, 5], [6, 7, 6, 9], [6, 11, 6, 12], [7, 0, 7, 1], [7, 3, 7, 5], [7, 7, 7, 9], [7, 11, 7, 12], [8, 0, 8, 12], [9, 1, 9, 11]])
+          box(p, x + a!, y - 2 + b!, x + c!, y - 2 + d!);
+        x += 11;
+        continue;
+      }
+      if (ch === '&') {
+        for (const [a, b, c, d] of [[0, 3, 0, 5], [0, 7, 0, 10], [1, 2, 1, 2], [1, 6, 1, 6], [1, 11, 1, 11], [2, 2, 2, 2], [2, 5, 2, 5], [2, 7, 2, 7], [2, 11, 2, 11], [3, 3, 3, 4], [3, 8, 3, 10], [4, 7, 4, 7], [4, 10, 4, 11]]) box(p, x + a!, y - 2 + b!, x + c!, y - 2 + d!);
+        x += 6;
+        continue;
+      }
+      columns(ch).forEach((col, c) => { for (let r = 0; r < 5; r++) if (col & (16 >> r)) { p[y + 2 * r]![x + c] = 1; p[y + 2 * r + 1]![x + c] = 1; } });
+      x += 4;
+    }
+  };
+  text2('MADE BY PAUL & CLAUDE', 53, 3);
+  text2('PRESS \\ FOR HELP', 60, 18);
+  return p;
+}
+// CALC: the number in all bases, the labels on a black bar
+function basesPic(v: bigint, n: number): Pic {
+  const p = blank();
+  box(p, 0, 0, 13, 31);
+  ['HEX', 'DEC', 'OCT', 'BIN'].forEach((l, i) => text(p, l, 1, 1 + 6 * i));
+  text(p, digits(v, 4, n, false, true), 17, 1);
+  text(p, digits(v, 1, n, false, false) + ((v >> BigInt(n - 1)) & 1n ? ' = ' + digits(v, 1, n, true, false) : ''), 17, 7);
+  text(p, digits(v, 3, n, false, true), 17, 13);
+  if (n === 64) { const d = v.toString(2).padStart(64, '0'); text(p, group(d.slice(0, 32), 4), 17, 19); text(p, group(d.slice(32), 4), 17, 25); }
+  else text(p, digits(v, 2, n, false, true), 17, 19);
+  const ones = [...v.toString(2)].filter(c => c === '1').length;
+  const b = v.toString(2), clz = v ? n - b.length : n, ctz = v ? b.length - 1 - b.lastIndexOf('1') : n;
+  text(p, `ONES ${ones}  CLZ ${clz}  CTZ ${ctz}`, 96, 1);
+  return p;
+}
 function expected(): Pic {
   const mode = b1('MODE'), twos = b1('TWOS') === 1, w = b1('WIDX'), n = BITS[w]!;
+  if (b1('BANNERF')) return bannerPic();
   if (b1('HELPF')) return helpPic(b1('HELPTOP'));
+  if (b1('BASESF')) return basesPic(rd64(S('BVAL')), n);
   const p = blank();
-  panel(p, mode, twos, w, b1('CARRY') === 1, b1('SHIFTK') === 1);
-  const lines: [string, string][] = [];
+  const scroll = b1('SCROLL'), hs = history();
+  panel(p, mode, twos, w, b1('CARRY') === 1,
+        { shift: b1('SHIFTK') === 1, mem: rd64(S('MEM')) !== 0n, up: scroll > 0 && scroll < hs.length, down: scroll > 0, flags: b1('FLAGS') });
+  const lines: [string, string][] = [], picked: boolean[] = [];
   const two = mode === 2 && n === 64;
-  for (const h of history()) {
+  hs.forEach((h, k) => {
     const hn = BITS[h.w]!;
     const v = twos ? mask(signed(mask(h.v, hn), hn), n) : mask(h.v, n);
-    if (two) { const d = v.toString(2).padStart(64, '0'); lines.push([h.op, group(d.slice(0, 32), 4)], [' ', group(d.slice(32), 4)]); }
-    else lines.push([h.op, digits(v, mode, n, twos, true)]);
-  }
+    const pk = scroll > 0 && k === hs.length - scroll;
+    if (two) { const d = v.toString(2).padStart(64, '0'); lines.push([h.op, group(d.slice(0, 32), 4)], [' ', group(d.slice(32), 4)]); picked.push(pk, pk); }
+    else { lines.push([h.op, digits(v, mode, n, twos, true)]); picked.push(pk); }
+  });
+  const nh = lines.length;
   const pend = b1('PENDOP') ? String.fromCharCode(b1('PENDOP')) : '';
   const err = rd(S('ERRMSG'))[0]! | rd(S('ERRMSG') + 1)[0]! << 8;
   if (err) lines.push([pend, str(err)]);
@@ -401,13 +472,17 @@ function expected(): Pic {
     const d = rd64(S('EV')).toString(2);
     lines.push([pend, group(d.slice(0, d.length - 32), 4)], [' ', group(d.slice(-32), 4) + '_']);
   } else lines.push([pend, digits(rd64(S('EV')), mode, n, twos, false) + '_']);
-  const T = lines.length, scroll = b1('SCROLL');
-  const shown = T >= 5 ? lines.slice(T - 5 - scroll, T - scroll) : lines;
+  // the window moves only as far as it must to show the value picked
+  const T = lines.length, below = scroll ? scroll * (two ? 2 : 1) + (T - nh) - 5 : 0;
+  const off = Math.min(Math.max(below, 0), Math.max(T - 5, 0));
+  const first = T >= 5 ? T - 5 - off : 0;
+  const shown = lines.slice(first, T >= 5 ? T - off : T);
   const row0 = 5 - shown.length;
   shown.forEach(([op, t], i) => {
     const y = 1 + 6 * (row0 + i);
+    if (picked[first + i]) box(p, 0, y - 1, 150, y + 5);
     if (op && op !== ' ') text(p, op, 0, y);
-    text(p, t, mode === 1 ? 7 + 4 * ([5, 7, 12, 21][w]! - t.length) : 7, y);
+    text(p, t, mode === 1 ? 7 + 4 * (35 - t.replace('_', '').length) : 7, y);   // DEC: right-aligned, the cursor's place last
   });
   return p;
 }
@@ -416,6 +491,10 @@ const hist = (want: [string, bigint][]) => {
   return [got === want.map(([o, v]) => `${o}${v.toString(16)}`).join(' '), `history ...${got}`] as const;
 };
 
+check('the start: the banner', b1('BANNERF') === 1);
+screen('the start: the banner', expected());
+keys('{CLS}');
+check('a key: the banner goes', b1('BANNERF') === 0);
 screen('the start: HEX, 64 bits', expected());
 check('the start: an empty history', history().length === 0);
 
@@ -435,8 +514,8 @@ keys('{ENG}101N&11011110101011011011111011101111{EXE}');
 check("-5 & DEADBEEF in 2'S", ...hist([[' ', 0xfffffffffffffffbn], ['&', 0xdeadbeefn], ['=', 0xdeadbeebn]]));
 screen("BIN, 64 bits, 2'S: -5 AND DEADBEEF", expected());
 keys('{UP}{UP}');
-check('up twice: 2 lines back', b1('SCROLL') === 2);
-screen('BIN: up twice scrolls the history back 2 lines', expected());
+check('up twice: 2 values back', b1('SCROLL') === 2);
+screen('BIN: up twice picks the value 2 back', expected());
 keys('110');
 check('a digit goes back to the bottom', b1('SCROLL') === 0);
 keys('{BS}{BS}{BS}10000000000000000000000000000000001');
@@ -490,12 +569,66 @@ check('OCT, DEC, HEX', b1('MODE') === 4);
 for (let i = 1; i <= 12; i++) keys(`${i.toString(16).toUpperCase()}+`);
 check('20 entries kept', b1('HCOUNT') === 20);
 for (let i = 0; i < 30; i++) press('UP');
-check('scrolling up stops at the oldest line', b1('SCROLL') === 20 + 1 - 5, `SCROLL ${b1('SCROLL')}`);
-screen('HEX: the oldest of 20', expected());
+check('scrolling up stops at the oldest value', b1('SCROLL') === 20, `SCROLL ${b1('SCROLL')}`);
+screen('HEX: the oldest of 20 picked', expected());
 keys('{DOWN}');
-check('down one', b1('SCROLL') === 20 + 1 - 5 - 1);
+check('down one', b1('SCROLL') === 19);
+screen('HEX: the second oldest picked', expected());
+for (let i = 0; i < 17; i++) press('DOWN');
+screen('HEX: the newest but one picked', expected());
 keys('1');
 check('another key goes back to the bottom', b1('SCROLL') === 0);
+
+// the memory: M+ adds the value picked, or the entry, or the result; MR pastes it
+keys('{CLS}{SHIFT}{MR}');
+check('S MR clears the memory', rd64(S('MEM')) === 0n);
+keys('{UP}{UP}{UP}');
+const third = history()[17]!.v;
+keys('{MPLUS}');
+check('M+ adds the value picked, which stays picked', rd64(S('MEM')) === third && b1('SCROLL') === 3, `MEM ${rd64(S('MEM')).toString(16)}`);
+screen('HEX: M+ on a value picked: M shows', expected());
+keys('100{MPLUS}');
+check('M+ adds the entry', rd64(S('MEM')) === third + 0x100n);
+keys('{SHIFT}{MPLUS}');
+check('S M+ takes it away again', rd64(S('MEM')) === third);
+keys('+2{EXE}{MPLUS}');
+check('M+ after = adds the result', rd64(S('MEM')) === third + 0x102n, `MEM ${rd64(S('MEM')).toString(16)}`);
+keys('*{MR}');
+check('MR pastes the memory as the entry', rd64(S('EV')) === third + 0x102n && b1('ENTERING') === 1);
+screen('HEX: MR pasted', expected());
+keys('{EXE}');
+check('... and it is used', rd64(S('ACC')) === mask(0x102n * (third + 0x102n), 64));
+keys('{CLS}{MR}{SHIFT}{MPLUS}');
+check('MR then S M+: the memory back to 0', rd64(S('MEM')) === 0n);
+screen('HEX: no M when the memory is 0', expected());
+
+// the flags, and CALC: the number in all bases
+keys('{CLS}{LEFT}{LEFT}{LEFT}7F+1{EXE}');             // 8 bits, 2'S on
+check('7F + 1 in 8 bits: N and V', b1('FLAGS') === 0x60 && b1('CARRY') === 0, `flags ${b1('FLAGS').toString(16)}`);
+screen("HEX, 8 bits: 7F + 1 sets N and V", expected());
+keys('+80{EXE}');
+check('80 + 80: 0, Z, V and C', rd64(S('ACC')) === 0n && b1('FLAGS') === 0x50 && b1('CARRY') === 1, `flags ${b1('FLAGS').toString(16)}`);
+screen('HEX, 8 bits: Z V and C', expected());
+keys('{UP}{UP}{UP}{CALC}');
+check('CALC shows the value picked in all bases', b1('BASESF') === 1 && rd64(S('BVAL')) === 0x80n);
+screen('CALC: 80 at 8 bits', expected());
+keys('{EXE}');
+check('any key goes back, and does nothing else', b1('BASESF') === 0 && rd64(S('ACC')) === 0n && b1('HCOUNT') === 20);
+screen('back from CALC: the panel and history again', expected());
+keys('{CLS}{RIGHT}{RIGHT}{RIGHT}DEADBEEFCAFEF00D{CALC}');
+check('CALC shows the number being typed', b1('BASESF') === 1 && rd64(S('BVAL')) === 0xdeadbeefcafef00dn);
+screen('CALC: 64 bits, signed too', expected());
+keys('{CALC}');
+check('CALC again goes back, the entry still there', b1('BASESF') === 0 && rd64(S('EV')) === 0xdeadbeefcafef00dn && b1('ENTERING') === 1);
+keys('{CLS}{CALC}');
+screen('CALC: 0', expected());
+keys('{CLS}{LEFT}AAAAAAAA{CALC}');                    // 32 bits
+screen('CALC: AAAAAAAA at 32 bits, CLZ 0 CTZ 1', expected());
+keys('{CLS}1000{CALC}');
+screen('CALC: 1000 at 32 bits, CLZ 19 CTZ 12', expected());
+keys('{CLS}{RIGHT}');
+keys('{CLS}');
+check('CLS clears the flags', b1('FLAGS') === 0);
 
 // errors, and the word size
 keys('{CLS}5/0{EXE}');
@@ -537,6 +670,11 @@ run(ms(300));
 idle();
 check('started again: the history kept', history().map(h => h.op + h.v.toString(16)).join(' ') === before);
 check('... and the entry', rd64(S('EV')) === 2n && b1('PENDOP') === 0x2b);
+check('started again: the banner', b1('BANNERF') === 1);
+screen('started again: the banner', expected());
+keys('{EXP}');
+check('EXP on the banner: Help', b1('BANNERF') === 0 && b1('HELPF') === 1);
+keys('{EXP}');
 screen('started again', expected());
 press('BRK');
 check('BRK goes back to BASIC', stopped === END);

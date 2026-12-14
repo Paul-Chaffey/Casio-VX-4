@@ -78,16 +78,23 @@ export const HELP = [
   'CLS Z      CLEAR (HISTORY STAYS)',
   'MODE       DEC HEX BIN OCT',
   'S MODE     THE MODES THE OTHER WAY',
+  'CALC       ALL BASES, ONES, CLZ, CTZ',
   "ENG        2'S COMPLEMENT ON/OFF",
   '{ }        WORD: 8 16 32 64 BITS',
-  '` \x7f        SCROLL THE HISTORY',
+  "` \x7f        PICK A VALUE (ARROWS UNDER 2'S)",
+  'M+         ADD TO MEMORY (S M+ TAKES AWAY)',
+  'MR         PASTE MEMORY (S MR CLEARS IT)',
   'S THEN     Y O S K L T H J GIVE',
   '           & | ~ < > % [ ]',
-  'C          CARRY: IT ROLLED OVER',
+  'BOTTOM     N Z C V M S, LIT WHILE SET:',
+  'N Z        NEGATIVE (TOP BIT), ZERO',
+  'C V        CARRY, SIGNED OVERFLOW',
+  'M S        MEMORY NOT 0, RED S PRESSED',
   'A-F        HEX DIGITS',
   'BRK Q      QUIT (ALL IS KEPT)',
 ];
 export const HMAX = HELP.length - 4;
+for (const l of HELP) if (l.length > 44) throw new Error(`help line too long for the window (44 at most): ${l}`);
 
 /** The scroll bar's thumb for each top line: its first and last row (the track's inside is rows 8-23). */
 export function thumb(): [number, number][] {
@@ -106,9 +113,10 @@ const CALCKEY: Record<string, number> = {
   '7': 63, '8': 64, '9': 65, '4': 68, '5': 69, '6': 70, '1': 73, '2': 74, '3': 75, '0': 78,
   '+': 76, '-': 77, '*': 71, '/': 72, '^': 61, '=': 43,
   EXE: 81, BS: 66, BRK: 67, UP: 8, DOWN: 9, LEFT: 10, RIGHT: 11, MODE: 50, ENG: 34, SHIFT: 13, CLS: 62, EXP: 80,
+  MPLUS: 58, MR: 57, CALC: 7,
 };
 export const OURCODE: Record<string, number> = {
-  EXE: 1, BS: 2, BRK: 3, UP: 4, DOWN: 5, LEFT: 6, RIGHT: 7, MODE: 8, ENG: 9, SHIFT: 10, CLS: 11, EXP: 12,
+  EXE: 1, BS: 2, BRK: 3, UP: 4, DOWN: 5, LEFT: 6, RIGHT: 7, MODE: 8, ENG: 9, SHIFT: 10, CLS: 11, EXP: 12, MPLUS: 13, MR: 14, CALC: 15,
 };
 export { CALCKEY };
 

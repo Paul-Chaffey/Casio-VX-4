@@ -3,9 +3,10 @@
 PCALC is a hex / decimal / octal / binary calculator for the VX-4, in HD61700
 machine code. It does what [`../progcalc/PROGCALC.BAS`](../progcalc/) does,
 about ten times faster. Words are 8 to 64 bits, with a carry flag, a 3x5 font
-and a 20-entry history you can scroll.
+a 20-entry history you can pick values from, a memory, Z N V C flags and
+a view of a number in all bases at once.
 
-![HEX, 64 bits: FFFF FFFF FFFF FFF0 + 20 sets the carry](screens/02-HEX-FFFF-FFFF-FFFF-FFF0-20-carries.png)
+![HEX, 64 bits: FFFF FFFF FFFF FFF0 + 20 sets the carry](screens/03-HEX-FFFF-FFFF-FFFF-FFF0-20-carries.png)
 
 The pictures here are the emulator's display memory, taken by `test.ts --png`.
 
@@ -20,8 +21,8 @@ in the monitor's menu.
 
 **From the command line:** `python3 programs/pcalc/install.py`.
 
-P8 holds the launcher, `1 REM PCALC` and `10 MODE110(51392)`. The program
-(9.5 KB) sits above RAMTOP, just under the monitor.
+P8 holds the launcher, `1 REM PCALC` and `10 MODE110(48832)`. The program
+(11.8 KB) sits above RAMTOP, just under the monitor.
 
 **Removing it:** select P8 in the GUI and press Delete, or run
 `python3 programs/monitor/vx4mon.py uninstall`. RAMTOP goes back up under the
@@ -32,37 +33,53 @@ under the monitor. To have both, one would need rebuilding lower down.
 
 ## Starting and leaving
 
-Start it with **S then 8** from CAL mode, or from the monitor's menu. BRK
-or Q goes back to BASIC. The mode, word size, 2'S setting, entry and history
+![The banner at the start](screens/01-the-start-the-banner.png)
+
+Start it with **S then 8** from CAL mode, or from the monitor's menu. It
+opens with a banner; the first key clears it and also does its usual job,
+so EXP goes straight to Help and a digit starts a number. BRK
+or Q goes back to BASIC. The mode, word size, 2'S setting, entry, history
+and memory
 are kept above RAMTOP, so PCALC carries on where it was next time, even after
 the power has been off.
 
 ## The screen
 
-![BIN, 64 bits, 2's complement: -5 AND DEADBEEF](screens/03-BIN-64-bits-2-S-5-AND-DEADBEEF.png)
+![BIN, 64 bits, 2's complement: -5 AND DEADBEEF](screens/04-BIN-64-bits-2-S-5-AND-DEADBEEF.png)
 
 **On the left (the edit area):**
 - The history, with the operator in front of each number.
 - The number being typed, on the bottom line, followed by the cursor `_`.
 - Digit groups are split by small gaps: 4 digits in HEX and BIN, 3 in OCT.
 - A 64-bit BIN number takes two lines: bits 63–32, then bits 31–0.
-- DEC numbers are right-aligned.
+- DEC numbers are right-aligned against the divider, as on a calculator; the
+  number being typed lines up with them, its cursor in the last place.
 
 **On the right (the panel):**
 - The modes, in the order DEC, HEX, BIN, OCT, in the right-hand column. The
   one in use is drawn inverted. Three show at a time: DEC, HEX and BIN, or
   HEX, BIN and OCT when OCT is in use (the list moves up by one).
 - In the left-hand column: the word size (W8, W16, W32, W64), then 2'S,
-  inverted while two's complement is on.
-- Along the bottom, under a line, the status row: S while the red S key is
-  waiting for its second key, and the C box, inverted when the last result
-  carried.
+  inverted while two's complement is on, then the history's arrows: ▼
+  while a value is picked (it goes back towards the prompt), ▲ while there
+  are older values.
+- Along the bottom, under a line, the status row: N Z C V M S, always
+  shown, each inverted while it is set:
+  - N, Z, C, V: the flags of the last result (see below);
+  - M: the memory holds something (it isn't 0);
+  - S: the red S key is waiting for its second key.
+
+![HEX: a value picked in the history and added to the memory](screens/18-HEX-M-on-a-value-picked-M-shows.png)
+
+↑ picks the newest value in the history, drawn on a black bar; ↑ and ↓
+move the bar from value to value, and the history scrolls only when the bar
+would leave the screen. A 64-bit BIN value has both its lines on the bar.
 
 The history holds the last 20 values, not text. Changing the mode or the
 word size shows all of it again in the new base. With 2'S on, values are
 sign-extended when the word gets bigger.
 
-![DEC, 32 bits, 2's complement: signed divide and remainder](screens/06-DEC-32-bits-2-S-signed-and-as-in-C.png)
+![DEC, 32 bits, 2's complement: signed divide and remainder](screens/07-DEC-32-bits-2-S-signed-and-as-in-C.png)
 
 ## Keys
 
@@ -84,34 +101,77 @@ symbols are typed with S first, as usual.
 | MODE | The next mode: DEC, HEX, BIN, OCT, then DEC again. |
 | S then MODE | The modes the other way. |
 | EXP (the E key left of EXE) | Help on and off. |
+| CALC | The number in all bases (see below). |
 | ENG | Two's complement on or off. |
 | ← → | Word size: 8, 16, 32 or 64 bits. Making the word smaller cuts the value to fit. |
-| ↑ ↓ | Scroll the history (or the Help list). Any other key goes back to the bottom. |
+| ↑ ↓ | Pick a value in the history (or scroll the Help list). Any other key but M+ goes back to the prompt. |
+| M+ | Add to the memory: the value picked, or else the number being typed, or else the last result. |
+| S then M+ | Take it away from the memory instead. |
+| MR | Paste the memory as the number being typed. |
+| S then MR | Clear the memory. |
 | BRK, `Q` | Back to BASIC. |
 
 Shift and rotate counts are typed in the mode's base. The one-number
 operations (`~ N W R M`) work on the number being typed. If nothing is being
 typed, they work on the last result and add a line to the history.
 
-**The carry (C):**
-- For + and −: the carry out, or the borrow.
-- For *: set when the full product doesn't fit in the word.
-- For shifts and rotates: the last bit shifted out.
-- Every other operation clears it.
+**The flags** describe the last result, as a CPU's do. CLS clears them.
+
+| Flag | Set when |
+|---|---|
+| C (carry) | + and −: the carry out, or the borrow. *: the full product doesn't fit in the word. Shifts and rotates: the last bit shifted out. Every other operation clears it. |
+| Z (zero) | The result is 0. |
+| N (negative) | The result's top bit is set. |
+| V (overflow) | Read as signed numbers, the answer is wrong: + − * and `<` overflowed, `N` of the most negative number, or `/` with 2'S of the most negative number by −1. |
+
+C is the overflow for unsigned numbers and V the one for signed numbers,
+whatever 2'S is set to. For example, `7F + 1` at 8 bits sets N and V but
+not C, and `80 + 80` sets Z, V and C.
+
+![HEX, 8 bits: 80 + 80 sets Z, V and C](screens/22-HEX-8-bits-Z-V-and-C.png)
+
+The memory is fitted to the word size like everything else, and CLS
+leaves it alone. M+ keeps the value picked, so you can see what was added;
+the next key goes back to the prompt.
 
 Dividing by 0, or `M` with a count past the word, shows a message on the
 bottom line. The number on the left is kept.
 
+## CALC: a number in all bases
+
+![CALC: DEADBEEFCAFEF00D in all bases](screens/25-CALC-64-bits-signed-too.png)
+
+![CALC: AAAAAAAA at 32 bits](screens/27-CALC-AAAAAAAA-at-32-bits-CLZ-0-CTZ-1.png)
+
+CALC shows one number in every base at once, the same way M+ picks it: the
+value picked in the history, or else the number being typed, or else the
+last result. The lines are:
+- HEX;
+- DEC unsigned, and after `=` signed as well when the top bit is set;
+- OCT;
+- BIN (two lines at 64 bits).
+
+The HEX line also has:
+- ONES, the number of 1 bits;
+- CLZ, the zeros at the left-hand end, within the word size;
+- CTZ, the zeros at the right-hand end.
+
+For 0, CLZ and CTZ are both the word size, as the LZCNT and TZCNT
+instructions give. The word size − CLZ is how many bits the number needs,
+and 2 to the power CTZ is the biggest power of 2 it divides by (its
+alignment). Any key goes back;
+BRK and Q still quit.
+
 ## Help
 
-![Help, scrolled down 3](screens/09-Help-down-3.png)
+![Help, scrolled down 3](screens/10-Help-down-3.png)
 
 The EXP key (the E left of EXE) shows Help: the keys, 4 lines at a time, in
 a window with a scroll bar. In the list the EXP key is drawn as a bold E.
 ↑ and ↓ scroll it. EXP again, MODE, EXE or CLS go back to the calculator,
 in the mode it was in.
 
-![OCT, 16 bits: a shift and a rotate](screens/12-OCT-16-bits-shifts-and-rotates.png)
+![OCT, 16 bits: a shift and a rotate](screens/13-OCT-16-bits-shifts-and-rotates.png)
 
 ## Speed
 
@@ -121,7 +181,7 @@ through the ROM's DOTDS, which takes about 12 ms.
 | Action | Time |
 |---|---|
 | A digit (only the bottom line is drawn again) | 10–30 ms |
-| An operator, EXE, or a scroll step (the whole edit area is drawn again) | 100–250 ms |
+| An operator, EXE, or ↑ ↓ in the history (the whole edit area is drawn again) | 100–360 ms |
 | MODE, ENG, the word size, Help (the panel too) | 150–280 ms |
 | 64-bit `*` or `/` with big numbers (64 rounds of shift-and-add or -subtract) | up to 230 ms on top |
 

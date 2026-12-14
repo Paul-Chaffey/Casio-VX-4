@@ -15,7 +15,7 @@ Contents:
 | [`programs/monitor/`](programs/monitor/) | **A machine-code monitor**, driven from the PC at 9600 baud: put/get programs, backup/restore, ROM dump, peek/poke |
 | [`programs/snowball/`](programs/snowball/) | **Snowball**, Level 9's text adventure, as a bytecode VM in machine code with the game built on the PC; installed from the GUI as `SNOWBALL.BIN` |
 | [`programs/progcalc/`](programs/progcalc/) | **A programmer's calculator** in BASIC: hex/dec/oct/bin, 8/16/32 bits, signed, bitwise operations, shifts and rotates |
-| [`programs/pcalc/`](programs/pcalc/) | **PCALC**, the programmer's calculator in machine code: hex/dec/oct/bin, 8 to 64 bits with a carry, a 20-line history, Help; installed from the GUI as `PCALC.BIN` |
+| [`programs/pcalc/`](programs/pcalc/) | **PCALC**, the programmer's calculator in machine code: hex/dec/oct/bin, 8 to 64 bits with N Z C V flags, a 20-line history to pick values from, a memory, an all-bases view, Help; installed from the GUI as `PCALC.BIN` |
 | [`programs/examples/`](programs/examples/) | BASIC programs that run on the VX-4 (Wumpus, Life, 2048, Blackjack, …) |
 | [`programs/music/`](programs/music/) | A machine-code buzzer music player, with MIDI import |
 | [`programs/sprtest/`](programs/sprtest/) | A sprite, keyboard and frame-rate test in machine code |

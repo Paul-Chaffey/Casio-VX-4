@@ -34,6 +34,9 @@ K_ENG:	EQU	&H09
 K_SHIFT:EQU	&H0A
 K_CLS:	EQU	&H0B
 K_HELP:	EQU	&H0C		;EXP, left of EXE: Help
+K_MPLUS:	EQU	&H0D		;M+
+K_MR:		EQU	&H0E		;MR
+K_CALC:	EQU	&H0F		;CALC: the number in all bases
 
 ; modes (MODE goes DEC, HEX, BIN, OCT: MNEXT)
 M_DEC:	EQU	&H01
@@ -69,6 +72,10 @@ MAIN:	PPSW	$2
 	ST	$0,($2)
 	LDW	$2,HELPF
 	ST	$31,($2)
+	LDW	$2,BASESF
+	ST	$31,($2)
+	LDW	$2,BANNERF	;the banner first
+	ST	$30,($2)
 	LDW	$2,MODE		;(0 was Help, once)
 	LD	$0,($2)
 	ANC	$0,$0
@@ -114,16 +121,26 @@ CLRERR:	LDW	$2,ERRMSG
 ; HANDLE: act on key $0
 HANDLE:	LD	$10,$0
 	CAL	CLRERR		;a message lasts until the next key
+	LDW	$2,BANNERF	;the banner goes; the key does what it does
+	ST	$31,($2)
 	LDW	$2,HELPF
 	LD	$1,($2)
 	ANC	$1,$1
 	JP	NZ,HELPKEY
+	LDW	$2,BASESF
+	LD	$1,($2)
+	ANC	$1,$1
+	JP	NZ,BASEKEY
 	SBC	$10,K_HELP
 	JP	Z,HELPON
+	SBC	$10,K_CALC	;CALC: the value picked, or the entry, or the result
+	JP	Z,BASESON
 	SBC	$10,K_UP
 	JP	Z,SCRUP
 	SBC	$10,K_DOWN
 	JP	Z,SCRDN
+	SBC	$10,K_MPLUS	;M+ (S M+: M-): the line picked, or the entry, or the result
+	JP	Z,MPLUS
 	LDW	$2,SCROLL	;any other key: back to the newest line
 	ST	$31,($2)
 	SBC	$10,K_SHIFT
@@ -140,6 +157,8 @@ HD1:	LDW	$2,SHIFTK
 	JR	Z,HD3
 	SBC	$10,K_MODE	;S MODE: the modes the other way
 	JP	Z,MODEBACK
+	SBC	$10,K_MR	;S MR: the memory cleared
+	JP	Z,MCLEAR
 	LDW	$2,SHTAB	;shifted: look the key up (key, symbol; 0 ends)
 HD2:	LD	$0,($2)
 	ANC	$0,$0
@@ -193,6 +212,8 @@ KACT:	DB	K_EXE
 	DW	CLEARALL
 	DB	K_MODE
 	DW	MODEKEY
+	DB	K_MR
+	DW	MRECALL
 	DB	K_ENG
 	DW	ENGKEY
 	DB	K_LEFT
@@ -273,8 +294,12 @@ HK3:	SBC	$10,K_BRK
 	RTN
 
 ; SCRUP, SCRDN: the history one line up or down (DRAWED keeps it in range)
-SCRUP:	LDW	$2,SCROLL
+SCRUP:	LDW	$2,HCOUNT	;SCROLL: the value picked, counted back (0: none)
+	LD	$1,($2)
+	LDW	$2,SCROLL
 	LD	$0,($2)
+	SBC	$0,$1
+	RTN	NC
 	AD	$0,$30
 	ST	$0,($2)
 	RTN
@@ -294,6 +319,75 @@ HELPON:	LDW	$2,HELPF
 	LDW	$2,SHIFTK
 	ST	$31,($2)
 	RTN
+
+; MPLUS: M+ adds to the memory (S M+ takes away): the value picked in the
+; history, or else the number being typed, or else the last result
+MPLUS:	LDW	$2,SHIFTK
+	LD	$0,($2)
+	ST	$31,($2)
+	LDW	$2,MPSUB
+	ST	$0,($2)
+	CAL	PICKV
+	PRE	ix,MEM
+	PRE	iz,VT
+	LD	$6,&H08
+	LD	$7,$31
+	LDW	$2,MPSUB
+	LD	$0,($2)
+	ANC	$0,$0
+	JR	NZ,MP4
+	CAL	ADDN
+	JR	MP5
+MP4:	CAL	SUBN
+MP5:	LDW	$2,MEM
+	JP	MASK
+
+; PICKV: VT <- the value picked in the history, or else the number being
+; typed, or else the last result
+PICKV:	LDW	$2,SCROLL
+	LD	$0,($2)
+	ANC	$0,$0
+	JR	Z,MP1
+	LDW	$2,HCOUNT	;the value picked: the (HCOUNT - SCROLL)-th oldest
+	LD	$1,($2)
+	SB	$1,$0
+	LD	$0,$1
+	JP	HGET		;into VT, fitted to the word
+MP1:	LDW	$4,ACC
+	LDW	$2,ENTERING
+	LD	$0,($2)
+	ANC	$0,$0
+	JR	Z,MP2
+	LDW	$4,EV
+MP2:	LDW	$2,VT
+	JP	COPY8
+
+; BASESON: CALC shows the value (PICKV) in all bases; BASEKEY: any key
+; goes back (BRK and Q still quit)
+BASESON:CAL	PICKV
+	LDW	$2,BVAL
+	LDW	$4,VT
+	CAL	COPY8
+	LDW	$2,BASESF
+	ST	$30,($2)
+	LDW	$2,SHIFTK
+	ST	$31,($2)
+	RTN
+BASEKEY:LDW	$2,BASESF
+	ST	$31,($2)
+	JP	HK3
+
+; MRECALL: MR pastes the memory as the number being typed
+MRECALL:LDW	$2,EV
+	LDW	$4,MEM
+	CAL	COPY8
+	LDW	$2,ENTERING
+	ST	$30,($2)
+	RTN
+
+; MCLEAR: S MR empties the memory
+MCLEAR:	LDW	$2,MEM
+	JP	ZERO8
 
 ; MODEKEY, MODEBACK: the next mode in the order DEC, HEX, BIN, OCT (S MODE:
 ; the one before); round at the ends
@@ -334,6 +428,8 @@ WSUP:	LDW	$2,WIDX
 	CAL	SEXTW
 	LDW	$2,LASTB
 	CAL	SEXTW
+	LDW	$2,MEM
+	CAL	SEXTW
 WU1:	LDW	$2,WIDX
 	LD	$0,($2)
 	AD	$0,$30
@@ -348,6 +444,8 @@ WS9:	ST	$0,($2)
 	LDW	$2,ACC
 	CAL	MASK
 	LDW	$2,EV
+	CAL	MASK
+	LDW	$2,MEM
 	CAL	MASK
 	LDW	$2,LASTB
 	JP	MASK
@@ -535,6 +633,8 @@ CLEARALL:LDW	$2,ACC
 	ST	$31,($2)
 	LDW	$2,CARRY
 	ST	$31,($2)
+	LDW	$2,FLAGS
+	ST	$31,($2)
 	RTN
 
 ;---------------------------------------------------------------
@@ -638,7 +738,11 @@ EQ7:	LDW	$2,LASTOP
 ; then goes in the history with the operator)
 UNARY:	LDW	$2,NEWOP
 	ST	$0,($2)
+	LDW	$2,FOP
+	ST	$0,($2)
 	LDW	$2,CARRY
+	ST	$31,($2)
+	LDW	$2,FLAGS
 	ST	$31,($2)
 	LDW	$4,ACC
 	LDW	$2,ENTERING
@@ -649,6 +753,9 @@ UNARY:	LDW	$2,NEWOP
 UN1:	LDW	$2,USRC
 	STW	$4,($2)
 	LDW	$2,VA
+	CAL	COPY8
+	LDW	$2,OA		;(for the flags)
+	LDW	$4,VA
 	CAL	COPY8
 	LDW	$2,NEWOP
 	LD	$10,($2)
@@ -662,6 +769,7 @@ UN1:	LDW	$2,USRC
 	RTN	NZ
 	LDW	$2,VA
 	CAL	MASK
+	CAL	SETF
 	LDW	$2,USRC
 	LDW	$6,($2)
 	LDW	$2,$6
@@ -692,10 +800,20 @@ DISPATCH:LD	$0,($2)
 ; APPLY: ACC = ACC (op $0) VB, setting CARRY; on an error ERRMSG is set
 ; and ACC is left as it was
 APPLY:	LD	$10,$0
+	LDW	$2,FOP
+	ST	$10,($2)
 	LDW	$2,CARRY
+	ST	$31,($2)
+	LDW	$2,FLAGS
 	ST	$31,($2)
 	LDW	$2,VA
 	LDW	$4,ACC
+	CAL	COPY8
+	LDW	$2,OA		;the operands kept, for the flags
+	LDW	$4,ACC
+	CAL	COPY8
+	LDW	$2,OB
+	LDW	$4,VB
 	CAL	COPY8
 	LDW	$2,OPTAB
 	CAL	DISPATCH
@@ -707,9 +825,165 @@ APPLY:	LD	$10,$0
 	RTN	NZ
 	LDW	$2,VA
 	CAL	MASK
+	CAL	SETF
 	LDW	$2,ACC
 	LDW	$4,VA
 	JP	COPY8
+
+; SETF: FLAGS <- Z (&H10: the result is 0), N (&H20: its top bit) and V
+; (&H40: as signed numbers the result is wrong) for the operation FOP on
+; OA (and OB), the result in VA. V: + - * <, N, and / with 2'S (MIN / -1).
+SETF:	LD	$20,$31
+	PRE	ix,VA
+	LDM	$8,(ix+$31),8
+	OR	$8,$9
+	OR	$8,$10
+	OR	$8,$11
+	OR	$8,$12
+	OR	$8,$13
+	OR	$8,$14
+	OR	$8,$15
+	JR	NZ,SF1
+	OR	$20,&H10
+SF1:	LDW	$2,OA		;the signs: $21 OA, $22 OB, $23 the result
+	CAL	SGN
+	LD	$21,$0
+	LDW	$2,OB
+	CAL	SGN
+	LD	$22,$0
+	LDW	$2,VA
+	CAL	SGN
+	LD	$23,$0
+	ANC	$23,$23
+	JR	Z,SF2
+	OR	$20,&H20
+SF2:	LDW	$2,FOP
+	LD	$0,($2)
+	SBC	$0,&H2B
+	JR	Z,SFADD
+	SBC	$0,&H2D
+	JR	Z,SFSUB
+	SBC	$0,&H2A
+	JR	Z,SFMUL
+	SBC	$0,&H2F
+	JR	Z,SFDIV
+	SBC	$0,&H3C
+	JR	Z,SFSHL
+	SBC	$0,&H4E
+	JR	Z,SFNEG
+SFST:	LDW	$2,FLAGS
+	ST	$20,($2)
+	RTN
+SFV:	OR	$20,&H40
+	JR	SFST
+SFADD:	SBC	$21,$22		;+: the same signs in, the other out
+	JR	NZ,SFST
+SFA1:	SBC	$23,$21
+	JR	NZ,SFV
+	JR	SFST
+SFSUB:	SBC	$21,$22		;-: different signs in, OA's not out
+	JR	Z,SFST
+	JR	SFA1
+SFNEG:	AN	$21,$23		;N: negative in and out (only MIN)
+	JR	NZ,SFV
+	JR	SFST
+SFDIV:	LDW	$2,TWOS		;/ with 2'S: not 0, and the sign not OA's
+	LD	$0,($2)		;times OB's (only MIN / -1)
+	ANC	$0,$0
+	JR	Z,SFST
+	ANC	$20,&H10
+	JR	NZ,SFST
+	XR	$21,$22
+	SBC	$21,$23
+	JR	NZ,SFV
+	JR	SFST
+SFMUL:	LDW	$2,NBYT		;*: the signed product's top half (P's,
+	LD	$24,($2)	;less OB if OA < 0 and OA if OB < 0) all
+	ANC	$21,$21		;copies of the result's sign
+	JR	Z,SM1
+	CAL	PHI
+	PRE	ix,$2
+	PRE	iz,OB
+	LD	$6,$24
+	LD	$7,$31
+	CAL	SUBN
+SM1:	ANC	$22,$22
+	JR	Z,SM2
+	CAL	PHI
+	PRE	ix,$2
+	PRE	iz,OA
+	LD	$6,$24
+	LD	$7,$31
+	CAL	SUBN
+SM2:	LD	$5,$31
+	ANC	$23,$23
+	JR	Z,SM3
+	LD	$5,&HFF
+SM3:	CAL	PHI
+SM4:	LD	$0,($2)
+	SBC	$0,$5
+	JR	NZ,SFV
+	ADW	$2,$30
+	SB	$24,$30
+	JR	NZ,SM4
+	JR	SFST
+SFSHL:	LDW	$2,FLAGS	;<: shifted back (arithmetic), not OA
+	ST	$20,($2)
+	CAL	SHCNT
+	LDW	$2,VA
+	CAL	SGN
+	LD	$24,$0
+	LDW	$2,VT
+	LDW	$4,VA
+	CAL	COPY8
+	LDW	$2,VT
+	CAL	SEXTW
+SS1:	ANC	$25,$25
+	JR	Z,SS2
+	PRE	ix,P		;(one past VT's top)
+	LD	$6,&H08
+	LD	$7,$24
+	CAL	SHRN
+	SB	$25,$30
+	JR	SS1
+SS2:	LDW	$2,VT
+	CAL	MASK
+	PRE	ix,VT
+	LDM	$8,(ix+$31),8
+	PRE	ix,OA
+	LDM	$16,(ix+$31),8
+	XRM	$8,$16,8
+	OR	$8,$9
+	OR	$8,$10
+	OR	$8,$11
+	OR	$8,$12
+	OR	$8,$13
+	OR	$8,$14
+	OR	$8,$15
+	LDW	$2,FLAGS
+	LD	$20,($2)
+	JR	NZ,SFV
+	JR	SFST
+
+; PHI: $2,$3 <- P + NBYT ($24): the top half of a product
+PHI:	LDW	$2,P
+	LD	$0,$24
+	LD	$1,$31
+	ADW	$2,$0
+	RTN
+
+; SGN: $0 <- the sign (top bit, 0 or 1) of the word at $2,$3
+SGN:	LDW	$4,NBYT
+	LD	$0,($4)
+	LD	$1,$31
+	ADW	$2,$0
+	SBW	$2,$30
+	LD	$0,($2)
+	ANC	$0,&H80
+	LD	$0,$31
+	RTN	Z
+	LD	$0,$30
+	RTN
 
 OPTAB:	DB	&H2B
 	DW	OPADD
@@ -1651,7 +1925,24 @@ EM6:	LD	$0,($12)
 ; The screen
 ;---------------------------------------------------------------
 ; REDRAW: the whole screen, then to the LCD
-REDRAW:	LDW	$2,HELPF
+REDRAW:	LDW	$2,BANNERF
+	LD	$0,($2)
+	ANC	$0,$0
+	JR	Z,RD00
+	CAL	CLRLCD		;the banner: all of it, the panel drawn again after
+	CAL	DRAWBANNER
+	JR	RD2
+RD00:	LDW	$2,BASESF
+	LD	$0,($2)
+	ANC	$0,$0
+	JR	Z,RD0
+	LDW	$2,PSIG		;the bases: all of it, the panel drawn again after
+	LD	$0,&HFF
+	ST	$0,($2)
+	CAL	CLRLCD
+	CAL	DRAWBASES
+	JR	RD2
+RD0:	LDW	$2,HELPF
 	LD	$0,($2)
 	ANC	$0,$0
 	JR	Z,RD1
@@ -1674,12 +1965,49 @@ RD4:	LDW	$2,EDCLR
 RD2:	LDW	$2,DOTDS
 	JP	ROMCALL
 
-; PANELQ: NZ if what the panel shows (MODE to CARRY, SHIFTK) is not
+; STATUS: $14 and STATB <- the status row's flags: 1 S (red S pressed),
+; 2 M (the memory is not 0), 4 down (scrolled back), 8 up (more above);
+; &H10 Z, &H20 N, &H40 V, &H80 C
+STATUS:	LDW	$2,SHIFTK
+	LD	$14,($2)
+	PRE	iz,MEM
+	LDM	$0,(iz+$31),8
+	OR	$0,$1
+	OR	$0,$2
+	OR	$0,$3
+	OR	$0,$4
+	OR	$0,$5
+	OR	$0,$6
+	OR	$0,$7
+	JR	Z,SU1
+	OR	$14,&H02
+SU1:	LDW	$2,SCROLL
+	LD	$0,($2)
+	ANC	$0,$0
+	JR	Z,SU9
+	OR	$14,&H04
+	LDW	$2,HCOUNT
+	LD	$1,($2)
+	SBC	$0,$1
+	JR	NC,SU9
+	OR	$14,&H08
+SU9:	LDW	$2,FLAGS	;Z N V as they are in FLAGS
+	LD	$0,($2)
+	OR	$14,$0
+	LDW	$2,CARRY	;and C
+	LD	$0,($2)
+	ANC	$0,$0
+	JR	Z,SU8
+	OR	$14,&H80
+SU8:	LDW	$2,STATB
+	ST	$14,($2)
+	RTN
+
+; PANELQ: NZ if what the panel shows (MODE to CARRY, the status) is not
 ; what it showed last time (PSIG); PSIG updated
 PANELQ:	PRE	ix,MODE
 	LDM	$8,(ix+$31),6
-	LDW	$2,SHIFTK
-	LD	$14,($2)
+	CAL	STATUS
 	PRE	ix,PSIG
 	LDM	$16,(ix+$31),7
 	STM	$8,(ix+$31),7
@@ -1720,9 +2048,9 @@ CL1:	STIM	$16,(ix+$31),8
 
 ; PANEL: the divider; on the right three of the modes (DEC HEX BIN, or
 ; HEX BIN OCT when OCT is in use: the list moves up) with the one in use
-; inverted; on the left the word size, then 2'S (inverted when on); along
-; the bottom, under a line, the status: S (red S pressed) and the C box
-; (the last result carried)
+; inverted; on the left the word size, then 2'S (inverted when on), then
+; the history's arrows; along the bottom, under a line, the status: N Z C
+; V M S, each inverted while it is set
 PANEL:	LD	$16,&H98	;x = 152, the divider
 	LD	$17,$31
 	LD	$18,&H98
@@ -1781,32 +2109,83 @@ PN2:	LD	$8,&HB0		;x = 176
 PN3:	LD	$8,&H9D		;x = 157
 	LDW	$4,TTWOS
 	CAL	TEXT
-	LD	$16,&H98	;the status row: a line over it, y = 24
+	LDW	$2,STATB	;then the history's arrows, y 18-20: up,
+	LD	$0,($2)		;x 156-160 (more above)
+	ANC	$0,&H08
+	JR	Z,PN5
+	LD	$16,&H9E
+	LD	$18,&H9E
+	LD	$17,&H12
+	CAL	TRI
+PN5:	LDW	$2,STATB	;down, x 163-167 (a value picked)
+	LD	$0,($2)
+	ANC	$0,&H04
+	JR	Z,PN6
+	LD	$16,&HA5
+	LD	$18,&HA5
+	LD	$17,&H14
+	LD	$14,&HFF
+	CAL	TRI0
+PN6:	LD	$16,&H98	;the status row: a line over it, y = 24
 	LD	$17,&H18
 	LD	$18,&HBE
 	LD	$19,&H18
 	CAL	BOX
-	LDW	$2,SHIFTK	;S, at x = 156, y = 26
-	LD	$0,($2)
-	ANC	$0,$0
-	JR	Z,PN4
-	LD	$8,&H9C
-	LD	$9,&H1A
-	LDW	$4,TSHIFT
-	CAL	TEXT
-PN4:	LDW	$2,CARRY	;C: x 164-172, y 25-31
-	LD	$0,($2)
-	ANC	$0,$0
+	LD	$9,&H1A		;then N Z C V M S at y = 26, always; each
+	LDW	$4,FLAGTAB	;inverted while it is set (STATB)
+PF1:	LD	$1,($4)		;its bit (0 ends)
+	ANC	$1,$1
 	RTN	Z
-	LD	$16,&HA4
-	LD	$17,&H19
-	LD	$18,&HAC
-	LD	$19,&H1F
+	ADW	$4,$30
+	LDW	$2,STATB
+	LD	$0,($2)
+	AN	$0,$1
+	JR	Z,PF2
+	LD	$16,($4)	;its box, x $16 to + 4
+	LD	$18,$16
+	AD	$18,&H04
+	PHSW	$5
+	CAL	INVBX
+	PPSW	$4
+PF2:	LD	$8,($4)		;the letter at x + 1
+	AD	$8,$30
+	ADW	$4,$30
+	PHSW	$5
+	CAL	TEXT		;(the letter: the next 2 bytes)
+	PPSW	$4
+	ADW	$4,$30
+	ADW	$4,$30
+	JR	PF1
+
+; TRI: a solid triangle, 3 rows: its point at x $16 (= $18), y $17, then
+; a row 3 wide and one 5 wide, below ($14 = 1, from TRI) or above ($14 =
+; FF, from TRI0)
+TRI:	LD	$14,$30
+TRI0:	LD	$15,&H03
+TRL:	LD	$19,$17
 	CAL	BOX
-	LD	$8,&HA7		;x = 167
-	LD	$9,&H1A
-	LDW	$4,TCARRY
-	JP	TEXT
+	SB	$16,$30
+	AD	$18,$30
+	AD	$17,$14
+	SB	$15,$30
+	JR	NZ,TRL
+	RTN
+
+; FLAGTAB: the status row, N Z C V M S: the bit in STATB, the box's x
+; (x 155-189, 6 apart), the letter (as TEXT)
+FLAGTAB:DB	&H20,&H9B
+	TEXT	"N"
+	DB	&H10,&HA1
+	TEXT	"Z"
+	DB	&H80,&HA7
+	TEXT	"C"
+	DB	&H40,&HAD
+	TEXT	"V"
+	DB	&H02,&HB3
+	TEXT	"M"
+	DB	&H01,&HB9
+	TEXT	"S"
+	DB	0
 
 ; INVBOX: the black box behind a right-hand item at y $9: x 173-190,
 ; y $9 - 1 to $9 + 5; INVBX: from x $16 to $18 (both keep $8, $9, $14-$27)
@@ -1831,8 +2210,6 @@ TBIN:	TEXT	"BIN"
 TOCT:	TEXT	"OCT"
 THEX:	TEXT	"HEX"
 TTWOS:	TEXT	"2'S"
-TSHIFT:	TEXT	"S"
-TCARRY:	TEXT	"C"
 WTEXT:	TEXT	"W8 "		;4 bytes each
 	TEXT	"W16"
 	TEXT	"W32"
@@ -1872,12 +2249,24 @@ DE2:	LDW	$2,ELINES
 	SB	$1,&H05
 	JR	NC,DE3
 	LD	$1,$31
-DE3:	LDW	$2,SCROLL
-	LD	$4,($2)
-	SBC	$4,$1
+DE3:	LDW	$2,SCROLL	;the lines scrolled: none unless the value picked
+	LD	$4,($2)		;would be below the window: the lines under it,
+	ANC	$4,$4		;(SCROLL - 1) x LPI + ELINES, + LPI - 5; at most
+	JR	Z,DE4		;T - 5
+	LDW	$2,LPI
+	LD	$5,($2)
+	SBC	$5,$30
+	JR	Z,DE31
+	AD	$4,$4		;SCROLL x LPI
+DE31:	LDW	$2,ELINES
+	LD	$5,($2)
+	AD	$4,$5
+	SB	$4,&H05
+	JR	NC,DE32
+	LD	$4,$31
+DE32:	SBC	$4,$1
 	JR	C,DE4
 	LD	$4,$1
-	ST	$4,($2)
 DE4:	SB	$0,$4		;vis: the lines down to the window's bottom
 	LDW	$2,VIS
 	ST	$0,($2)
@@ -1917,7 +2306,9 @@ DE7:	LDW	$2,HK		;each history value, the oldest first
 	AD	$0,$30
 	ST	$0,($2)
 	JR	DE7
-DE9:	LDW	$2,ELINES	;then the entry
+DE9:	LDW	$2,HIL		;then the entry (never picked)
+	ST	$31,($2)
+	LDW	$2,ELINES
 	LD	$0,($2)
 	SBC	$0,$30
 	JR	Z,DE10
@@ -2010,7 +2401,23 @@ HLINE:	LDW	$2,GLINE	;all of it above the window: skip it
 	LDW	$2,GLINE
 	ST	$0,($2)
 	RTN
-HL1:	LDW	$2,HK
+HL1:	LDW	$2,SCROLL	;HIL: this is the value picked
+	LD	$1,($2)
+	LD	$0,$31
+	ANC	$1,$1
+	JR	Z,HL3
+	LDW	$2,HCOUNT
+	LD	$0,($2)
+	SB	$0,$1
+	LDW	$2,HK
+	LD	$1,($2)
+	SBC	$0,$1
+	LD	$0,$31
+	JR	NZ,HL3
+	LD	$0,$30
+HL3:	LDW	$2,HIL
+	ST	$0,($2)
+	LDW	$2,HK
 	LD	$0,($2)
 	CAL	HGET
 	LDW	$2,HOP
@@ -2131,8 +2538,8 @@ ME9:	LD	$0,&H5F		;the cursor
 	RTN
 
 ; DRAWLN: the next line (GLINE), if it is in the window: operator $0 at
-; x = 0 (none if 0), the text at $4,$5 from x = 8 (DEC: to the right of
-; a field as wide as the word's longest number, and its cursor)
+; x = 0 (none if 0), the text at $4,$5 from x = 8 (DEC: right-aligned,
+; the digits ending where the cursor's place starts, x 147)
 DRAWLN:	LD	$20,$0
 	LDW	$24,$4
 	LDW	$2,GLINE
@@ -2159,7 +2566,18 @@ DRAWLN:	LD	$20,$0
 	AD	$9,$30
 	LDW	$2,LINEY
 	ST	$9,($2)
-	ANC	$20,$20
+	LDW	$2,HIL		;the value picked: on a black bar, x 0-150
+	LD	$0,($2)
+	ANC	$0,$0
+	JR	Z,DL5
+	LD	$16,$31
+	LD	$17,$9
+	SB	$17,$30
+	LD	$18,&H96
+	LD	$19,$9
+	AD	$19,&H05
+	CAL	BOX
+DL5:	ANC	$20,$20
 	JR	Z,DL1
 	LDW	$2,OPBUF
 	ST	$20,($2)
@@ -2171,18 +2589,15 @@ DL1:	LD	$8,&H07		;x = 7: 32 binary digits and the cursor end at 151
 	LD	$0,($2)
 	SBC	$0,M_DEC
 	JR	NZ,DL3
-	LDW	$2,WIDX		;DEC: x = 7 + 4 x (field - length)
-	LD	$0,($2)
-	LD	$1,$31
-	LDW	$2,FIELDT
-	ADW	$2,$0
-	LD	$8,($2)
-	LDW	$2,$24		;the length
-DL2:	LD	$0,($2)
+	LD	$8,&H23		;DEC: right-aligned, the cursor's place last
+	LDW	$2,$24		;(ending at x 151): x = 7 + 4 x (35 - the
+DL2:	LD	$0,($2)		;length without the cursor)
 	ANC	$0,$0
 	JR	Z,DL4
+	SBC	$0,&H5F
+	JR	Z,DL21
 	SB	$8,$30
-	ADW	$2,$30
+DL21:	ADW	$2,$30
 	JR	DL2
 DL4:	BIU	$8
 	BIU	$8
@@ -2192,10 +2607,353 @@ DL3:	LDW	$2,LINEY
 	LDW	$4,$24
 	JP	TEXT
 
-; FIELDT: DEC's field, in characters: the word's longest number + 1
-FIELDT:	DB	&H05,&H07,&H0C,&H15
-
 ; DRAWHELP: the help list in a window with a scroll bar
+; DRAWBANNER: a frame, and two lines in double-height letters, the EXP
+; key as a key cap
+DRAWBANNER:LDW	$12,BFRAME
+DN1:	LD	$16,($12)	;the frame (x0, y0, x1, y1; 255 ends)
+	SBC	$16,&HFF
+	JR	Z,DN2
+	ADW	$12,$30
+	LD	$17,($12)
+	ADW	$12,$30
+	LD	$18,($12)
+	ADW	$12,$30
+	LD	$19,($12)
+	ADW	$12,$30
+	PHSW	$13
+	CAL	BOX
+	PPSW	$12
+	JR	DN1
+DN2:	LD	$8,&H35		;x 53, y 3
+	LD	$9,&H03
+	LDW	$4,BANNER1
+	CAL	TEXT2
+	LD	$8,&H3C		;x 60, y 18
+	LD	$9,&H12
+	LDW	$4,BANNER2
+	JP	TEXT2
+BFRAME:	DB	&H00,&H00,&HBE,&H00
+	DB	&H00,&H1F,&HBE,&H1F
+	DB	&H00,&H00,&H00,&H1F
+	DB	&HBE,&H00,&HBE,&H1F
+	DB	&HFF
+BANNER1:TEXT	"MADE BY PAUL & CLAUDE"
+BANNER2:TEXT	"PRESS \ FOR HELP"
+
+; TEXT2: the string at $4,$5 at x $8, y $9 in the 3x5 font, each dot 1
+; wide and 2 high; \ is the EXP key, a key cap 10 wide from y - 2 to y + 10
+TEXT2:	LDW	$24,$4
+T21:	LD	$0,($24)
+	ANC	$0,$0
+	RTN	Z
+	ADW	$24,$30
+	LDW	$20,KEYCAP	;\: the EXP key, 11 wide
+	LD	$14,&H0B
+	SBC	$0,&H5C
+	JR	Z,T2K
+	LDW	$20,AMPER	;&: drawn bigger, 6 wide
+	LD	$14,&H06
+	SBC	$0,&H26
+	JR	Z,T2K
+	SB	$0,&H20		;FONT + 3 x (character - 32)
+	LD	$1,$31
+	LDW	$20,$0
+	ADW	$20,$0
+	ADW	$20,$0
+	LDW	$2,FONT
+	ADW	$20,$2
+	LD	$14,&H03	;3 columns
+T22:	LD	$15,($20)	;its dots, the top row in bit 4
+	ADW	$20,$30
+	LD	$22,$9
+	LD	$23,&H05
+T23:	ANC	$15,&H10
+	JR	Z,T24
+	LD	$16,$8
+	LD	$18,$8
+	LD	$17,$22
+	LD	$19,$22
+	AD	$19,$30
+	CAL	BOX
+T24:	BIU	$15
+	AD	$22,&H02
+	SB	$23,$30
+	JR	NZ,T23
+	AD	$8,$30
+	SB	$14,$30
+	JR	NZ,T22
+	AD	$8,$30		;the gap
+	JR	T21
+T2K:				;its boxes ($20), from x, y - 2
+T2K1:	LD	$16,($20)
+	SBC	$16,&HFF
+	JR	Z,T2K2
+	ADW	$20,$30
+	LD	$17,($20)
+	ADW	$20,$30
+	LD	$18,($20)
+	ADW	$20,$30
+	LD	$19,($20)
+	ADW	$20,$30
+	AD	$16,$8
+	AD	$18,$8
+	AD	$17,$9
+	AD	$19,$9
+	SB	$17,&H02
+	SB	$19,&H02
+	CAL	BOX
+	JR	T2K1
+T2K2:	AD	$8,$14
+	JR	T21
+; KEYCAP: the EXP key as on the keyboard: a black cap, 10 x 13, the corners
+; rounded, around a white E with a double stroke (6 x 9), as boxes (one per
+; run of black down a column)
+KEYCAP:	DB	&H00,&H01,&H00,&H0B
+	DB	&H01,&H00,&H01,&H0C
+	DB	&H02,&H00,&H02,&H01
+	DB	&H02,&H0B,&H02,&H0C
+	DB	&H03,&H00,&H03,&H01
+	DB	&H03,&H03,&H03,&H05
+	DB	&H03,&H07,&H03,&H09
+	DB	&H03,&H0B,&H03,&H0C
+	DB	&H04,&H00,&H04,&H01
+	DB	&H04,&H0B,&H04,&H0C
+	DB	&H05,&H00,&H05,&H01
+	DB	&H05,&H03,&H05,&H05
+	DB	&H05,&H07,&H05,&H09
+	DB	&H05,&H0B,&H05,&H0C
+	DB	&H06,&H00,&H06,&H01
+	DB	&H06,&H03,&H06,&H05
+	DB	&H06,&H07,&H06,&H09
+	DB	&H06,&H0B,&H06,&H0C
+	DB	&H07,&H00,&H07,&H01
+	DB	&H07,&H03,&H07,&H05
+	DB	&H07,&H07,&H07,&H09
+	DB	&H07,&H0B,&H07,&H0C
+	DB	&H08,&H00,&H08,&H0C
+	DB	&H09,&H01,&H09,&H0B
+	DB	&HFF
+
+; AMPER: a 5 x 10 ampersand, as boxes (one per run of dots down a column)
+AMPER:	DB	&H00,&H03,&H00,&H05
+	DB	&H00,&H07,&H00,&H0A
+	DB	&H01,&H02,&H01,&H02
+	DB	&H01,&H06,&H01,&H06
+	DB	&H01,&H0B,&H01,&H0B
+	DB	&H02,&H02,&H02,&H02
+	DB	&H02,&H05,&H02,&H05
+	DB	&H02,&H07,&H02,&H07
+	DB	&H02,&H0B,&H02,&H0B
+	DB	&H03,&H03,&H03,&H04
+	DB	&H03,&H08,&H03,&H0A
+	DB	&H04,&H07,&H04,&H07
+	DB	&H04,&H0A,&H04,&H0B
+	DB	&HFF
+
+; DRAWBASES: BVAL in all bases, labels on a black bar down the left:
+; HEX (and the count of 1 bits, the leading and trailing zeros), DEC
+; unsigned (and signed, if the top bit is set), OCT, BIN (2 lines at 64)
+DRAWBASES:LDW	$2,MODE		;MODE and TWOS, kept
+	LDW	$0,($2)
+	LDW	$2,SAVEMT
+	STW	$0,($2)
+	LD	$16,$31		;the bar, x 0-13
+	LD	$17,$31
+	LD	$18,&H0D
+	LD	$19,&H1F
+	CAL	BOX
+	LDW	$12,BLABEL
+	LD	$9,$30
+DB1:	LDW	$4,($12)
+	LD	$0,$4
+	OR	$0,$5
+	JR	Z,DB2
+	LD	$8,$30
+	PHSW	$13
+	CAL	TEXT
+	PPSW	$12
+	ADW	$12,$30
+	ADW	$12,$30
+	AD	$9,&H06
+	JR	DB1
+DB2:	LDW	$2,TWOS		;the numbers unsigned
+	ST	$31,($2)
+	LD	$0,M_HEX	;HEX, padded
+	LD	$1,$30
+	CAL	BFMT
+	LD	$9,$30
+	CAL	BTEXT
+	LD	$0,M_DEC	;DEC
+	LD	$1,$31
+	CAL	BFMT
+	LDW	$14,BLINE
+	LDW	$4,LINEBUF
+	CAL	CPYS
+	LDW	$2,BVAL
+	CAL	SGN
+	ANC	$0,$0
+	JR	Z,DB3
+	LDW	$4,TEQ		;" = " and the number signed
+	CAL	CPYS
+	LDW	$2,BPTR
+	STW	$14,($2)
+	LDW	$2,TWOS
+	ST	$30,($2)
+	LD	$0,M_DEC
+	LD	$1,$31
+	CAL	BFMT
+	LDW	$2,BPTR
+	LDW	$14,($2)
+	LDW	$4,LINEBUF
+	CAL	CPYS
+	LDW	$2,TWOS
+	ST	$31,($2)
+DB3:	LD	$8,&H11
+	LD	$9,&H07
+	LDW	$4,BLINE
+	CAL	TEXT
+	LD	$0,M_OCT	;OCT, padded
+	LD	$1,$30
+	CAL	BFMT
+	LD	$9,&H0D
+	CAL	BTEXT
+	LDW	$2,MODE		;BIN, padded
+	LD	$0,M_BIN
+	ST	$0,($2)
+	LD	$0,$30
+	CAL	FMT
+	LDW	$2,NBYT
+	LD	$0,($2)
+	SBC	$0,&H08
+	JR	Z,DB4
+	CAL	NUMTEXT
+	LD	$9,&H13
+	CAL	BTEXT
+	JR	DB5
+DB4:	LD	$8,$31		;64 bits: 63-32, then 31-0
+	LD	$9,&H20
+	LDW	$14,LINEBUF
+	CAL	EMIT
+	ST	$31,($14)
+	LD	$9,&H13
+	CAL	BTEXT
+	LD	$8,&H20
+	LD	$9,&H40
+	LDW	$14,LINEBUF
+	CAL	EMIT
+	ST	$31,($14)
+	LD	$9,&H19
+	CAL	BTEXT
+DB5:	LD	$20,$31		;the 1 bits: $20 how many, $21 the highest,
+	LD	$21,&HFF	;$22 the lowest (FF: none), $23 the bit
+	LD	$22,&HFF
+	LD	$23,$31
+	LDW	$2,BVAL
+	LD	$5,&H08
+BC1:	LD	$0,($2)
+	LD	$4,&H08
+BC2:	ANC	$0,$30
+	JR	Z,BC3
+	AD	$20,$30
+	LD	$21,$23
+	SBC	$22,&HFF
+	JR	NZ,BC3
+	LD	$22,$23
+BC3:	BID	$0
+	AD	$23,$30
+	SB	$4,$30
+	JR	NZ,BC2
+	ADW	$2,$30
+	SB	$5,$30
+	JR	NZ,BC1
+	LDW	$2,NBITS	;CLZ: the zeros above the highest 1 (the
+	LD	$0,($2)	;word size - 1 - it); CTZ: below the lowest
+	SBC	$21,&HFF	;(it); for 0 both the word size
+	JR	NZ,BC4
+	LD	$21,$0
+	LD	$22,$0
+	JR	BC5
+BC4:	SB	$0,$30
+	SB	$0,$21
+	LD	$21,$0
+BC5:	LDW	$14,BLINE	;"ONES n CLZ n CTZ n" on the HEX line
+	LDW	$4,TONES
+	CAL	CPYS
+	LD	$0,$20
+	CAL	DEC2
+	LDW	$4,TCLZ
+	CAL	CPYS
+	LD	$0,$21
+	CAL	DEC2
+	LDW	$4,TCTZ
+	CAL	CPYS
+	LD	$0,$22
+	CAL	DEC2
+	ST	$31,($14)
+	LD	$8,&H60		;x = 96
+	LD	$9,$30
+	LDW	$4,BLINE
+	CAL	TEXT
+	LDW	$2,SAVEMT	;MODE and TWOS back
+	LDW	$0,($2)
+	LDW	$2,MODE
+	STW	$0,($2)
+	RTN
+
+; BFMT: VT <- BVAL, as text at LINEBUF in mode $0 (padded if $1)
+BFMT:	LDW	$2,MODE
+	ST	$0,($2)
+	LD	$0,$1
+	LDW	$2,VT
+	LDW	$4,BVAL
+	PHSW	$1
+	CAL	COPY8
+	PPSW	$0
+	CAL	FMT
+	JP	NUMTEXT
+
+; BTEXT: LINEBUF at x 17, y $9
+BTEXT:	LD	$8,&H11
+	LDW	$4,LINEBUF
+	JP	TEXT
+
+; CPYS: the string at $4,$5 copied to $14,$15, which is left at its 0
+CPYS:	LD	$0,($4)
+	ST	$0,($14)
+	ANC	$0,$0
+	RTN	Z
+	ADW	$4,$30
+	ADW	$14,$30
+	JR	CPYS
+
+; DEC2: $0 (0-99) in decimal at $14,$15, which moves on
+DEC2:	LD	$1,$31		;the tens
+D22:	SBC	$0,&H0A
+	JR	C,D23
+	SB	$0,&H0A
+	AD	$1,$30
+	JR	D22
+D23:	ANC	$1,$1
+	JR	Z,D25
+	AD	$1,&H30
+	ST	$1,($14)
+	ADW	$14,$30
+D25:	AD	$0,&H30
+	ST	$0,($14)
+	ADW	$14,$30
+	RTN
+
+BLABEL:	DW	THEX
+	DW	TDEC
+	DW	TOCT
+	DW	TBIN
+	DW	0
+TEQ:	TEXT	" = "
+TONES:	TEXT	"ONES "
+TCLZ:	TEXT	"  CLZ "
+TCTZ:	TEXT	"  CTZ "
+
 DRAWHELP:LDW	$2,HFRAME	;the lines (x0, y0, x1, y1; 255 ends)
 DH1:	LD	$16,($2)
 	SBC	$16,&HFF
@@ -2509,12 +3267,18 @@ TAPPLY:	LDW	$2,NEWOP	;ACC = ACC (NEWOP) VB
 	LD	$0,($2)
 	CAL	APPLY
 TDONE1:	NOP
-TUNARY:	LDW	$2,NEWOP	;VA = (NEWOP) VA
+TUNARY:	LDW	$2,OA		;VA = (NEWOP) VA, and the flags
+	LDW	$4,VA
+	CAL	COPY8
+	LDW	$2,NEWOP
 	LD	$10,($2)
+	LDW	$2,FOP
+	ST	$10,($2)
 	LDW	$2,UOPTAB
 	CAL	DISPATCH
 	LDW	$2,VA
 	CAL	MASK
+	CAL	SETF
 TDONE2:	NOP
 TFMT:	LDW	$2,PADF		;VT as text at LINEBUF
 	LD	$0,($2)
@@ -2542,13 +3306,14 @@ ONE:	DB	&H01,&H00,&H00,&H00,&H00,&H00,&H00,&H00
 ;---------------------------------------------------------------
 ; The state: kept between runs (the package's last part)
 ;---------------------------------------------------------------
-STATE:	DB	&H50,&H43,&H41,&H4C,&H43,&H01	;"PCALC", version 1
+STATE:	DB	&H50,&H43,&H41,&H4C,&H43,&H03	;"PCALC", version 3
 MODE:	DB	M_HEX
 TWOS:	DB	0
 WIDX:	DB	3		;64 bits
 NBYT:	DB	8
 NBITS:	DB	&H40
 CARRY:	DB	0
+FLAGS:	DB	0		;Z N V (SETF)
 ENTERING:DB	0
 PENDOP:	DB	0
 LASTOP:	DB	0
@@ -2558,12 +3323,25 @@ HELPTOP:DB	0
 ACC:	DS	8
 EV:	DS	8
 LASTB:	DS	8
+MEM:	DS	8		;the memory (M+, MR)
 HIST:	DS	200		;20 x (operator, word size, 8 bytes)
 
 ; for this run only
 SAVEIE:	DB	0
 SHIFTK:	DB	0
+MPSUB:	DB	0		;M+ takes away (S M+)
+HIL:	DB	0		;the line being drawn is the value picked
+STATB:	DB	0		;the status row's flags (STATUS)
 HELPF:	DB	0		;Help is showing
+BANNERF:DB	0		;the banner is showing (until the first key)
+BASESF:	DB	0		;CALC: the number in all bases is showing
+SAVEMT:	DB	0,0		;MODE and TWOS while it is drawn
+BPTR:	DB	0,0
+FOP:	DB	0		;the operation, for the flags
+BVAL:	DS	8		;the number it shows
+OA:	DS	8		;the operands, for the flags
+OB:	DS	8
+BLINE:	DS	48
 PSIG:	DB	0,0,0,0,0,0,0	;what the panel shows (MODE to CARRY, SHIFTK)
 EDSIG:	DB	0,0,0,0,0,0,0,0	;what the history shows (EDQ)
 EDCLR:	DB	0		;the edit area is clear
