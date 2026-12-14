@@ -183,6 +183,10 @@ end to the same commands:
   state layout (the package's `save.format`). The game is recognised by its
   launcher (`MODE110(entry)`) and the first 48 bytes of its block, matched
   against the packages under `programs/`.
+  *New game* clears the game's "started" flag (the package's
+  `new_game.flag`), so its next start begins a new game; the SAVE slot is
+  kept. It first checks that the bytes around the flag match the package
+  file, so it won't poke an older build.
 - **Run.** Double-click a program in the Program areas panel (or select it
   and press F9 or *Run*): it runs on the calculator. When it ends, S then 9
   brings the monitor back and the window reconnects by itself.

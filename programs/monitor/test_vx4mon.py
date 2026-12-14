@@ -148,6 +148,21 @@ def main():
         found = v.package_in_memory(m, m.table(), pkgs)
         check("install: the package is found, with its launcher",
               bool(found) and found[1]["name"] == "Snowball" and found[2])
+        flag = desc["new_game"]["flag"]
+        check("new game: not started yet, nothing to clear", run(v.new_game, m, path, desc) is False)
+        m.write(flag, b"\x01")                          # as the game leaves it once started
+        check("new game: the started flag is cleared",
+              run(v.new_game, m, path, desc) is True and m.read(flag, 1) == b"\x00")
+        near = m.read(flag + 1, 1)
+        m.write(flag + 1, bytes([near[0] ^ 0xFF]))      # as if another build were installed
+        m.write(flag, b"\x01")
+        try:
+            run(v.new_game, m, path, desc)
+            check("new game: refused on a different build", False)
+        except v.MonitorError as e:
+            check("new game: refused on a different build", m.read(flag, 1) == b"\x01", str(e))
+        m.write(flag + 1, near)
+        m.write(flag, b"\x00")
         run(v.cmd_del, m, area, backups)
         t9 = m.table()
         found = v.package_in_memory(m, t9, pkgs)

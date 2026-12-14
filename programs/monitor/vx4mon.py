@@ -629,6 +629,30 @@ def write_save(m, desc, state):
         raise MonitorError("the saved game didn't read back the same")
 
 
+def new_game(m, path, desc):
+    """Clear the package's "game started" flag ("new_game": {"flag"}), so its
+    next start begins a new game. The bytes around the flag must match the
+    package file, so an older build installed on the calculator is never
+    poked at the wrong place. Returns False if no game had been started."""
+    flag = desc["new_game"]["flag"]
+    with open(path, "rb") as f:
+        data = f.read()
+    lo = max(flag - 8, desc["load"])
+    hi = min(flag + 9, desc["load"] + len(data))
+    want = data[lo - desc["load"]:hi - desc["load"]]
+    got = m.read(lo, hi - lo)
+    k = flag - lo
+    if got[:k] != want[:k] or got[k + 1:] != want[k + 1:] or got[k] not in (0, 1):
+        raise MonitorError(f"the {desc['name']} on the calculator isn't the build in "
+                           f"{os.path.basename(path)}: install it again first")
+    if got[k] == 0:
+        return False
+    m.write(flag, b"\x00")
+    if m.read(flag, 1) != b"\x00":
+        raise MonitorError("the game-started flag didn't read back as 0")
+    return True
+
+
 def save_file(desc, state, title):
     """A saved game as the JSON kept on the PC."""
     return {"format": SAVE_FORMAT, "game": desc["name"], "state_format": desc["save"]["format"],

@@ -157,6 +157,8 @@ export async function buildAll(route = false, store = true) {
       // the SAVE slot (a flag byte, 1 = holds a game, then the state), for
       // keeping saved games on the PC; saves only fit a build with the same format
       save: { slot: layout.SYMBOLS.SAVESLOT, size: savesize, format: sym.STATE_KEY },
+      // the "game started" flag (GSTART): 0 makes the next start a new game
+      new_game: { flag: layout.SYMBOLS.GSTART },
     }, null, 1) + '\n');
   }
   return { vm: vm.bin, img, layout, sym };

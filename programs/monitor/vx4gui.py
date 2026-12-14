@@ -672,7 +672,7 @@ class MainWindow(QMainWindow):
         rl.addWidget(self.save_list)
         row = QHBoxLayout()
         for text, fn in (("Save from calculator…", self.save_game), ("Load to calculator", self.load_game_save),
-                         ("Delete", self.delete_game_save)):
+                         ("Delete", self.delete_game_save), ("New game", self.new_game)):
             b = QPushButton(text)
             b.clicked.connect(fn)
             row.addWidget(b)
@@ -1277,6 +1277,30 @@ class MainWindow(QMainWindow):
         self.run(f"Loading '{sv['title']}'", lambda: mon.write_save(self.m, desc, state),
                  lambda _: self.statusBar().showMessage(
                      f"'{sv['title']}' is in the save slot: start {desc['name']} and type RESTORE", 10000))
+
+    def new_game(self):
+        if not self.need_game("New game") or self.busy:
+            return
+        path, desc = self.game
+        if "new_game" not in desc:
+            QMessageBox.information(self, "New game", f"{desc['name']} can't be told to start a new game "
+                                    "from here: type QUIT (then YES) in the game instead.")
+            return
+        if QMessageBox.question(
+                self, "New game",
+                f"<p>Start a new game of <b>{desc['name']}</b> next time it runs?</p>"
+                "<p>The game in progress is lost. The game saved with SAVE stays, so RESTORE "
+                "can still bring it back (keep it on the PC first with Save from calculator if "
+                "you want it for good).</p>",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+
+        def done(started):
+            self.statusBar().showMessage(
+                f"{desc['name']} starts a new game next time it runs ({desc['launcher']})" if started else
+                f"{desc['name']} hadn't been started yet: it begins a new game anyway", 10000)
+
+        self.run(f"New game of {desc['name']}", lambda: mon.new_game(self.m, path, desc), done)
 
     def delete_game_save(self):
         path, sv = self.chosen_save()

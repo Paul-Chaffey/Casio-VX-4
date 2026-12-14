@@ -79,6 +79,16 @@ are kept.
 - **RAM SAVE / RAM RESTORE** and **OOPS** use BASIC's work area. They last only
   while the game is running.
 
+### Starting a new game
+
+- **In the game:** type QUIT (or RESTART or STOP) and answer YES. Everything
+  goes back to the start, as in the original. RAM RESTORE and OOPS still
+  hold the old game until you leave with BRK.
+- **From the PC:** *New game* in the Program Manager's **Game Save Data**
+  panel. The next start from P8 begins a new game, with the opening.
+- Either way the SAVE slot is kept, so RESTORE still brings the saved game
+  back; nothing needs wiping.
+
 ## Memory
 
 The package is one 38.3 KB block, from &H53E0 to &HECFF, just under the
