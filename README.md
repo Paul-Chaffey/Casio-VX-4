@@ -68,3 +68,5 @@ pause: Wumpus goes in about 4 s of transfer, and a full 64 KB RAM backup takes
 [fx870p-emulator](https://github.com/urbancamo/fx870p-emulator) next to this
 repository, which also lets every change be tested against the calculator's
 exact ROM before it touches the hardware.
+
+If any of the brothers from Level 9 are still available regarding Snowball, send me a message if you have any issues. Thx Paul.
