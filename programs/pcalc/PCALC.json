@@ -1,0 +1,10 @@
+{
+ "format": "vx4 machine code 1",
+ "name": "PCALC",
+ "description": "A programmer's calculator: DEC, BIN, OCT, HEX, 8 to 64 bits",
+ "load": 51392,
+ "size": 9529,
+ "entry": 51392,
+ "ramtop": 51391,
+ "launcher": "P8"
+}

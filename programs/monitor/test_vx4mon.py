@@ -171,6 +171,31 @@ def main():
         except v.MonitorError as e:
             check("uninstall when not installed is refused", m.table()["ramtop"] == low - 1, str(e))
 
+    # 10. PCALC, the programmer's calculator: installed just under the monitor,
+    #     found by the GUI, and uninstalled with the memory given back.
+    pc = next(((p, d) for p, d in pkgs if d["name"] == "PCALC"), None)
+    if not pc:
+        check("PCALC package found in programs/", False)
+    else:
+        path, desc = pc
+        area = desc["launcher"]
+        low = v.monitor_low(m)
+        before_t, before_s = snapshot(m)
+        run(v.install_package, m, path, backups)
+        t12 = m.table()
+        found = v.package_in_memory(m, t12, pkgs)
+        check("PCALC: installed, found with its launcher, RAMTOP below it",
+              bool(found) and found[1]["name"] == "PCALC" and found[2] and t12["ramtop"] == desc["ramtop"],
+              f"RAMTOP &H{t12['ramtop']:04X}")
+        check("PCALC: it ends below the monitor", desc["load"] + desc["size"] <= low)
+        with open(path, "rb") as f:
+            check("PCALC: the bytes in memory are the package's", m.read(desc["load"], desc["size"]) == f.read())
+        run(v.uninstall_package, m, desc, backups)
+        t13, s13 = snapshot(m)
+        check(f"PCALC: uninstalled: {area} empty, RAMTOP back, other areas unchanged",
+              s13[area] == b"\x00" and t13["ramtop"] == low - 1
+              and all(s13[n] == before_s[n] for n in v.AREAS if n != area))
+
     m.quit()
     m.ser.close()
     print(f"\n{failures} FAILED" if failures else "\nall passed")
