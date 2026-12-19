@@ -3,8 +3,9 @@
 PCALC is a hex / decimal / octal / binary calculator for the VX-4, in HD61700
 machine code. It does what [`../progcalc/PROGCALC.BAS`](../progcalc/) does,
 about ten times faster. Words are 8 to 64 bits, with a carry flag, a 3x5 font
-a 20-entry history you can pick values from, a memory, Z N V C flags and
-a view of a number in all bases at once.
+a 20-entry history you can pick values from, a memory, Z N V C flags,
+a view of a number in all bases at once, a view of its bytes as ASCII and
+a bit ruler for BIN.
 
 ![HEX, 64 bits: FFFF FFFF FFFF FFF0 + 20 sets the carry](screens/03-HEX-FFFF-FFFF-FFFF-FFF0-20-carries.png)
 
@@ -21,8 +22,8 @@ in the monitor's menu.
 
 **From the command line:** `python3 programs/pcalc/install.py`.
 
-P8 holds the launcher, `1 REM PCALC` and `10 MODE110(48320)`. The program
-(11.8 KB) sits above RAMTOP, just under the monitor.
+P8 holds the launcher, `1 REM PCALC` and `10 MODE110(47760)`. The program
+(12.4 KB) sits above RAMTOP, just under the monitor.
 
 **Removing it:** select P8 in the GUI and press Delete, or run
 `python3 programs/monitor/vx4mon.py uninstall`. RAMTOP goes back up under the
@@ -38,9 +39,8 @@ under the monitor. To have both, one would need rebuilding lower down.
 Start it with **S then 8** from CAL mode, or from the monitor's menu. It
 opens with a banner; the first key clears it and also does its usual job,
 so EXP goes straight to Help and a digit starts a number. BRK
-or Q goes back to BASIC. The mode, word size, 2'S setting, entry, history
-and memory
-are kept above RAMTOP, so PCALC carries on where it was next time, even after
+or Q goes back to BASIC. The mode, word size, 2'S setting, entry, history,
+memory and the ruler setting are kept above RAMTOP, so PCALC carries on where it was next time, even after
 the power has been off.
 
 ## The screen
@@ -102,6 +102,8 @@ symbols are typed with S first, as usual.
 | S then MODE | The modes the other way. |
 | EXP (the E key left of EXE) | Help on and off. |
 | CALC | The number in all bases (see below). |
+| MEMO | The number's bytes in hex and ASCII (see below). |
+| `P` | The bit ruler on and off, in BIN (see below). |
 | ENG | Two's complement on or off. |
 | ← → | Word size: 8, 16, 32 or 64 bits. Making the word smaller cuts the value to fit. |
 | ↑ ↓ | Pick a value in the history (or scroll the Help list). Any other key but M+ goes back to the prompt. |
@@ -162,12 +164,43 @@ and 2 to the power CTZ is the biggest power of 2 it divides by (its
 alignment). Any key goes back;
 BRK and Q still quit.
 
+## MEMO: the bytes as ASCII
+
+![MEMO: 00417F7E61205C7B, printable and not](screens/29-MEMO-64-bits-printable-and-not.png)
+
+![MEMO: 48692140 at 32 bits](screens/30-MEMO-32-bits-Hi-.png)
+
+MEMO shows the same number CALC would (the value picked, or else the number
+being typed, or else the last result) as its bytes. The top byte comes first,
+so 41424344 reads ABCD. Each byte is shown in hex, with its character under
+it. Characters &H20 to &H7E show as themselves, lowercase included; the rest
+show as `.`. Only the word's bytes are shown: 1 at 8 bits, up to 8 at 64.
+Any key goes back; BRK and Q still quit.
+
+## The bit ruler
+
+![BIN, 64 bits, the ruler over two-line values](screens/34-BIN-64-bits-the-ruler-over-two-line-values.png)
+
+![BIN, 8 bits, the ruler and a number being typed](screens/37-BIN-8-bits-the-ruler-4-0-an-entry.png)
+
+`P` in BIN mode turns the ruler on and off. While it is on, the top line
+of the edit area numbers the bit groups: over each group of 4 digits is the
+number of its lowest bit (28 24 20 16 12 8 4 0 at 32 bits). At 64 bits the
+same ruler serves both lines; add 32 for the top one. Smaller words have
+fewer marks, for example 4 0 at 8 bits.
+
+The history then shows one line less. The number being typed is
+right-aligned so its digits sit under the right marks, as a full word's do.
+The ruler stays set in the other modes but shows only in BIN, and it is kept
+between runs. `P` does nothing in the other modes.
+
 ## Help
 
 ![Help, scrolled down 3](screens/10-Help-down-3.png)
 
 The EXP key (the E left of EXE) shows Help: the keys, 4 lines at a time, in
-a window with a scroll bar. In the list the EXP key is drawn as a bold E.
+a window with a scroll bar. In the list the EXP key is drawn as a bold E,
+and the arrow keys as arrows.
 ↑ and ↓ scroll it. EXP again, MODE, EXE or CLS go back to the calculator,
 in the mode it was in.
 
@@ -196,13 +229,14 @@ next to this repository, or named in `$FX870P_EMU`.
 
 ```sh
 bun build.ts      # PCALC.BIN, PCALC.json (the package), PCALC.LST
-bun test.ts       # about 13,700 checks, in a few seconds
+bun test.ts       # about 13,800 checks, in a few seconds
 bun romtest.ts    # started from BASIC on the real ROM: S 8, keys, BRK, S 8 again
 ```
 
 **`build.ts`** fills in PCALC.S's tables and assembles it just under the
 monitor (&HEC00 from monitor v26; it reads the start from MONUPG.json). The tables are:
-- the 3x5 font;
+- the 3x5 font: printable ASCII, lowercase too, then the arrows and the EXP
+  key at 128-132;
 - the key matrix, read from the emulator's own tables;
 - the help list and its scroll bar;
 - two tables that make drawing text quick: every font column pre-shifted

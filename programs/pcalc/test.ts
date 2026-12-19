@@ -445,11 +445,32 @@ function basesPic(v: bigint, n: number): Pic {
   text(p, `ONES ${ones}  CLZ ${clz}  CTZ ${ctz}`, 96, 1);
   return p;
 }
+// MEMO: the bytes, the top one first, in hex with each one's character under it
+function asciiPic(v: bigint, n: number): Pic {
+  const p = blank();
+  box(p, 0, 0, 13, 31);
+  text(p, 'HEX', 1, 1); text(p, 'ASC', 1, 7);
+  for (let i = 0; i < n / 8; i++) {
+    const b = Number((v >> BigInt(n - 8 - 8 * i)) & 0xffn), x = 17 + 12 * i;
+    text(p, b.toString(16).toUpperCase().padStart(2, '0'), x, 1);
+    text(p, b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : '.', x + 2, 7);
+  }
+  return p;
+}
+// the bit ruler: over each group of 4 the number of its lowest bit, right-aligned over its last digit
+function rulerLine(p: Pic, n: number) {
+  const d = Math.min(n, 32);
+  for (let k = 0; k < d / 4; k++) { const l = String(d - 4 * (k + 1)); text(p, l, 7 + 18 * k + 12 - 4 * (l.length - 1), 1); }
+}
+const width = (t: string) => Array.from(t.replace('_', '')).reduce((w, c) => w + (c === '\t' ? 2 : 4), 0);
 function expected(): Pic {
   const mode = b1('MODE'), twos = b1('TWOS') === 1, w = b1('WIDX'), n = BITS[w]!;
   if (b1('BANNERF')) return bannerPic();
   if (b1('HELPF')) return helpPic(b1('HELPTOP'));
-  if (b1('BASESF')) return basesPic(rd64(S('BVAL')), n);
+  if (b1('BASESF') === 1) return basesPic(rd64(S('BVAL')), n);
+  if (b1('BASESF') === 2) return asciiPic(rd64(S('BVAL')), n);
+  const ruler = mode === 2 && b1('RULER') === 1, R = ruler ? 4 : 5;   // the window's lines
+  const W = 4 * Math.min(n, 32) + Math.min(n, 32) / 2 - 2;           // a full BIN line's width
   const p = blank();
   const scroll = b1('SCROLL'), hs = history();
   panel(p, mode, twos, w, b1('CARRY') === 1,
@@ -473,16 +494,18 @@ function expected(): Pic {
     lines.push([pend, group(d.slice(0, d.length - 32), 4)], [' ', group(d.slice(-32), 4) + '_']);
   } else lines.push([pend, digits(rd64(S('EV')), mode, n, twos, false) + '_']);
   // the window moves only as far as it must to show the value picked
-  const T = lines.length, below = scroll ? scroll * (two ? 2 : 1) + (T - nh) - 5 : 0;
-  const off = Math.min(Math.max(below, 0), Math.max(T - 5, 0));
-  const first = T >= 5 ? T - 5 - off : 0;
-  const shown = lines.slice(first, T >= 5 ? T - off : T);
+  const T = lines.length, below = scroll ? scroll * (two ? 2 : 1) + (T - nh) - R : 0;
+  const off = Math.min(Math.max(below, 0), Math.max(T - R, 0));
+  const first = T >= R ? T - R - off : 0;
+  const shown = lines.slice(first, T >= R ? T - off : T);
   const row0 = 5 - shown.length;
+  if (ruler) rulerLine(p, n);
   shown.forEach(([op, t], i) => {
     const y = 1 + 6 * (row0 + i);
     if (picked[first + i]) box(p, 0, y - 1, 150, y + 5);
     if (op && op !== ' ') text(p, op, 0, y);
-    text(p, t, mode === 1 ? 7 + 4 * (35 - t.replace('_', '').length) : 7, y);   // DEC: right-aligned, the cursor's place last
+    text(p, t, mode === 1 ? 7 + 4 * (35 - t.replace('_', '').length)      // DEC: right-aligned, the cursor's place last
+      : ruler ? Math.max(7, 7 + W - width(t)) : 7, y);                    // BIN under the ruler: right-aligned too
   });
   return p;
 }
@@ -630,6 +653,52 @@ keys('{CLS}{RIGHT}');
 keys('{CLS}');
 check('CLS clears the flags', b1('FLAGS') === 0);
 
+// MEMO: the bytes in hex and ASCII, the top one first
+keys('{CLS}00417F7E61205C7B{MEMO}');                  // 64 bits
+check('MEMO shows the number being typed as bytes', b1('BASESF') === 2 && rd64(S('BVAL')) === 0x00417f7e61205c7bn);
+screen('MEMO: 64 bits, printable and not', expected());
+keys('{MEMO}');
+check('MEMO again goes back, the entry still there', b1('BASESF') === 0 && rd64(S('EV')) === 0x00417f7e61205c7bn);
+keys('{CLS}{LEFT}48692140{EXE}{MEMO}');              // 32 bits
+check('MEMO after EXE shows the result', b1('BASESF') === 2 && rd64(S('BVAL')) === 0x48692140n);
+screen('MEMO: 32 bits, Hi!@', expected());
+keys('{CALC}');
+check('CALC on MEMO goes back (not to CALC)', b1('BASESF') === 0);
+keys('{CLS}{LEFT}{LEFT}40+1{EXE}{UP}{UP}{UP}{MEMO}');  // 8 bits: the value picked
+check('MEMO shows the value picked', b1('BASESF') === 2 && rd64(S('BVAL')) === 0x40n);
+screen('MEMO: 8 bits, the value picked', expected());
+keys('{EXE}');
+check('any key goes back from MEMO, and does nothing else', b1('BASESF') === 0 && rd64(S('ACC')) === 0x41n);
+keys('{CLS}{RIGHT}{RIGHT}{RIGHT}{CLS}');
+
+// the bit ruler: P, in BIN only
+keys('P');
+check('P in HEX: no ruler', b1('RULER') === 0);
+keys('{MODE}');                                        // HEX -> BIN
+check('BIN', b1('MODE') === 2, `mode ${b1('MODE')}`);
+keys('P');
+check('P in BIN: the ruler on', b1('RULER') === 1);
+screen('BIN, 64 bits: the ruler, nothing typed', expected());
+keys('101');
+screen('BIN, 64 bits: the ruler, 101 typed right-aligned', expected());
+keys('+1111111100000000111111110000000011{EXE}');
+screen('BIN, 64 bits: the ruler over two-line values', expected());
+keys('{UP}{UP}');
+check('up twice under the ruler', b1('SCROLL') === 2);
+screen('BIN, 64 bits: the ruler, a value picked', expected());
+keys('{CLS}{LEFT}11011110101011011011111011101111&1111{EXE}');
+screen('BIN, 32 bits: the ruler', expected());
+keys('{LEFT}{LEFT}10');
+screen('BIN, 8 bits: the ruler 4 0, an entry', expected());
+keys('{CLS}101/0{EXE}');
+screen('BIN, 8 bits: a message under the ruler', expected());
+keys('{CLS}{RIGHT}{RIGHT}{RIGHT}{MODE}');
+check('the ruler stays on away from BIN, and none shows', b1('RULER') === 1 && b1('MODE') === 3);
+screen('OCT with the ruler on: none', expected());
+keys('{SHIFT}{MODE}');
+screen('back to BIN: the ruler again', expected());
+keys('{CLS}{SHIFT}{MODE}');                            // BIN -> HEX
+
 // errors, and the word size
 keys('{CLS}5/0{EXE}');
 check('divide by 0: the message, ACC kept', str(rd(S('ERRMSG'))[0]! | rd(S('ERRMSG') + 1)[0]! << 8) === 'DIVIDE BY 0' && rd64(S('ACC')) === 5n);
@@ -669,6 +738,7 @@ enter(START);
 run(ms(300));
 idle();
 check('started again: the history kept', history().map(h => h.op + h.v.toString(16)).join(' ') === before);
+check('... and the ruler', b1('RULER') === 1);
 check('... and the entry', rd64(S('EV')) === 2n && b1('PENDOP') === 0x2b);
 check('started again: the banner', b1('BANNERF') === 1);
 screen('started again: the banner', expected());
@@ -676,6 +746,9 @@ keys('{EXP}');
 check('EXP on the banner: Help', b1('BANNERF') === 0 && b1('HELPF') === 1);
 keys('{EXP}');
 screen('started again', expected());
+keys('{CLS}{MODE}P');                                  // HEX -> BIN
+check('P again: the ruler off', b1('RULER') === 0);
+screen('BIN: the ruler off again', expected());
 press('BRK');
 check('BRK goes back to BASIC', stopped === END);
 console.log(`keys and screen: ${failures === f1 ? 'all passed' : `${failures - f1} failed`}; ` +

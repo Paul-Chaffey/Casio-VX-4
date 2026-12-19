@@ -2,9 +2,9 @@
  "format": "vx4 machine code 1",
  "name": "PCALC",
  "description": "A programmer's calculator: DEC, BIN, OCT, HEX, 8 to 64 bits",
- "load": 48320,
- "size": 12082,
- "entry": 48320,
- "ramtop": 48319,
+ "load": 47760,
+ "size": 12655,
+ "entry": 47760,
+ "ramtop": 47759,
  "launcher": "P8"
 }

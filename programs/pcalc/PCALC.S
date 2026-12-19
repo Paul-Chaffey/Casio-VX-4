@@ -37,6 +37,7 @@ K_HELP:	EQU	&H0C		;EXP, left of EXE: Help
 K_MPLUS:	EQU	&H0D		;M+
 K_MR:		EQU	&H0E		;MR
 K_CALC:	EQU	&H0F		;CALC: the number in all bases
+K_MEMO:	EQU	&H10		;MEMO: its bytes in hex and ASCII
 
 ; modes (MODE goes DEC, HEX, BIN, OCT: MNEXT)
 M_DEC:	EQU	&H01
@@ -135,6 +136,8 @@ HANDLE:	LD	$10,$0
 	JP	Z,HELPON
 	SBC	$10,K_CALC	;CALC: the value picked, or the entry, or the result
 	JP	Z,BASESON
+	SBC	$10,K_MEMO	;MEMO: the same value's bytes
+	JP	Z,ASCON
 	SBC	$10,K_UP
 	JP	Z,SCRUP
 	SBC	$10,K_DOWN
@@ -254,6 +257,8 @@ KACT:	DB	K_EXE
 	DW	UNARY
 	DB	&H4D		;M
 	DW	UNARY
+	DB	&H50		;P
+	DW	RULERKEY
 	DB	0
 	DW	0
 
@@ -362,14 +367,18 @@ MP1:	LDW	$4,ACC
 MP2:	LDW	$2,VT
 	JP	COPY8
 
-; BASESON: CALC shows the value (PICKV) in all bases; BASEKEY: any key
-; goes back (BRK and Q still quit)
-BASESON:CAL	PICKV
+; BASESON: CALC shows the value (PICKV) in all bases (BASESF 1); ASCON:
+; MEMO shows its bytes in hex and ASCII (BASESF 2); BASEKEY: any key goes
+; back from either (BRK and Q still quit)
+ASCON:	LD	$0,&H02
+	JR	BS1
+BASESON:LD	$0,$30
+BS1:	LDW	$2,BASESF
+	ST	$0,($2)
+	CAL	PICKV
 	LDW	$2,BVAL
 	LDW	$4,VT
 	CAL	COPY8
-	LDW	$2,BASESF
-	ST	$30,($2)
 	LDW	$2,SHIFTK
 	ST	$31,($2)
 	RTN
@@ -404,6 +413,20 @@ MK1:	LDW	$2,MODE
 ;		 (0)   DEC   BIN   OCT   HEX
 MNEXT:	DB	M_DEC,M_HEX,M_OCT,M_DEC,M_BIN
 MPREV:	DB	M_DEC,M_OCT,M_HEX,M_BIN,M_DEC
+
+; RULERKEY: P, in BIN: the bit ruler on or off (the screen drawn afresh)
+RULERKEY:LDW	$2,MODE
+	LD	$0,($2)
+	SBC	$0,M_BIN
+	RTN	NZ
+	LDW	$2,RULER
+	LD	$0,($2)
+	XR	$0,$30
+	ST	$0,($2)
+	LDW	$2,PSIG
+	LD	$0,&HFF
+	ST	$0,($2)
+	RTN
 
 ; ENGKEY: 2's complement on or off
 ENGKEY:	LDW	$2,TWOS
@@ -1940,7 +1963,13 @@ RD00:	LDW	$2,BASESF
 	LD	$0,&HFF
 	ST	$0,($2)
 	CAL	CLRLCD
+	LDW	$2,BASESF	;1 CALC, 2 MEMO
+	LD	$0,($2)
+	SBC	$0,&H02
+	JR	Z,RD01
 	CAL	DRAWBASES
+	JR	RD2
+RD01:	CAL	DRAWASC
 	JR	RD2
 RD0:	LDW	$2,HELPF
 	LD	$0,($2)
@@ -2220,7 +2249,19 @@ MNOBIT:	TEXT	"NO SUCH BIT"
 
 ; DRAWED: the history and the entry, 5 lines at y = 1, 7, 13, 19, 25;
 ; a 64-bit BIN value takes 2 lines. SCROLL lines up from the bottom.
-DRAWED:	LD	$0,$30		;lines a history value takes
+; With the ruler (RULER, in BIN) the top line is the ruler, and the
+; window has WROWS = 4 lines under it.
+DRAWED:	LD	$1,&H05		;WROWS: 5, or 4 under the ruler
+	LDW	$2,MODE
+	LD	$0,($2)
+	SBC	$0,M_BIN
+	JR	NZ,DE0
+	LDW	$2,RULER
+	LD	$0,($2)
+	SB	$1,$0
+DE0:	LDW	$2,WROWS
+	ST	$1,($2)
+	LD	$0,$30		;lines a history value takes
 	LDW	$2,MODE
 	LD	$1,($2)
 	SBC	$1,M_BIN
@@ -2245,14 +2286,16 @@ DE2:	LDW	$2,ELINES
 	AD	$0,$1
 	LDW	$2,TLINES
 	ST	$0,($2)
-	LD	$1,$0		;SCROLL at most T - 5
-	SB	$1,&H05
+	LD	$1,$0		;SCROLL at most T - WROWS
+	LDW	$2,WROWS
+	LD	$5,($2)
+	SB	$1,$5
 	JR	NC,DE3
 	LD	$1,$31
 DE3:	LDW	$2,SCROLL	;the lines scrolled: none unless the value picked
 	LD	$4,($2)		;would be below the window: the lines under it,
-	ANC	$4,$4		;(SCROLL - 1) x LPI + ELINES, + LPI - 5; at most
-	JR	Z,DE4		;T - 5
+	ANC	$4,$4		;(SCROLL - 1) x LPI + ELINES, + LPI - WROWS; at
+	JR	Z,DE4		;most T - WROWS
 	LDW	$2,LPI
 	LD	$5,($2)
 	SBC	$5,$30
@@ -2261,7 +2304,9 @@ DE3:	LDW	$2,SCROLL	;the lines scrolled: none unless the value picked
 DE31:	LDW	$2,ELINES
 	LD	$5,($2)
 	AD	$4,$5
-	SB	$4,&H05
+	LDW	$2,WROWS
+	LD	$5,($2)
+	SB	$4,$5
 	JR	NC,DE32
 	LD	$4,$31
 DE32:	SBC	$4,$1
@@ -2271,11 +2316,14 @@ DE4:	SB	$0,$4		;vis: the lines down to the window's bottom
 	LDW	$2,VIS
 	ST	$0,($2)
 	LD	$1,$31		;skip: the lines above the window
-	LD	$5,$31		;row0: the window's first line used
-	SBC	$0,&H05
+	LDW	$2,WROWS	;row0: the window's first line used (5 - WROWS:
+	LD	$6,($2)		;under the ruler)
+	LD	$5,&H05
+	SB	$5,$6
+	SBC	$0,$6
 	JR	C,DE5
 	LD	$1,$0
-	SB	$1,&H05
+	SB	$1,$6
 	JR	DE6
 DE5:	LD	$5,&H05
 	SB	$5,$0
@@ -2290,7 +2338,8 @@ DE6:	LDW	$2,SKIP
 	ANC	$0,$0
 	JR	NZ,DE11
 	CAL	CLREDIT
-DE11:	LDW	$2,GLINE
+DE11:	CAL	RULERLN
+	LDW	$2,GLINE
 	ST	$31,($2)
 	LDW	$2,HK
 	ST	$31,($2)
@@ -2323,6 +2372,37 @@ DE10:	LDW	$4,EBUF2
 	LDW	$2,PENDOP
 	LD	$0,($2)
 	JP	DRAWLN
+
+; RULERLN: with the ruler on (WROWS 4), the top line: over each group of
+; 4 binary digits the number of its lowest bit, right-aligned over the
+; group's last digit (28 24 ... 4 0 for 32 digits a line; 64 bits: the
+; same over both halves)
+RULERLN:LDW	$2,WROWS
+	LD	$0,($2)
+	SBC	$0,&H05
+	RTN	Z
+	LDW	$2,NBITS	;$24: the digits a line, at most 32
+	LD	$24,($2)
+	SBC	$24,&H21
+	JR	C,RU1
+	LD	$24,&H20
+RU1:	LD	$26,&H13	;$26: a group's last digit, x = 7 + 12
+RU2:	SB	$24,&H04	;its lowest bit
+	LDW	$14,BLINE
+	LD	$0,$24
+	CAL	DEC2
+	ST	$31,($14)
+	LD	$8,$26
+	SBC	$24,&H0A
+	JR	C,RU3
+	SB	$8,&H04		;2 digits: one place to the left
+RU3:	LD	$9,$30
+	LDW	$4,BLINE
+	CAL	TEXT
+	AD	$26,&H12	;the next group: 18 dots on
+	ANC	$24,$24
+	JR	NZ,RU2
+	RTN
 
 ; EDQ: Z if only the entry need be drawn again: the history shows as it
 ; did (MODE, TWOS, WIDX, NBYT, HNEXT, HCOUNT, SCROLL, ELINES as in EDSIG),
@@ -2588,7 +2668,7 @@ DL1:	LD	$8,&H07		;x = 7: 32 binary digits and the cursor end at 151
 	LDW	$2,MODE
 	LD	$0,($2)
 	SBC	$0,M_DEC
-	JR	NZ,DL3
+	JR	NZ,DLB
 	LD	$8,&H23		;DEC: right-aligned, the cursor's place last
 	LDW	$2,$24		;(ending at x 151): x = 7 + 4 x (35 - the
 DL2:	LD	$0,($2)		;length without the cursor)
@@ -2602,6 +2682,39 @@ DL21:	ADW	$2,$30
 DL4:	BIU	$8
 	BIU	$8
 	AD	$8,&H07
+	JR	DL3
+DLB:	SBC	$0,M_BIN	;BIN under the ruler: right-aligned, so the digits
+	JR	NZ,DL3		;sit under it as a full word's do: x = 7 + the
+	LDW	$2,WROWS	;word's width (n = 8, 16 or 32 digits: 4n + n/2
+	LD	$0,($2)		;- 2) - the text's (4 a character, 2 a gap; not
+	SBC	$0,&H05		;the cursor); from x 7 if it is wider
+	JR	Z,DL3
+	LDW	$2,NBITS
+	LD	$0,($2)
+	SBC	$0,&H21
+	JR	C,DLB1
+	LD	$0,&H20
+DLB1:	LD	$8,$0
+	BIU	$8
+	BIU	$8
+	BID	$0
+	AD	$8,$0
+	AD	$8,&H05
+	LDW	$2,$24
+DLB2:	LD	$0,($2)
+	ADW	$2,$30
+	ANC	$0,$0
+	JR	Z,DL3
+	SBC	$0,&H5F
+	JR	Z,DLB2
+	LD	$1,&H04
+	SBC	$0,&H09
+	JR	NZ,DLB3
+	LD	$1,&H02
+DLB3:	SB	$8,$1
+	SBC	$8,&H07
+	JR	NC,DLB2
+	LD	$8,&H07
 DL3:	LDW	$2,LINEY
 	LD	$9,($2)
 	LDW	$4,$24
@@ -2944,6 +3057,68 @@ D25:	AD	$0,&H30
 	ADW	$14,$30
 	RTN
 
+; DRAWASC: BVAL's bytes, the top one first, each in hex with its
+; character under it (. for those outside &H20-&H7E); the labels on a
+; black bar down the left, as CALC has them
+DRAWASC:LD	$16,$31		;the bar, x 0-13
+	LD	$17,$31
+	LD	$18,&H0D
+	LD	$19,&H1F
+	CAL	BOX
+	LD	$8,$30
+	LD	$9,$30
+	LDW	$4,THEX
+	CAL	TEXT
+	LD	$8,$30
+	LD	$9,&H07
+	LDW	$4,TASC
+	CAL	TEXT
+	LDW	$2,NBYT		;$24: the bytes still to show
+	LD	$24,($2)
+	LD	$8,&H11		;x = 17, 12 dots a byte
+DA5:	ANC	$24,$24
+	RTN	Z
+	SB	$24,$30
+	LDW	$2,BVAL
+	LD	$0,$24
+	LD	$1,$31
+	ADW	$2,$0
+	LD	$25,($2)	;the byte
+	LDW	$14,BLINE	;in hex, on the top line
+	LD	$0,$25
+	BID	$0
+	BID	$0
+	BID	$0
+	BID	$0
+	CAL	HEXCH
+	ST	$0,($14)
+	ADW	$14,$30
+	LD	$0,$25
+	AN	$0,&H0F
+	CAL	HEXCH
+	ST	$0,($14)
+	ADW	$14,$30
+	ST	$31,($14)
+	LD	$9,$30
+	LDW	$4,BLINE
+	CAL	TEXT
+	LD	$0,$25		;its character, under the middle of the two
+	SBC	$0,&H20
+	JR	C,DA6
+	SBC	$0,&H7F
+	JR	C,DA7
+DA6:	LD	$0,&H2E
+DA7:	LDW	$14,BLINE
+	ST	$0,($14)
+	ADW	$14,$30
+	ST	$31,($14)
+	AD	$8,&H02
+	LD	$9,&H07
+	LDW	$4,BLINE
+	CAL	TEXT
+	AD	$8,&H0A
+	JR	DA5
+
 BLABEL:	DW	THEX
 	DW	TDEC
 	DW	TOCT
@@ -2953,6 +3128,7 @@ TEQ:	TEXT	" = "
 TONES:	TEXT	"ONES "
 TCLZ:	TEXT	"  CLZ "
 TCTZ:	TEXT	"  CTZ "
+TASC:	TEXT	"ASC"
 
 DRAWHELP:LDW	$2,HFRAME	;the lines (x0, y0, x1, y1; 255 ends)
 DH1:	LD	$16,($2)
@@ -3306,7 +3482,7 @@ ONE:	DB	&H01,&H00,&H00,&H00,&H00,&H00,&H00,&H00
 ;---------------------------------------------------------------
 ; The state: kept between runs (the package's last part)
 ;---------------------------------------------------------------
-STATE:	DB	&H50,&H43,&H41,&H4C,&H43,&H03	;"PCALC", version 3
+STATE:	DB	&H50,&H43,&H41,&H4C,&H43,&H04	;"PCALC", version 4
 MODE:	DB	M_HEX
 TWOS:	DB	0
 WIDX:	DB	3		;64 bits
@@ -3320,6 +3496,7 @@ LASTOP:	DB	0
 HNEXT:	DB	0
 HCOUNT:	DB	0
 HELPTOP:DB	0
+RULER:	DB	0		;the bit ruler on (P, in BIN)
 ACC:	DS	8
 EV:	DS	8
 LASTB:	DS	8
@@ -3334,7 +3511,8 @@ HIL:	DB	0		;the line being drawn is the value picked
 STATB:	DB	0		;the status row's flags (STATUS)
 HELPF:	DB	0		;Help is showing
 BANNERF:DB	0		;the banner is showing (until the first key)
-BASESF:	DB	0		;CALC: the number in all bases is showing
+BASESF:	DB	0		;1: CALC, the number in all bases; 2: MEMO, its bytes
+WROWS:	DB	5		;the history's window: 5 lines, 4 under the ruler
 SAVEMT:	DB	0,0		;MODE and TWOS while it is drawn
 BPTR:	DB	0,0
 FOP:	DB	0		;the operation, for the flags

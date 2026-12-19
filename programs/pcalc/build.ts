@@ -19,8 +19,9 @@ export const TOP: number = JSON.parse(readFileSync(resolve(here, '../monitor/MON
 
 // ── The 3x5 font: rows top to bottom, # = a dot ──────────────────────────────
 // The digits are the monitor's (glyphs.py, SMALL); B and D are rounded so they
-// don't read as 8 and 0. { } are the left and right arrows, ` and DEL (127)
-// the up and down arrows, \ the EXP key.
+// don't read as 8 and 0. All of printable ASCII (32-126) is here, lowercase
+// too, for the ASCII view (MEMO). After it, 128-131 are the left, right, up
+// and down arrows and 132 the EXP key (for the help list).
 export const FONT: Record<string, string[]> = {
   ' ': ['...', '...', '...', '...', '...'],
   '0': ['###', '#.#', '#.#', '#.#', '###'], '1': ['.#.', '##.', '.#.', '.#.', '###'],
@@ -53,11 +54,31 @@ export const FONT: Record<string, string[]> = {
   '(': ['..#', '.#.', '.#.', '.#.', '..#'], ')': ['#..', '.#.', '.#.', '.#.', '#..'],
   '_': ['...', '...', '...', '...', '###'], '?': ['##.', '..#', '.#.', '...', '.#.'],
   '!': ['.#.', '.#.', '.#.', '...', '.#.'],
-  '\\': ['###', '##.', '###', '##.', '###'],   // the EXP key (left of EXE), as on its face
-  '{': ['.#.', '#..', '###', '#..', '.#.'], '}': ['.#.', '..#', '###', '..#', '.#.'],
-  '`': ['.#.', '###', '.#.', '.#.', '.#.'],
-  '\x7f': ['.#.', '.#.', '.#.', '###', '.#.'],
+  '"': ['#.#', '#.#', '...', '...', '...'], '#': ['#.#', '###', '#.#', '###', '#.#'],
+  '$': ['.##', '##.', '.#.', '.##', '##.'], ';': ['...', '.#.', '...', '.#.', '#..'],
+  '@': ['.#.', '#.#', '###', '#..', '.##'], '\\': ['#..', '#..', '.#.', '..#', '..#'],
+  '`': ['#..', '.#.', '...', '...', '...'],
+  '{': ['.##', '.#.', '#..', '.#.', '.##'], '}': ['##.', '.#.', '..#', '.#.', '##.'],
+  a: ['...', '.##', '#.#', '#.#', '.##'], b: ['#..', '#..', '##.', '#.#', '##.'],
+  c: ['...', '...', '.##', '#..', '.##'], d: ['..#', '..#', '.##', '#.#', '.##'],
+  e: ['...', '.##', '###', '#..', '.##'], f: ['..#', '.#.', '###', '.#.', '.#.'],
+  g: ['...', '.##', '#.#', '.##', '##.'], h: ['#..', '#..', '##.', '#.#', '#.#'],
+  i: ['.#.', '...', '.#.', '.#.', '.#.'], j: ['..#', '...', '..#', '#.#', '.#.'],
+  k: ['#..', '#.#', '##.', '##.', '#.#'], l: ['##.', '.#.', '.#.', '.#.', '.##'],
+  m: ['...', '...', '###', '###', '#.#'], n: ['...', '...', '##.', '#.#', '#.#'],
+  o: ['...', '...', '.#.', '#.#', '.#.'], p: ['...', '##.', '#.#', '##.', '#..'],
+  q: ['...', '.##', '#.#', '.##', '..#'], r: ['...', '...', '.##', '#..', '#..'],
+  s: ['...', '.##', '##.', '..#', '##.'], t: ['.#.', '###', '.#.', '.#.', '..#'],
+  u: ['...', '...', '#.#', '#.#', '.##'], v: ['...', '...', '#.#', '#.#', '.#.'],
+  w: ['...', '...', '#.#', '###', '###'], x: ['...', '...', '#.#', '.#.', '#.#'],
+  y: ['...', '#.#', '#.#', '.#.', '#..'], z: ['...', '...', '##.', '.#.', '.##'],
+  // not ASCII: the arrows and the EXP key (left of EXE), as on its face
+  '\x80': ['.#.', '#..', '###', '#..', '.#.'], '\x81': ['.#.', '..#', '###', '..#', '.#.'],
+  '\x82': ['.#.', '###', '.#.', '.#.', '.#.'], '\x83': ['.#.', '.#.', '.#.', '###', '.#.'],
+  '\x84': ['###', '##.', '###', '##.', '###'],
 };
+/** The font's last character (FONT in PCALC.S holds 32 to this). */
+export const FONTEND = 0x84;
 /** A character's three column bytes (bits 4-0: the top row to the bottom). */
 export function columns(ch: string): number[] {
   const g = FONT[ch] ?? FONT[' ']!;
@@ -66,7 +87,7 @@ export function columns(ch: string): number[] {
 
 // ── The help list: 4 lines show at a time ────────────────────────────────────
 export const HELP = [
-  '\\          HELP ON/OFF (THE KEY LEFT OF EXE)',
+  '\x84          HELP ON/OFF (THE KEY LEFT OF EXE)',
   '+ - * /    ADD SUB MUL DIV',
   '%          REMAINDER (AS IN C)',
   '& | ^ ~    AND OR XOR NOT',
@@ -80,9 +101,11 @@ export const HELP = [
   'MODE       DEC HEX BIN OCT',
   'S MODE     THE MODES THE OTHER WAY',
   'CALC       ALL BASES, ONES, CLZ, CTZ',
+  'MEMO       THE BYTES IN HEX AND ASCII',
+  'P          BIT RULER ON/OFF (IN BIN)',
   "ENG        2'S COMPLEMENT ON/OFF",
-  '{ }        WORD: 8 16 32 64 BITS',
-  "` \x7f        PICK A VALUE (ARROWS UNDER 2'S)",
+  '\x80 \x81        WORD: 8 16 32 64 BITS',
+  "\x82 \x83        PICK A VALUE (ARROWS UNDER 2'S)",
   'M+         ADD TO MEMORY (S M+ TAKES AWAY)',
   'MR         PASTE MEMORY (S MR CLEARS IT)',
   'S THEN     Y O S K L T H J GIVE',
@@ -114,10 +137,10 @@ const CALCKEY: Record<string, number> = {
   '7': 63, '8': 64, '9': 65, '4': 68, '5': 69, '6': 70, '1': 73, '2': 74, '3': 75, '0': 78,
   '+': 76, '-': 77, '*': 71, '/': 72, '^': 61, '=': 43,
   EXE: 81, BS: 66, BRK: 67, UP: 8, DOWN: 9, LEFT: 10, RIGHT: 11, MODE: 50, ENG: 34, SHIFT: 13, CLS: 62, EXP: 80,
-  MPLUS: 58, MR: 57, CALC: 7,
+  MPLUS: 58, MR: 57, CALC: 7, MEMO: 4,
 };
 export const OURCODE: Record<string, number> = {
-  EXE: 1, BS: 2, BRK: 3, UP: 4, DOWN: 5, LEFT: 6, RIGHT: 7, MODE: 8, ENG: 9, SHIFT: 10, CLS: 11, EXP: 12, MPLUS: 13, MR: 14, CALC: 15,
+  EXE: 1, BS: 2, BRK: 3, UP: 4, DOWN: 5, LEFT: 6, RIGHT: 7, MODE: 8, ENG: 9, SHIFT: 10, CLS: 11, EXP: 12, MPLUS: 13, MR: 14, CALC: 15, MEMO: 16,
 };
 export { CALCKEY };
 
@@ -150,7 +173,7 @@ const textBytes = (s: string) => [...Array.from(s, c => c.charCodeAt(0)), 0];
 
 function tables(src: string, keys: string): string {
   const font = ['FONT:'];
-  for (let c = 32; c < 128; c++) font.push(`${db(columns(String.fromCharCode(c)))}\t;${c}`);
+  for (let c = 32; c <= FONTEND; c++) font.push(`${db(columns(String.fromCharCode(c)))}\t;${c}`);
   const help = ['HELPTAB:', ...HELP.map((_, i) => `\tDW\tHTXT${i}`), ...HELP.map((s, i) => `HTXT${i}:${db(textBytes(s))}`)];
   const th = ['THUMB:', ...thumb().map(([a, b]) => db([a, b]))];
   // SHT: each 5-dot column (0-31) shifted for the 8 rows a text can start
