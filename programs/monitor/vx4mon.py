@@ -38,8 +38,10 @@ Packets: A5 cmd len(2) payload ck_a ck_b, reply 5A status len(2) payload
 ck_a ck_b, with ck_a/ck_b two running sums mod 256 over cmd/status, length and
 payload. Bit 7 of the status says the calculator's screen has changed since
 the PC last read its dot image (&H123C). Between requests monitor v20+ also
-sends events unasked, 5B event 00 00 ck_a ck_b: 01 the desk clock is coming
-on, 00 a key ended it, 02 BRK (the monitor is leaving). See DESIGN.md.
+sends events unasked, 5B event 00 00 ck_a ck_b (v26+: 5B event 02 00 CDS CDM
+ck_a ck_b, with the countdown): 01 the desk clock is coming on, 00 a key
+ended it, 02 BRK (the monitor is leaving), 03 ^ (say hello again), 04 the
+countdown has ended. See DESIGN.md.
 """
 import argparse
 import json
@@ -66,6 +68,7 @@ MAX = 256
 INFO, READ, WRITE, MOVE, CALL, QUIT, RUN, HELLO, SHOW, SETTIME = 1, 2, 3, 4, 5, 6, 7, 8, 10, 11   # 9 was SCROLL (to v14)
 EV_CLOCK_OFF, EV_CLOCK_ON, EV_LEAVING = 0, 1, 2   # events (monitor v20+)
 EV_HELLO = 3      # ^ pressed: say hello again (v21+)
+EV_COUNTDOWN_END = 4   # the countdown reached 0 and beeped (v26+)
 STATUS = {0: "OK", 1: "checksum error", 2: "timeout", 3: "unknown command",
           4: "bad length or bank", 5: "UART error"}
 
@@ -143,30 +146,36 @@ class Monitor:
         self.events = []              # events the monitor sent unasked (v20+), oldest first
         self.asleep = False           # the desk clock is showing: the CPU is at 1/16 speed
         self._pending = bytearray()   # the start of an event still coming in
+        self.countdown = None         # (seconds left, time.monotonic() then) from the last event (v26+)
         self.retries = retries
         self.timeout = timeout
         self.ser.reset_input_buffer()
 
     def _scan(self, buf, final=True):
-        """Note the events in buf (5B code 00 00 ck_a ck_b). final=False keeps
-        an event cut off at the end in _pending for the next call."""
+        """Note the events in buf (5B code n 00, n = 0 or (v26+) 2 bytes: the
+        countdown's CDS and CDM, then ck_a ck_b). final=False keeps an event
+        cut off at the end in _pending for the next call."""
         buf = self._pending + buf
         self._pending = bytearray()
         i = buf.find(0x5B)
         while i >= 0:
-            pkt = buf[i:i + 6]
-            if len(pkt) < 6:
+            n = buf[i + 2] if len(buf) > i + 2 and buf[i + 2] in (0, 2) else 0
+            pkt = buf[i:i + 6 + n]
+            if len(pkt) < 6 + n:
                 if not final:
                     self._pending = bytearray(pkt)
                 return
-            if pkt[2] == 0 and pkt[3] == 0 and bytes(pkt[4:6]) == sums(bytes(pkt[1:4])):
+            if pkt[3] == 0 and bytes(pkt[4 + n:6 + n]) == sums(bytes(pkt[1:4 + n])):
                 code = pkt[1]
                 self.events.append(code)
+                if n == 2:
+                    cds, cdm = pkt[4], pkt[5]
+                    self.countdown = ((cdm - 1) * 60 + cds if cdm else 0, time.monotonic())
                 if code == EV_CLOCK_ON:
                     self.asleep = True
                 elif code in (EV_CLOCK_OFF, EV_LEAVING):
                     self.asleep = False
-                i = buf.find(0x5B, i + 6)
+                i = buf.find(0x5B, i + 6 + n)
             else:
                 i = buf.find(0x5B, i + 1)
 
@@ -583,13 +592,19 @@ def package_in_memory(m, t, packages):
 
 def monitor_low(m):
     """The lowest byte of the running monitor: MONITOR_LOW if it is the build in
-    MONUPG.json, otherwise &HED00, where versions up to 24 began (lower is
-    the safe side: RAMTOP goes just under it)."""
+    MONUPG.json, &HEE00 for version 25, &HED00 for versions up to 24, and
+    otherwise the lower of MONITOR_LOW and &HED00 (lower is the safe side:
+    RAMTOP goes just under it)."""
     sig = m.read(0xF403, 8)
     with open(os.path.join(HERE, "MONUPG.json")) as f:
         built = json.load(f)
-    if sig[:5] == b"VXMON" and sig[5] == built["version"] and sig[6] | sig[7] << 8 == built["build"]:
-        return MONITOR_LOW
+    if sig[:5] == b"VXMON":
+        if sig[5] == built["version"] and sig[6] | sig[7] << 8 == built["build"]:
+            return MONITOR_LOW
+        if sig[5] == 25:
+            return 0xEE00
+        if sig[5] <= 24:
+            return 0xED00
     return min(MONITOR_LOW, 0xED00)
 
 
@@ -722,17 +737,31 @@ def upgrade_monitor(m, path=None, payload=None):
     is no room for MONINST.BAS (MONUPG.BIN from build.ts: a copier and the
     monitor). It goes into BASIC's work area (BASIC's variables are lost),
     is checked, and is CALLed: the copier puts the new monitor in place and
-    starts it, so the CALL gets no reply. Returns the new version."""
+    starts it, so the CALL gets no reply. A new build that starts lower than
+    the running one (v26 at &HEC00 over v25 at &HEE00) needs the memory under
+    the old one free: RAMTOP goes down under it first. Returns the new version."""
     path = path or os.path.join(HERE, "MONUPG.BIN")
     with open(os.path.splitext(path)[0] + ".json") as f:
         desc = json.load(f)
     data = payload if payload is not None else open(path, "rb").read()
     if len(data) != desc["size"]:
         raise MonitorError(f"{os.path.basename(path)} is {len(data)} bytes; MONUPG.json says {desc['size']}")
-    if desc["load"] < MONITOR_LOW:
-        raise MonitorError(f"the new monitor starts at &H{desc['load']:04X}, below the old one (&H{MONITOR_LOW:04X}): "
-                           "it would overwrite what is under it. Install it with MONINST.BAS")
     t = m.table()
+    load, old, ramtop, memen = desc["load"], monitor_low(m), t["ramtop"], t["areas"][20]
+    h = lambda x: f"&H{x:04X}"
+    # Machine code under the old monitor is known by its launcher: a program
+    # area that CALLs (MODE110) into the memory RAMTOP keeps from BASIC. A gap
+    # with no launcher is unused (RAMTOP &HECFF under v25, left by v24's &HED00)
+    used = [(n, e) for n in AREAS[:10] if (e := launcher_entry(m, n)) is not None and ramtop < e < old]
+    if load < old and used:
+        n, e = used[0]
+        raise MonitorError(f"the new monitor starts at {h(load)}, below the running one ({h(old)}), and "
+                           f"machine code is installed under that ({n} starts it at {h(e)}): remove it first "
+                           "(PCALC or Snowball), upgrade, then install it again (rebuilt lower)")
+    if load < old and ramtop >= load:       # it starts lower, into BASIC's memory
+        if memen + 64 > load:
+            raise MonitorError(f"the new monitor starts at {h(load)}, {old - load} bytes lower than the running "
+                               f"one, but the programs and files end at {h(memen)}: delete or save some first")
     org, end = desc["org"], desc["org"] + desc["size"]
     if t["iobf"] > org or t["areas"][0] < end:
         raise MonitorError(f"BASIC's work area (&H{t['iobf']:04X}-&H{t['areas'][0]:04X}) doesn't cover "
@@ -740,6 +769,10 @@ def upgrade_monitor(m, path=None, payload=None):
     m.write(org, data)
     if read_big(m, org, len(data)) != data:
         raise MonitorError("the upgrade didn't read back the same; nothing was changed")
+    if ramtop >= load:
+        top = load - 1
+        m.write(0x18D1, bytes([top & 0xFF, top >> 8]))
+        print(f"RAMTOP &H{ramtop:04X} -> &H{top:04X}: {ramtop - top} bytes more for the monitor")
     m._drain()
     body = bytes([CALL, 2, 0, org & 0xFF, org >> 8])
     m.ser.write(b"\xA5" + body + sums(body))      # no reply: the copier doesn't come back

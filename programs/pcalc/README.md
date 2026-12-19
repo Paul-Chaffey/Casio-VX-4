@@ -21,7 +21,7 @@ in the monitor's menu.
 
 **From the command line:** `python3 programs/pcalc/install.py`.
 
-P8 holds the launcher, `1 REM PCALC` and `10 MODE110(48832)`. The program
+P8 holds the launcher, `1 REM PCALC` and `10 MODE110(48320)`. The program
 (11.8 KB) sits above RAMTOP, just under the monitor.
 
 **Removing it:** select P8 in the GUI and press Delete, or run
@@ -201,7 +201,7 @@ bun romtest.ts    # started from BASIC on the real ROM: S 8, keys, BRK, S 8 agai
 ```
 
 **`build.ts`** fills in PCALC.S's tables and assembles it just under the
-monitor (&HEE00). The tables are:
+monitor (&HEC00 from monitor v26; it reads the start from MONUPG.json). The tables are:
 - the 3x5 font;
 - the key matrix, read from the emulator's own tables;
 - the help list and its scroll bar;

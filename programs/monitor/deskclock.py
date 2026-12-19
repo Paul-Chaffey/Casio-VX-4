@@ -3,8 +3,9 @@
 it (CLKDRAW in MON.S), so vx4gui can show it without asking the calculator
 (which is asleep at 1/16 speed while it shows).
 
-    python3 deskclock.py HOUR MIN DAY MONTH YEAR WEEKDAY   prints the 768-byte
-                                                          dot image in hex
+    python3 deskclock.py HOUR MIN DAY MONTH YEAR WEEKDAY [COUNTDOWN]
+                        prints the 768-byte dot image in hex; COUNTDOWN is
+                        the minutes left on the monitor's countdown (v26+)
 Weekday 0 = Monday. clocktest.ts compares this with the emulated monitor's screen.
 """
 import sys
@@ -23,6 +24,8 @@ FONT = bytes.fromhex(
     "fe90909060007c828a847a00fe9098946200649292924c008080fe808000fc020202fc00f8040204f800fc021c02fc00"
     "c6281028c600e0100e10e000868a92a2c20000fe82820000a8683e68a800008282fe0000204080402000020202020200")
 
+M_GLYPH = bytes.fromhex("3e201e201e00")   # the ROM's "m" (CHRPAT &H6D), for the countdown
+
 DAYS = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"]
 MONTHS = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST",
           "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"]
@@ -31,6 +34,8 @@ DBL = [sum(3 << 2 * b for b in range(4) if n >> b & 1) for n in range(16)]
 
 
 def glyph(ch):
+    if ch == "m":
+        return M_GLYPH
     i = (ord(ch) - 0x20) * 6
     return FONT[i:i + 6] if 0 <= i < len(FONT) else bytes(6)
 
@@ -44,9 +49,10 @@ def centx(text, width):
     return x
 
 
-def frame(hour, minute, day, month, year, weekday):
+def frame(hour, minute, day, month, year, weekday, countdown=None):
     """The desk clock's dot image: "TUESDAY 14:35" in double-size bold
-    letters across bands 0-1, "1 DECEMBER 2026" in band 3, both centred."""
+    letters across bands 0-1, "1 DECEMBER 2026" in band 3, both centred;
+    with a countdown, its minutes left at the bottom right (" 5m", x = 173)."""
     out = bytearray(4 * COLS)
     big = f"{DAYS[weekday]} {hour:02d}:{minute:02d}"
     x = centx(big, 12)
@@ -64,13 +70,18 @@ def frame(hour, minute, day, month, year, weekday):
     for ch in date:           # TEXT
         out[x:x + 6] = glyph(ch)
         x += 6
+    if countdown:
+        x = 3 * COLS + 173
+        for ch in f"{countdown:>2}m":
+            out[x:x + 6] = glyph(ch)
+            x += 6
     return bytes(out[:4 * COLS])
 
 
-def frame_now(t):
+def frame_now(t, countdown=None):
     """frame() for a time.struct_time."""
-    return frame(t.tm_hour, t.tm_min, t.tm_mday, t.tm_mon, t.tm_year, t.tm_wday)
+    return frame(t.tm_hour, t.tm_min, t.tm_mday, t.tm_mon, t.tm_year, t.tm_wday, countdown)
 
 
 if __name__ == "__main__":
-    print(frame(*map(int, sys.argv[1:7])).hex())
+    print(frame(*map(int, sys.argv[1:8])).hex())

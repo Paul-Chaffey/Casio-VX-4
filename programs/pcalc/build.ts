@@ -14,7 +14,8 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const emuDir = resolve(process.env.FX870P_EMU ?? resolve(here, '../../../fx870p-emulator'));
-export const TOP = 0xee00;     // the monitor (v25) starts here
+// The monitor starts here (&HEC00 from v26): build.ts writes it in MONUPG.json
+export const TOP: number = JSON.parse(readFileSync(resolve(here, '../monitor/MONUPG.json'), 'utf8')).load;
 
 // ── The 3x5 font: rows top to bottom, # = a dot ──────────────────────────────
 // The digits are the monitor's (glyphs.py, SMALL); B and D are rounded so they

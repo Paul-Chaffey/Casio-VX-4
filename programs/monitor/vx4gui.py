@@ -63,7 +63,7 @@ DEFAULT_FACE = {"image": EMU_FACE, "lcd": [94, 56, 890, 216], "glass": True}
 INSTALLER = os.path.join(HERE, "MONINST.BAS")   # the initial setup sends it with BASIC's LOAD
 SETUP_BAUD = 4800             # BASIC's fastest COM0: setting
 SETUP_LINE_DELAY = 0.3        # s after each line: what the VX-4's loads were tested with
-SETUP_RUN_SECS = 150          # the installer's POKEs take about 144 s (setuptest.ts, in the emulator)
+SETUP_RUN_SECS = 170          # the installer's POKEs take about 162 s (setuptest.ts, in the emulator)
 
 
 # ── Small persistent stores ──────────────────────────────────────────────────
@@ -467,7 +467,7 @@ SETUP_STEPS = [
     "The calculator now waits for the program.",
     "Press <b>Send the installer</b> below. When it has gone, the calculator is back at its prompt.",
     f"Type {typed('RUN')} and press {keycap('EXE')}. It shows <i>Installing monitor</i> for about "
-    f"{SETUP_RUN_SECS // 60}½ minutes, then beeps and shows the monitor's status screen.",
+    f"{round(SETUP_RUN_SECS / 60)} minutes, then beeps and shows the monitor's status screen.",
     "This window then finds the monitor, puts the small launcher (MON.BAS) in P9 in place of the "
     f"installer, and connects. From then on {keycap('S')} then {keycap('9')} in CAL mode starts the "
     "monitor.",
@@ -653,7 +653,7 @@ class SetupDialog(QDialog):
         self.bar.setValue(min(s, SETUP_RUN_SECS))
         self.at(RUN_STEP, f"Now type {typed('RUN')} and press {keycap('EXE')} on the calculator. Waiting for "
                           f"the monitor to answer: {s // 60}:{s % 60:02d} (the installer takes about "
-                          f"{SETUP_RUN_SECS // 60}½ minutes).")
+                          f"{round(SETUP_RUN_SECS / 60)} minutes).")
 
     def ping(self):
         if self.closed:
@@ -878,6 +878,8 @@ class MainWindow(QMainWindow):
         # Events the monitor sends unasked (v20+): the desk clock coming on and
         # going off, BRK. While the desk clock shows, the window draws it itself.
         self.desk = None              # the minute drawn, while the desk clock shows
+        self.cd_end = None            # time.monotonic() when the calculator's countdown ends (monitor v26+)
+        self.desk_cd = None           # the countdown's minutes drawn on the desk clock
         self.events = QTimer(self)
         self.events.setInterval(250)
         self.events.timeout.connect(self.check_events)
@@ -1269,6 +1271,8 @@ class MainWindow(QMainWindow):
         for code in codes:
             if code == mon.EV_CLOCK_ON:
                 self.desk = -1
+                secs, at = self.m.countdown or (0, 0)
+                self.cd_end = at + secs if secs else None
                 self.calc.set_message(DESK_NOTE)
                 self.statusBar().showMessage("The calculator is showing its desk clock (any key on it, "
                                              "or anything done here, wakes it)", 8000)
@@ -1277,6 +1281,11 @@ class MainWindow(QMainWindow):
                 self.calc.set_message("")
                 self.statusBar().showMessage("A key woke the calculator from its desk clock", 5000)
                 self.read_lcd()
+            elif code == mon.EV_COUNTDOWN_END:
+                self.cd_end = None
+                self.statusBar().showMessage("The countdown on the calculator has finished", 10000)
+                if self.desk is None:
+                    self.read_lcd()       # P9's line no longer shows it
             elif code == mon.EV_HELLO:
                 self.statusBar().showMessage("^ on the calculator: saying hello again", 5000)
                 QTimer.singleShot(0, self.hello_again)
@@ -1300,7 +1309,25 @@ class MainWindow(QMainWindow):
                     self.wipe.start()
                     return
                 self.desk = t.tm_min
-                self.calc.set_dots(deskclock.frame_now(t), menu=False)
+                self.calc.set_dots(self.desk_frame(t), menu=False)
+            elif self.countdown_left() != self.desk_cd:
+                self.calc.set_dots(self.desk_frame(t), menu=False)
+
+    def countdown_left(self):
+        """The minutes left on the calculator's countdown, rounded up as it
+        shows them, or None."""
+        if self.cd_end is None:
+            return None
+        left = self.cd_end - time.monotonic()
+        if left <= 0:
+            self.cd_end = None
+            return None
+        return int(-(-left // 60))
+
+    def desk_frame(self, t):
+        """The desk clock as the calculator draws it, with the countdown."""
+        self.desk_cd = self.countdown_left()
+        return deskclock.frame_now(t, self.desk_cd)
 
     def test_wipe(self):
         """--test-wipe: W plays the hourly wipe on the window's calculator
@@ -1313,7 +1340,7 @@ class MainWindow(QMainWindow):
             self.desk = -2                     # (so the wipe isn't taken as woken)
         self.statusBar().showMessage("Test: the desk clock's hourly wipe (on this window only)", 6000)
         self.wipe_base = (self.calc.dots if self.desk != -2 and self.calc.dots
-                          else deskclock.frame_now(time.localtime()))    # wipe the big clock
+                          else self.desk_frame(time.localtime()))    # wipe the big clock
         self.wipe_t0 = time.monotonic()
         self.wipe.start()
 
@@ -1341,7 +1368,7 @@ class MainWindow(QMainWindow):
             self.wipe_t0 = None
             t = time.localtime()
             self.desk = t.tm_min
-            self.calc.set_dots(deskclock.frame_now(t), menu=False)
+            self.calc.set_dots(self.desk_frame(t), menu=False)
             if self.wipe_test is not None:
                 QTimer.singleShot(3000, self.end_test_wipe)
             return

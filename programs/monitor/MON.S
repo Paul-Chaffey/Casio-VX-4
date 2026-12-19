@@ -75,10 +75,10 @@
 ; tokenizes the next line typed afresh), and the ROM routines it calls
 ; (DOTDS, CHRPAT, the cell update, the gate-array reset) don't use it.
 BUF:	EQU	&H1000		;request payload, up to 256 bytes (INTOP)
-NAMEBUF:EQU	&HF380		;the selected program's name, 0-terminated (24)
-DTBUF:	EQU	&HF3A0		;the status time / the desk clock's big line (40)
-DATEB:	EQU	&HF3C8		;the status date / the desk clock's date (24)
-CHBUF:	EQU	&HF3E0		;a character's 6 columns from CHRPAT
+NAMEBUF:EQU	&HF3C0		;the selected program's name, P9's countdown line, 0-terminated (24)
+DTBUF:	EQU	&HF3D8		;the status time / the desk clock's big line ("WEDNESDAY 14:35", 16)
+DATEB:	EQU	&HF3E8		;the status date / the desk clock's date ("30 SEPTEMBER 2026", 18)
+CHBUF:	EQU	&HF3FA		;a character's 6 columns from CHRPAT
 BUF1:	EQU	&H1001
 BUF2:	EQU	&H1002
 TIMEO:	EQU	&H0C00		;byte timeout, roughly 0.1-0.2 s of polling
@@ -106,6 +106,9 @@ CLKINIT:CAL	GETTM
 	STI	$1,(ix+$31)	;QUIET
 	STI	$31,(ix+$31)	;CLOCK
 	ST	$1,(ix+$31)	;SHOWNM
+	PRE	ix,CDM		;no countdown, no chooser (the time chosen is kept)
+	STI	$31,(ix+$31)	;CDM
+	ST	$31,(ix+$31)	;CDSHOW
 	RTN
 
 ; PCACT: a request from the PC: not idle, and the desk clock gives way
@@ -190,6 +193,9 @@ TK1:	LD	$20,$0
 	PRE	ix,IDLES
 	CAL	SATADD
 	CAL	SATADD		;QUIET
+	LD	$2,(ix+&H04)	;CDM (IX on CLOCK): a countdown? (tested here, not
+	ANC	$2,$2		;in CDTK: this path is the idle loop's longest
+	CAL	NZ,CDTK		;between UART checks) (keeps $20)
 	PRE	ix,TVALID
 	LD	$0,(ix+$31)
 	ANC	$0,$0
@@ -389,7 +395,19 @@ CLKDRAW:FST			;draw at full speed; WAITA5 slows down again
 	ADW	$8,$0
 	LDW	$6,DATEB
 	CAL	TEXT
-	LDW	$2,DOTDS	;not flagged: the PC doesn't read the desk clock
+	CAL	CDLEFT		;a countdown: its minutes at the bottom right,
+	ANC	$2,$2		;" 5m" or "12m" (x = 173-190)
+	JR	Z,CLK9
+	LDW	$12,NAMEBUF
+	SBC	$2,&H0A
+	JR	NC,CLK8
+	CAL	SPACE
+CLK8:	CAL	CDNUM
+	CAL	ZERO
+	LDW	$8,&H1529	;band 3, x = 173
+	LDW	$6,NAMEBUF
+	CAL	TEXT
+CLK9:	LDW	$2,DOTDS	;not flagged: the PC doesn't read the desk clock
 	JP	ROMCALL
 
 ; SEEN: note the minute now on the screen
@@ -579,6 +597,222 @@ MONTHS:	DB	&H4A,&H41,&H4E,&H55,&H41,&H52,&H59,0	;JANUARY
 	DB	&H4F,&H43,&H54,&H4F,&H42,&H45,&H52,0	;OCTOBER
 	DB	&H4E,&H4F,&H56,&H45,&H4D,&H42,&H45,&H52,0	;NOVEMBER
 	DB	&H44,&H45,&H43,&H45,&H4D,&H42,&H45,&H52,0	;DECEMBER
+;---------------------------------------------------------------
+; The countdown. On P9, up shows the chooser on band 2 ("Countdown <
+; 10m > EXE"), down puts it away and stops a countdown; while it shows,
+; left and right pick the time (CDTAB, then custom: two digits typed)
+; and EXE starts it and goes straight to the desk clock, which shows the
+; minutes left at the bottom right. It counts with the clock's seconds
+; (TICK), on the status screen too ("Countdown 12m" on P9's line); at 0
+; three beeps. CDM is the minutes shown (rounded up), CDS the seconds
+; until that goes down (1-60). The variables, in order from CDS: CDS,
+; CDM, CDSHOW, CDOPT, CDT, CDU, DIGIT.
+;---------------------------------------------------------------
+; CDKEY (from KACT): the keys just pressed ($5) on P9: bit 4 up, 5
+; down, 6 a digit (DIGIT), 0 left, 1 right, 2 EXE. Without the chooser
+; up, left, right and EXE go on to the program menu (KA0).
+CDKEY:	PRE	ix,SEL
+	LD	$0,(ix+$31)
+	SBC	$0,&H09
+	JR	Z,CK0
+	ANC	$5,&H07		;elsewhere only left, right and EXE count (KA0
+	RTN	Z		;takes anything else for EXE)
+	JP	KA0
+CK0:	PRE	ix,CDS
+	ANC	$5,&H20		;down: no countdown, no chooser
+	JR	Z,CK1
+	ST	$31,(ix+$30)	;CDM
+	ST	$31,(ix+&H02)	;CDSHOW
+	JP	MENUD
+CK1:	ANC	$5,&H10		;up: the chooser
+	JR	Z,CK2
+	ST	$30,(ix+&H02)
+	JP	MENUD
+CK2:	LD	$1,(ix+&H02)
+	ANC	$1,$1
+	JP	Z,KA0
+	LD	$0,(ix+&H03)	;CDOPT
+	ANC	$5,&H01		;left: the time before, round from 1m to custom
+	JR	Z,CK3
+	SB	$0,$30
+	JR	NC,CK4
+	LD	$0,&H08
+	JR	CK4
+CK3:	ANC	$5,&H02		;right: the next
+	JR	Z,CK5
+	AD	$0,$30
+	SBC	$0,&H09
+	JR	C,CK4
+	LD	$0,$31
+CK4:	ST	$0,(ix+&H03)
+	JP	MENUD
+CK5:	ANC	$5,&H40		;a digit (custom): the units become the tens
+	JR	Z,CK6
+	LD	$0,(ix+&H05)	;CDU
+	ST	$0,(ix+&H04)	;CDT
+	LD	$0,(ix+&H06)	;DIGIT
+	ST	$0,(ix+&H05)
+	JP	MENUD
+CK6:	ANC	$5,&H04		;EXE: start it
+	RTN	Z
+	CAL	CDPICK
+	ANC	$0,$0		;(custom 00: nothing)
+	RTN	Z
+	ST	$0,(ix+$30)	;CDM
+	LD	$0,&H3C
+	ST	$0,(ix+$31)	;CDS: a minute to the next
+	ST	$31,(ix+&H02)	;the chooser goes
+	PRE	ix,TVALID	;straight to the desk clock, once it knows the time
+	LD	$0,(ix+$31)
+	ANC	$0,$0
+	JP	Z,MENUD
+	PRE	ix,CLOCK
+	ST	$30,(ix+$31)
+	LD	$0,$30		;tell the PC (the event carries the countdown)
+	CAL	EVENT
+	JP	CLKDRAW
+
+; CDPICK: $0 <- the minutes the chooser shows: CDTAB's, or custom's
+; (CDT x 10 + CDU). IX on CDS.
+CDPICK:	LD	$0,(ix+&H03)	;CDOPT
+	SBC	$0,&H08
+	JR	C,CP2
+	LD	$0,(ix+&H04)
+	AD	$0,$0
+	LD	$1,$0
+	AD	$0,$0
+	AD	$0,$0
+	AD	$0,$1
+	LD	$1,(ix+&H05)
+	AD	$0,$1
+	RTN
+CP2:	LD	$1,$31
+	LDW	$2,CDTAB
+	ADW	$2,$0
+	LD	$0,($2)
+	RTN
+CDTAB:	DB	1,2,5,10,20,30,45,60
+
+; CDTK (TICK, when CDM $2 > 0): the countdown, $20 seconds on (1-59).
+; When the minutes go down: at 0 the alarm (telling the PC, event 4),
+; then the redraw: the desk clock, or the status screen (flagged for the
+; PC). Done here, not tested for in WAITA5's loop: every test there
+; makes a key slower to notice at 1/16 speed. Keeps $20.
+CDTK:	PRE	ix,CDS
+	LD	$0,(ix+$31)	;CDS
+	SB	$0,$20
+	JR	C,CT1
+	JR	NZ,CT3
+CT1:	AD	$0,&H3C		;a minute less
+	SB	$2,$30
+	ST	$2,(ix+$30)
+	ST	$0,(ix+$31)
+	PHS	$20
+	CAL	CT2
+	PPS	$20
+	RTN
+CT3:	ST	$0,(ix+$31)
+	RTN
+CT2:	ANC	$2,$2
+	JR	NZ,CC1
+	FST			;(the desk clock waits at 1/16 speed)
+	LD	$0,&H04
+	CAL	EVENT
+	CAL	ALARM
+CC1:	PRE	ix,CLOCK
+	LD	$0,(ix+$31)
+	ANC	$0,$0
+	JP	NZ,CLKDRAW
+	CAL	SCRSET
+	JP	MENUD
+
+; ALARM: three beeps (BEEPLO's), 0.15 s apart
+ALARM:	LD	$14,&H03
+AL1:	CAL	BEEPLO
+	LDW	$10,&H1B00
+AL2:	SBW	$10,$30
+	JR	NZ,AL2
+	SB	$14,$30
+	JR	NZ,AL1
+	RTN
+
+; CDLINE (DRMENU): band 2's left on P9: the chooser "Countdown < 10m >
+; EXE" (custom: "< 07m >", an hour: "< 1h >") while it is up, else
+; "Countdown 12m" while one runs
+CDLINE:	PRE	ix,SEL
+	LD	$0,(ix+$31)
+	SBC	$0,&H09
+	RTN	NZ
+	LDW	$12,NAMEBUF
+	LDW	$6,MCOUNT
+	CAL	COPYS		;"Countdown "
+	CAL	CDLEFT
+	LD	$0,(ix+&H02)	;the chooser?
+	ANC	$0,$0
+	JR	NZ,CL2
+	ANC	$2,$2		;a countdown?
+	RTN	Z
+	LDW	$22,MEND	;nothing after its minutes
+	JR	CL5
+CL2:	LDW	$22,MCGT	;" > EXE" after the time
+	LDW	$6,MCLT
+	CAL	COPYS		;"< "
+	CAL	CDLEFT		;(IX on CDS)
+	CAL	CDPICK
+	LD	$2,$0
+	LD	$1,(ix+&H03)
+	SBC	$1,&H08
+	JR	NZ,CL3
+	CAL	PUT2		;custom: two digits
+	CAL	MCHM
+	JR	CL7
+CL3:	SBC	$0,&H3C
+	JR	NZ,CL5
+	LDW	$6,M1H
+	CAL	COPYS
+	JR	CL7
+CL5:	CAL	CDNUM
+CL7:	LDW	$6,$22
+	CAL	COPYS
+	CAL	ZERO
+	LDW	$8,BAND2
+	LDW	$6,NAMEBUF
+	JP	TEXT
+MCOUNT:	DB	&H43,&H6F,&H75,&H6E,&H74,&H64,&H6F,&H77,&H6E,&H20,0	;"Countdown "
+MCLT:	DB	&H3C,&H20,0		;"< "
+M1H:	DB	&H31,&H68,0		;"1h"
+MCGT:	DB	&H20,&H3E,&H20,&H45,&H58,&H45	;" > EXE"
+MEND:	DB	0
+
+; DIGKEYS (the end of KEYS): with the custom chooser up, a digit key held
+; sets bit 6 of $4 and DIGIT. DIGT: each digit's key line and contact.
+; A byte waiting from the PC returns at once, as in KEYS.
+DIGKEYS:PRE	ix,CDS
+	LD	$0,(ix+&H03)	;custom?
+	SBC	$0,&H08
+	RTN	NZ
+	LD	$0,(ix+&H02)	;the chooser up?
+	ANC	$0,$0
+	RTN	Z
+	PRE	ix,DIGT
+	LD	$5,$31		;the digit
+DK1:	LDI	$2,(ix+$31)
+	LDI	$3,(ix+$31)
+	CAL	KROW
+	RTN	NZ
+	ANC	$0,$3
+	JR	NZ,DK2
+	AD	$5,$30
+	SBC	$5,&H0A
+	JR	C,DK1
+	RTN
+DK2:	OR	$4,&H40
+	PRE	ix,DIGIT
+	ST	$5,(ix+$31)
+	RTN
+DIGT:	DB	9,&H04, 7,&H04, 8,&H02, 8,&H01, 5,&H04	;0-4: key line, contact
+	DB	7,&H02, 7,&H01, 3,&H04, 6,&H02, 6,&H01	;5-9
+
 ; SHOWX: the character cells holding column $0 (0-190), in all four
 ; bands, to the LCD through the ROM's own character display (&H026E,
 ; with IX on the cell's 6 bytes and $4 its position 0-127). That leaves
@@ -612,7 +846,7 @@ LOWEND:
 
 	JP	MAIN		;&HF400
 SIG:	DB	&H56,&H58,&H4D,&H4F,&H4E	;&HF403 "VXMON"
-VER:	DB	25		;&HF408 version
+VER:	DB	26		;&HF408 version
 BUILD:	DB	0,0		;&HF409 build id, filled in by build.ts
 SAVEIE:	DB	0		;&HF40B IE before MODE110 cleared it
 SCRFLAG:DB	0		;1 = the screen changed since the PC last read it
@@ -651,6 +885,14 @@ QUIET:	DB	0		;seconds since the PC's last request (up to 255)
 CLOCK:	DB	0		;1 = the desk clock is showing
 SHOWNM:	DB	0		;the minute the screen shows
 WIPEX:	DB	0		;the wipe's column
+; The countdown (in this order: IX on CDS reaches them all)
+CDS:	DB	0		;the seconds until CDM goes down (1-60)
+CDM:	DB	0		;the minutes left, rounded up; 0 = no countdown
+CDSHOW:	DB	0		;1 = the chooser is on P9's line
+CDOPT:	DB	3		;the time chosen: 0-7 from CDTAB (3: 10m), 8 = custom
+CDT:	DB	0		;the custom minutes typed: tens
+CDU:	DB	0		;and units
+DIGIT:	DB	0		;the digit key held (KEYS: bit 6)
 
 ;---------------------------------------------------------------
 ; Entry from MODE110: its stack frame holds the return address and,
@@ -1096,8 +1338,8 @@ RP2:	PST	ua,&HD5
 	JR	PUTB
 
 ;---------------------------------------------------------------
-; EVENT: send event $0 to the PC unasked (5B, $0, length 0, the
-; checksums), if a PC program is attached
+; EVENT: send event $0 to the PC unasked (5B, $0, length 2, the
+; countdown's CDS and CDM, the checksums), if a PC program is attached
 EVENT:	PRE	ix,PCON
 	LD	$1,(ix+$31)
 	ANC	$1,$1
@@ -1109,8 +1351,14 @@ EVENT:	PRE	ix,PCON
 	CAL	PUTB
 	LD	$0,$19
 	CAL	PUTCK
+	LD	$0,&H02
+	CAL	PUTCK
 	LD	$0,$31
 	CAL	PUTCK
+	PRE	ix,CDS
+	LDI	$0,(ix+$31)
+	CAL	PUTCK
+	LD	$0,(ix+$31)
 	CAL	PUTCK
 	LD	$0,$16
 	CAL	PUTB
@@ -1205,7 +1453,13 @@ GETCK:	CAL	GETB
 
 ; WAITA5: wait for the start of a request, with no timeout. Holding
 ; BRK leaves the monitor; <-, -> and EXE work the program menu (KACT).
-WAITA5:	PRE	ix,CLOCK	;the desk clock waits at 1/16 speed (SLW), the rest at
+; From a byte's arrival to its read must stay under a byte time (the
+; next one overruns it), so the UART is checked here too, after the key
+; scan's end.
+WAITA5:	CAL	STAT
+	ANC	$0,&H02
+	JR	NZ,WA2
+	PRE	ix,CLOCK	;the desk clock waits at 1/16 speed (SLW), the rest at
 	LD	$0,(ix+$31)	;full speed, and so does a key being pressed or let go
 	ANC	$0,$0
 	JR	Z,WA0
@@ -1220,11 +1474,12 @@ WA0:	FST
 WA1:	CAL	STAT
 	ANC	$0,&H02
 	JR	NZ,WA2
-	PST	ia,$30		;key line 1
-	GRE	ky,$0		;BRK = bit 7
+	CAL	TICK		;the clock
+	LD	$2,$30		;key line 1, BRK = bit 7 (KROW checks the UART
+	CAL	KROW		;first: TICK to KEYS is otherwise too long)
+	JR	NZ,WA2
 	ANC	$0,&H80
 	JP	NZ,BRKX
-	CAL	TICK		;the clock
 	CAL	KEYS		;$4 <- the menu keys held
 	ANC	$15,$15		;a byte came in meanwhile: take it at once
 	JR	NZ,WA2		;($0 = the UART status)
@@ -1235,6 +1490,7 @@ WA1:	CAL	STAT
 	JR	Z,WA4
 	LD	$5,&H0A		;changed: it counts after 10 steady scans
 	ST	$5,(ix+$30)	;(about 10 ms), so bounce can't step twice
+	FST			;(as WAITA5 would: no slow pass first)
 	JR	WAITA5
 WA4:	LD	$5,(ix+$30)	;KCNT
 	ANC	$5,$5
@@ -1264,7 +1520,8 @@ WA5:	CAL	PCACT		;a stray byte: the PC is there, so the desk clock gives
 ;---------------------------------------------------------------
 ; KEYS: $4 <- the menu keys held: bit 0 <- (line 3, &H10), bit 1 ->
 ; (line 2, &H08), bit 2 EXE (line 9, KY bit 14), bit 3 ^ (line 6, KY
-; bit 15). The UART is checked
+; bit 15), bit 4 up (line 3, &H20), bit 5 down (line 2, &H10), bit 6 a
+; digit (DIGKEYS, only for the countdown's custom time). The UART is checked
 ; before each line; if a byte is waiting it returns at once with $15 = 1
 ; and $0 = the UART status ($4 is then not valid): at 9600 baud the next
 ; byte follows about 1 ms after the A5, so it must be read promptly.
@@ -1275,14 +1532,20 @@ KEYS:	LD	$15,$31
 	CAL	KROW
 	RTN	NZ		;a byte is waiting
 	ANC	$0,&H10
-	JR	Z,KS1
+	JR	Z,KS0
 	OR	$4,&H01
+KS0:	ANC	$0,&H20		;up
+	JR	Z,KS1
+	OR	$4,&H10
 KS1:	LD	$2,&H02
 	CAL	KROW
 	RTN	NZ
 	ANC	$0,&H08
-	JR	Z,KS2
+	JR	Z,KS1A
 	OR	$4,&H02
+KS1A:	ANC	$0,&H10		;down
+	JR	Z,KS2
+	OR	$4,&H20
 KS2:	LD	$2,&H09
 	CAL	KROW
 	RTN	NZ
@@ -1293,9 +1556,9 @@ KS3:	LD	$2,&H06
 	CAL	KROW
 	RTN	NZ
 	ANC	$1,&H80
-	RTN	Z
+	JR	Z,KS4
 	OR	$4,&H08
-	RTN
+KS4:	JP	DIGKEYS		;and the digits, for the countdown
 ; KROW: $0,$1 <- KY with key line $2 driven (Z set), unless a byte is
 ; waiting: then NZ, $15 = 1 and $0 = the UART status
 KROW:	CAL	STAT
@@ -1312,7 +1575,7 @@ KR1:	PST	ia,$2
 ; (round from P0 to P9 and back) and redraw; EXE runs the selected area
 ; once the key is let go, if it holds a program (not P9, the launcher).
 KACT:	ANC	$5,&H08
-	JR	Z,KA0
+	JP	Z,CDKEY		;the countdown's keys on P9, then KA0
 	LD	$0,&H03
 	JP	EVENT		;(nothing goes out unless a PC said HELLO)
 KA0:	PRE	ix,SEL
@@ -1347,6 +1610,16 @@ KA6:	SBW	$10,$30
 	PRE	ix,SEL
 	LD	$22,(ix+$31)
 	JP	RUNAREA		;leaves for BASIC: never returns
+
+; CDLEFT: $2 <- the countdown's minutes left (0: none); IX on CDS
+CDLEFT:	PRE	ix,CDS
+	LD	$2,(ix+$30)
+	RTN
+; CDNUM: $2 minutes and "m", appended at $12,$13
+CDNUM:	LD	$3,$31
+	CAL	TNUM
+MCHM:	LD	$0,&H6D
+	JP	PUTC
 
 ; SPACE and ZERO (for CLKDRAW and the time line): one character
 SPACE:	LD	$0,&H20
@@ -1615,7 +1888,7 @@ DR6:	LDW	$8,BAND1
 	LDW	$8,BAND2	;band 2, x = 0: how to run it
 	LDW	$6,MEXE
 	CAL	TEXT
-DR7:
+DR7:	CAL	CDLINE		;on P9: the countdown
 	LDW	$8,&H1483	;band 3, x = 7: P0-P9
 	PRE	ix,SAREAS
 	LDI	$12,(ix+$31)

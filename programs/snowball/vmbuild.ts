@@ -9,7 +9,8 @@
 // for comparing transcripts); a build for play leaves both off.
 //
 // Layout, from the top: the VM (with the SAVE slot at its end) ends at
-// &HED00, the image ends where the VM starts, RAMTOP is one below the image.
+// the monitor's start (MONUPG.json), the image ends where the VM starts, RAMTOP is one
+// below the image.
 //
 // A build for play (no --route, no --no-store) also writes the package the
 // GUI installs: SNOWBALL.BIN, the image and the VM as one block from the
@@ -24,7 +25,8 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const out = resolve(here, 'build');
 export const emuDir = resolve(process.env.FX870P_EMU ?? resolve(here, '../../../fx870p-emulator'));
-const TOP = 0xed00;          // the monitor's low part starts here
+// The monitor's low part starts here (&HEC00 from v26): build.ts writes it in MONUPG.json
+const TOP: number = JSON.parse(readFileSync(resolve(here, '../monitor/MONUPG.json'), 'utf8')).load;
 const WORK = 0x2000;         // the image's working arrays (VM.S, WORKA)
 
 interface AsmLine { label?: string; mnemonic?: string; operands?: string }

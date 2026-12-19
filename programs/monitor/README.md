@@ -15,9 +15,9 @@ possible next phase. See [`DESIGN.md`](DESIGN.md) for how it works.
    in BASIC mode (**MODE** then **1**) select P9 with **S** then **9**,
    `LOAD "COM0:6,N,8,1,N,N,N,N,N"`, send the installer `MONINST.BAS`
    (`vx4_transfer.py send programs/monitor/MONINST.BAS`), and `RUN`. It lowers
-   RAMTOP to &HEDFF if needed, installs the monitor at &HEE00-&HFFFF (4,608
-   bytes: the clock, the text buffers, then the main part from &HF400; 135 of
-   them spare) and starts it. Requests from the PC go through the ROM's line
+   RAMTOP to &HEBFF if needed, installs the monitor at &HEC00-&HFFFF (5,120
+   bytes: the clock and the countdown, the text buffers, then the main part
+   from &HF400; 34 of them spare) and starts it. Requests from the PC go through the ROM's line
    buffer at &H1000, which is idle while the monitor runs.
    Then `vx4mon.py launcher` (or simply starting `vx4gui`) replaces the
    installer in P9 with the 2-line launcher `MON.BAS`, 91 bytes.
@@ -27,7 +27,7 @@ possible next phase. See [`DESIGN.md`](DESIGN.md) for how it works.
 
 ```
 [link] 9600  [PC]      [mem] 5760B [S|B####--][M]  [battery]   <- status bar
-VX-4 Monitor v25                             14:35   <- time
+VX-4 Monitor v26                             14:35   <- time
                                           01/12/26   <- date (EXE to run at the left on a program)
   ●    ○    ○    ○    ○    ○    ○    ○    ○   ▶●  <- P0-P9 holding a program,
 ```                                                  and the menu arrow
@@ -82,6 +82,19 @@ VX-4 Monitor v25                             14:35   <- time
    interrupts the monitor keeps off), so mains power or fresh batteries
    suit a desk clock.
 
+   **Countdown (v26).** With the arrow on P9, **↑** shows the countdown
+   chooser on the line under the title, and **↓** puts it away:
+   `Countdown < 10m > EXE`. While it shows, **←** and **→** pick 1m, 2m, 5m,
+   10m, 20m, 30m, 45m, 1h or custom. On custom, type two digits for the
+   minutes (`07m`). **EXE** starts it and goes straight to the desk clock,
+   with the minutes left in small text at the bottom right (` 9m`, rounded
+   up). A key wakes the calculator as usual and the countdown keeps going:
+   P9's line then reads `Countdown 9m`, and **↓** there stops it. At 0 the
+   speaker beeps three times. Without the time set (no PC has connected
+   since the monitor started) there is no desk clock, so it counts on the
+   status screen. vx4gui shows the countdown on its copy of the desk clock
+   too.
+
    To update a calculator that has an older version: `vx4mon.py put P9
    programs/monitor/MONINST.BAS --force`, then `vx4mon.py run P9`; the new
    monitor starts, and `vx4mon.py launcher` (or vx4gui) puts the launcher
@@ -92,11 +105,12 @@ VX-4 Monitor v25                             14:35   <- time
    instead, with the old monitor running. It writes `MONUPG.BIN` (a small
    copier and the new monitor) into BASIC's work area at &H1D00, checks it,
    and CALLs it: the copier puts the new monitor over the old one and starts
-   it. Nothing else changes, except that BASIC's variables are lost. It
-   needs the new monitor to start no lower than the old one, so it doesn't
-   reach down into what lies under the monitor. It never raises RAMTOP:
-   after an upgrade from v24 (which started at &HED00) RAMTOP stays &HECFF,
-   and &HED00-&HEDFF is free but unused.
+   it. Nothing else changes, except that BASIC's variables are lost. When
+   the new monitor starts lower (v26 at &HEC00 over v25 at &HEE00), it
+   first lowers RAMTOP under it. It refuses while machine code (PCALC or
+   Snowball) is installed under the old monitor: remove that in the GUI,
+   upgrade, then install the rebuilt package. It never raises RAMTOP:
+   after an upgrade from v24 (which started at &HED00) RAMTOP stays &HECFF.
 
 3. On the PC:
 
@@ -135,6 +149,8 @@ Testing: `bun test.ts` checks the monitor's commands in the emulator;
 `bun clocktest.ts` checks the clock, its rollovers and the desk clock;
 `bun keytest.ts` presses ←, → and EXE through the emulator's key matrix and
 checks the program menu;
+`bun cdtest.ts` works the countdown: the chooser, custom digits, the desk
+clock's minutes (against deskclock.py), the three beeps and the events;
 `bun setuptest.ts` does the GUI's Initial setup on a blank calculator: the
 keys the dialog lists, MONINST.BAS through the UART line by line, RUN, and
 the monitor answering;
@@ -179,7 +195,7 @@ end to the same commands:
   `LOAD "COM0:6,N,8,1,N,N,N,N,N"` EXE), sends `MONINST.BAS` at 4800 baud
   for that LOAD (294 lines with 0.3 s after each, about 2 minutes), then
   asks for RUN EXE and waits for the monitor to answer at 9600 baud (the
-  installer takes about 2½ minutes). It then replaces the installer in P9
+  installer takes about 3 minutes). It then replaces the installer in P9
   with the 91-byte launcher `MON.BAS` and connects. *Already sent* skips
   the send when the installer is in P9 already. If the monitor is running,
   it offers to quit it first (when less than about 17 KB is free the LOAD
@@ -190,7 +206,7 @@ end to the same commands:
   first line, such as a REM title) and size. Click to select, double-click to
   run, right-click for Run / Save / Delete. Alt+0–9 also selects.
 - **Memory map.** All 64 KB: the ROM's system area, BASIC's work area (set by `CLEAR`), each program in its own
-  colour, the file areas, free space, and the monitor (4.5 KB at &HEE00).
+  colour, the file areas, free space, and the monitor (5 KB at &HEC00).
 - **Files.** Select one or several files and press Enter (or *Load
   selected*): a plan assigns them to areas, filling empty ones first, and each
   assignment can be changed. If the plan needs more memory than is free, a popup
@@ -256,9 +272,9 @@ Other things learned on the way:
 | `phase0/BAUD96R.BAS` | Prints 5 lines the PC sends at 9600. |
 | `RMON.BAS` | A stand-in monitor in BASIC: answers read and write requests from the PC over COM0 at 4800 baud. |
 | `rmon.py` | The PC side: `status` (RAMTOP, MEMEN, IOBF, program table, markers), `peek`, `poke`, `quit`. |
-| `MON.S` | The monitor (machine code, version 25): the low part from &HEE00 (the clock, the time and date, the desk clock; its address set by build.ts), the main part at &HF400. |
+| `MON.S` | The monitor (machine code, version 26): the low part from &HEC00 (the clock, the time and date, the desk clock, the countdown; its address set by build.ts), the main part at &HF400. |
 | `build.ts` | Assembles it, stamps the build id, writes the installer `MONINST.BAS` and the launcher `MON.BAS`. |
-| `MONINST.BAS` | The installer: lowers RAMTOP to &HEDFF, POKEs the monitor in, beeps, starts it. |
+| `MONINST.BAS` | The installer: lowers RAMTOP to &HEBFF, POKEs the monitor in, beeps, starts it. |
 | `MONUPG.BIN`, `MONUPG.json` | The upgrade over the link (`vx4mon.py upgrade`): a copier at &H1D00 and the monitor. |
 | `glyphs.py` | The status screen's icons, small digits and the memory bar's S, B and M, as pictures (build.ts includes them). |
 | `MON.BAS` | The 2-line launcher that stays in P9. |
@@ -266,6 +282,7 @@ Other things learned on the way:
 | `keytest.ts` | Tests the program menu in the emulator, pressing keys through its key matrix. |
 | `setuptest.ts` | Tests the GUI's Initial setup in the emulator: from an All Reset, the dialog's keys, the installer over COM0, RUN, the monitor answering. |
 | `clocktest.ts` | Tests the clock, the status screen's time and date, and the desk clock in the emulator. |
+| `cdtest.ts` | Tests the countdown on P9 in the emulator: keys, screens, beeps and events. |
 | `vx4mon.py` | The PC side of the monitor. |
 | `basic.ts` | Tokenizes BASIC by running the calculator's own ROM routine (&H1D07) in the emulator, so `put` stores exactly what `LOAD` would; detokenizes with the emulator's tables. |
 | `emu.ts` | Runs the monitor in the emulator with its UART on byte queues (shared by the tests). |

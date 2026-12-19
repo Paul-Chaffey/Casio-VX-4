@@ -11,7 +11,7 @@
 // vx4_transfer.send_lines does (line by line, with a pause after each, then
 // Ctrl-Z), types RUN EXE, waits for the monitor to answer an INFO request at
 // 9600 baud, and checks that P9 holds the installer and that RAMTOP is
-// &HEDFF. The GUI then replaces P9 with the launcher over the monitor
+// just under the monitor (&HEBFF from v26). The GUI then replaces P9 with the launcher over the monitor
 // (vx4mon.cmd_launcher), which test_vx4mon.py and the GUI already use.
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -105,11 +105,12 @@ check('P9 starts with its MONINST line', Buffer.from(head).toString('latin1').in
 // Step 5: RUN; the installer POKEs the monitor in and starts it
 type('RUN');
 H.pressExe();
+const RAMTOP: number = JSON.parse(readFileSync(resolve(here, "MONUPG.json"), 'utf8')).load - 1;
 const INFO = [0xa5, 0x01, 0x00, 0x00, 0x01, 0x03];
 let answered = false, secs = 0;
 for (secs = 1; secs <= 900 && !answered; secs++) {
   H.runCycles(1000 * MS);
-  if (secs % 2 === 0 && word(0x18d1) === 0xedff) {
+  if (secs % 2 === 0 && word(0x18d1) === RAMTOP) {
     fromCalc.length = 0;
     toCalc.push(...INFO);
     H.runCycles(300 * MS);
@@ -117,7 +118,7 @@ for (secs = 1; secs <= 900 && !answered; secs++) {
   }
 }
 screen('after RUN');
-check('RAMTOP is &HEDFF', word(0x18d1) === 0xedff, `&H${word(0x18d1).toString(16).toUpperCase()}`);
+check(`RAMTOP is &H${RAMTOP.toString(16).toUpperCase()}, just under the monitor`, word(0x18d1) === RAMTOP, `&H${word(0x18d1).toString(16).toUpperCase()}`);
 check('the monitor answers INFO at 9600 baud', answered, `${secs - 1} s after RUN`);
 check('the monitor is at &HF400', ram()[0xf403] === 86 && ram()[0xf407] === 78);
 

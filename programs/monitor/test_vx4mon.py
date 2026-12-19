@@ -213,6 +213,69 @@ def main():
 
     m.quit()
     m.ser.close()
+    upgrade_test(image)
+
+
+def upgrade_test(image):
+    """11. The upgrade from v25 (at &HEE00, from git) to this build, which
+    starts lower (&HEC00 from v26): RAMTOP goes down first; refused while
+    machine code is installed under the old monitor."""
+    import json
+    import subprocess
+    old = os.path.join(tempfile.mkdtemp(prefix="vx4mon-v25-"), "MON.BIN")
+    show = lambda name: subprocess.run(["git", "show", f"1176df9:programs/monitor/{name}"], cwd=HERE,
+                                       capture_output=True, check=True).stdout
+    with open(old, "wb") as f:      # MONUPG.BIN is the copier, then the monitor
+        f.write(show("MONUPG.BIN")[-json.loads(show("MONUPG.json"))["monitor_size"]:])
+    with open(os.path.join(HERE, "MONUPG.json")) as f:
+        new = json.load(f)
+    os.environ["EMU_MONITOR"] = f"{old}@{0xEE00}"
+    try:
+        m = v.Monitor(ser=v.EmuSerial(image))
+    finally:
+        del os.environ["EMU_MONITOR"]
+    quiet = open(os.devnull, "w")
+    t0, before = snapshot(m)
+    check("v25 in the emulator, RAMTOP &HEDFF", m.read(0xF408, 1)[0] == 25 and v.monitor_low(m) == 0xEE00
+          and t0["ramtop"] == 0xEDFF, f"v{m.read(0xF408, 1)[0]}, RAMTOP &H{t0['ramtop']:04X}")
+    pcalc = os.path.join(tempfile.mkdtemp(prefix="vx4mon-pc-"), "l.bas")
+    with open(pcalc, "w") as f:                    # as if PCALC (v25's build, &HBEC0) were installed
+        f.write("1 REM PCALC\r\n10 MODE110(48832)\r\n")
+    old_out, sys.stdout = sys.stdout, quiet
+    v.cmd_put(m, "P8", pcalc, None)
+    sys.stdout = old_out
+    m.write(0x18D1, bytes([0xBF, 0xBE]))
+    try:
+        old_out, sys.stdout = sys.stdout, quiet
+        v.upgrade_monitor(m)
+        sys.stdout = old_out
+        check("upgrade refused with machine code under the old monitor", False)
+    except v.MonitorError as e:
+        sys.stdout = old_out
+        check("upgrade refused with machine code under the old monitor",
+              m.read(0xF408, 1)[0] == 25 and m.table()["ramtop"] == 0xBEBF, str(e))
+    old_out, sys.stdout = sys.stdout, quiet
+    v.cmd_del(m, "P8", None)
+    sys.stdout = old_out
+    m.write(0x18D1, bytes([0xFF, 0xEC]))           # RAMTOP &HECFF, as v24's upgrade left it: a gap, no code
+    t0, before = snapshot(m)
+    old_out, sys.stdout = sys.stdout, quiet
+    try:
+        ver = v.upgrade_monitor(m)
+    finally:
+        sys.stdout = old_out
+    t1, after = snapshot(m)
+    check(f"upgrade to v{new['version']} at &H{new['load']:04X}: it answers, RAMTOP just under it",
+          ver == new["version"] and t1["ramtop"] == new["load"] - 1 and v.monitor_low(m) == new["load"],
+          f"v{ver}, RAMTOP &H{t1['ramtop']:04X}")
+    with open(os.path.join(HERE, "MON.BIN"), "rb") as f:
+        code = f.read()
+    sig = m.read(0xF403, 8)        # (its variables, inside the image, change as it runs)
+    check("...the new monitor is in place: its low part and its signature",
+          m.read(new["load"], 512) == code[:512] and sig[6] | sig[7] << 8 == new["build"])
+    check("...the programs and files are unchanged", after == before and t1["areas"] == t0["areas"])
+    m.quit()
+    m.ser.close()
     print(f"\n{failures} FAILED" if failures else "\nall passed")
     sys.exit(1 if failures else 0)
 

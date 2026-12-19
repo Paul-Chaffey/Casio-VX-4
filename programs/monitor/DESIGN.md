@@ -12,18 +12,20 @@ the ROM. No on-calculator user interface beyond a status line.
 
 ## Where it lives
 
-- **&HEE00–&HFFFF (4,608 bytes), protected by lowering RAMTOP (&H18D1)
-  to &HEDFF** (version 25; &HED00 from version 16). Phase 0 showed that
+- **&HEC00–&HFFFF (5,120 bytes), protected by lowering RAMTOP (&H18D1)
+  to &HEBFF** (version 26; &HEE00 in version 25, &HED00 from version 16).
+  Phase 0 showed that
   this survives LOAD, RUN, NEW, CLEAR and power-off. Only All Reset undoes
   it. In three parts:
   - **the main part, &HF400–&HFFFF:** the entry (`JP MAIN` at &HF400),
     the command loop, the commands, the status screen (with the memory
     bar and its S, B and M), the keys and the screen texts;
-  - **the text buffers, &HF380–&HF3FF:** the program name and the time
-    and date text;
-  - **the low part, from &HEE00 up to the buffers:** the clock, the
+  - **the text buffers, &HF3C0–&HF3FF (64 bytes):** the program name
+    (also P9's countdown line and the desk clock's minutes left), the time
+    and date text, and a character's columns;
+  - **the low part, from &HEC00 up to the buffers:** the clock, the
     status screen's short time and date (DTUPD, DTLINE), the desk clock
-    and its fonts and names, and the wipe's SHOWX. `build.ts` assembles
+    and its fonts and names, the countdown and the wipe's SHOWX. `build.ts` assembles
     once to size it, starts it on a 256-byte boundary and pads from its
     end to the buffers, so the entry and the signature stay put.
 - **The request buffer is the ROM's line buffer at &H1000–&H10FF**
@@ -33,10 +35,10 @@ the ROM. No on-calculator user interface beyond a status line.
   END's code, or RUN after its checks), and its ROM calls (the screen,
   the font, the beeper) don't touch it. clocktest marks it and checks it
   survives the screen copies, the font, the desk clock and the wipe.
-- **Spare:** 48 bytes in the low part, 87 in the main (v25). The low
-  part has to save another 208 bytes before the monitor could start at
-  &HEF00. Snowball's package still ends at &HECFF, so &HED00–&HEDFF is
-  free but unused until Snowball is rebuilt 256 bytes higher.
+- **Spare:** 31 bytes in the low part, 3 in the main (v26). Snowball
+  and PCALC are built to end just under the monitor: their build scripts
+  read its start from MONUPG.json, so a monitor that moves needs them
+  rebuilt and reinstalled.
 - The code starts with a signature and version (`VXMON` + version, at
   &HF403), so the launcher (P9) can tell whether the monitor is installed.
 - **Earlier layouts:**
@@ -47,7 +49,9 @@ the ROM. No on-calculator user interface beyond a status line.
     (version 15);
   - &HED00–&HFFFF, the low part, the buffers with the 256-byte request
     buffer at &HF300–&HF3FF, then the main part, RAMTOP &HECFF (versions
-    16–24).
+    16–24);
+  - &HEE00–&HFFFF with 128 bytes of buffers at &HF380, RAMTOP &HEDFF
+    (version 25).
 
 The sections below are kept as they were written at each milestone, so the
 early ones give the 2 KB addresses.
@@ -571,6 +575,81 @@ Expected speed at 9600, at about 900 bytes/s after protocol overhead: Wumpus
 - **vx4gui:** on 03 it does what it does on connecting: HELLO with the low
   beep (which also sets the clock), the Casio logo and the credits, then
   reads the program areas and the screen again.
+
+## Version 26 (2026-12-19): a countdown on P9
+
+What Paul asked for, and what he chose when asked:
+
+- **On P9 only, up shows the chooser and down hides it.** Band 2 then reads
+  `Countdown < 10m > EXE`. Left and right step through 1m 2m 5m 10m 20m 30m 45m 1h
+  and custom (they wrap round), and stay on P9 while the chooser shows. On
+  custom, two digit keys type the minutes (`07m`; the last two typed
+  count; 00 starts nothing). The choice is kept until the next start-up.
+- **EXE starts it and goes straight to the desk clock.** The minutes
+  left show at the bottom right in small text (" 5m", x = 173). They are
+  rounded up and redrawn once a minute. Before the PC has set the time
+  there is no desk clock, so it counts on the status screen.
+- **A key on the desk clock wakes it as before, and the countdown keeps
+  counting.** P9's line then reads `Countdown 4m`. Down on P9 stops it.
+- **At 0, three beeps** (BEEPLO's, 0.15 s apart), and the countdown
+  disappears from the screen.
+- **Memory:** the monitor grew by 512 bytes to &HEC00 (RAMTOP &HEBFF).
+  Snowball and PCALC were rebuilt 512 bytes lower (their saved games still
+  load: the save's format is a hash of the state's layout, not of its
+  address). To make room, the buffers shrank to 64 bytes at &HF3C0, and
+  the alarm reuses BEEPLO. The countdown is 537 bytes of the low part
+  (CDKEY to DIGT), plus a few in the main part (CDLEFT, CDNUM, KEYS).
+- **The countdown's state:** CDS, the seconds until the minutes go down
+  (1-60), and CDM, the minutes left (0 = none). TICK counts CDS down by
+  the seconds that have passed. When a minute goes, CDTK (called from TICK)
+  redraws, and at 0 sends the event and beeps. TICK tests CDM itself
+  through the pointer it already holds, so with no countdown it costs 3
+  instructions a second.
+- **Events now carry 2 bytes:** `5B event 02 00 CDS CDM ck_a ck_b`, so on
+  event 01 the PC knows how long the countdown has left. New event 04: the
+  countdown reached 0. vx4mon's `Monitor.countdown` keeps the last one seen
+  (seconds left, and when). vx4mon parses both the old empty events and the
+  new ones.
+- **vx4gui** draws the minutes left on its own copy of the desk clock
+  (`deskclock.frame(..., countdown)`, with the ROM's `m`, &H6D, which
+  deskclock.py didn't have). It redraws when the clock's minute or the
+  countdown's changes. On event 04 it shows a message, and reads the
+  screen if the desk clock isn't showing.
+- **The idle loop's timing.** At 9600 baud an A5 must be read within
+  one byte time of arriving, or the next byte overruns it. In the
+  emulator a byte follows the previous one about 480 cycles later. Every
+  test the countdown first added to the loop pushed some paths past that.
+  v26's first build failed 14% of single requests in a sweep of 2,000
+  start times (v25: 3.5%, hidden by the retries). Measured from one UART
+  check to the next:
+  - the loop starts with a UART check, which splits the key scan's end
+    from the slow/fast choice;
+  - BRK's key line is read through KROW after TICK, so the UART is checked
+    between TICK and KEYS (path 373 -> 284 cycles);
+  - the countdown's redraw is done by CDTK, not tested for on every pass;
+  - a key change goes to full speed at once, not one slow pass later.
+
+  Now no common path is over 381 cycles. The once-a-second one (TICK's
+  ADDSEC) is 1,068, down from v25's 1,116. The sweep fails 0 of 2,000 with
+  no time set and 11 of 2,000 with it, against v25's 78 and 68. A pass
+  is longer than v25's (1,699 cycles at full speed against 1,479).
+  Going to full speed at once on a key change makes up most of that, so
+  clocktest's 60 ms key press still wakes the desk clock.
+- **vx4mon upgrade** can now move the monitor down: when the new build
+  starts below the running one, RAMTOP is lowered first. It refuses if
+  machine code (PCALC, Snowball) is installed under the old monitor (known
+  by a launcher that MODE110s into that memory; a gap with none, such as
+  RAMTOP &HECFF left by v24, is unused), or if
+  the programs reach into the new monitor's space. `monitor_low` knows
+  v25's &HEE00. The old check compared the new build's start with itself,
+  so it never refused anything.
+- **Tests:** cdtest.ts (the chooser, the keys, custom digits, both
+  screens, the beeps counted at BEEPLO's loop, the events, deskclock.py's
+  frame, and that up, down and digits never run a program on P0-P8).
+  test_vx4mon.py now also upgrades a v25 (from git) to this build in the
+  emulator; emu.ts takes `EMU_MONITOR=MON.BIN@LOAD` for that.
+  setuptest.ts reads RAMTOP from MONUPG.json. The installer's RUN now
+  takes 162 s, not 144.
 
 ## Version 25 (2026-12-04): 256 bytes smaller, the same features
 

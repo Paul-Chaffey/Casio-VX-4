@@ -143,7 +143,7 @@ press(RIGHT);
 r = transact(0x02, [1, 0x00, 0x70, 1, 0]);                                   // the same command: no redraw of its own
 check('moving the arrow does not flag a screen change to the PC', sel() === 0 && !r.changed, `changed ${r.changed}`);
 press(LEFT);
-const HELLO_EVENT = [0x5b, 0x03, 0, 0, ...sums([0x03, 0, 0])].join();
+const HELLO_EVENT = [0x5b, 0x03, 2, 0, 0, 0, ...sums([0x03, 2, 0, 0, 0])].join();   // + the countdown (none)
 fromCalc.length = 0;
 press(CARET);
 check('^ sends nothing while no PC has said HELLO', fromCalc.length === 0 && sel() === 9, `${fromCalc.length} bytes out`);

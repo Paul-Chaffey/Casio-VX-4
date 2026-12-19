@@ -7,6 +7,7 @@
 
 import { buildMonitor } from './build.ts';
 import { resolve, dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -21,8 +22,17 @@ export const SAVED_IE = 0x0b;  // a recognisable value for MODE110 to have saved
 export const END_ENTRY = 0x3523;
 export const CLOCK = def.XTAL * 1000;
 
+// EMU_MONITOR=MON.BIN@LOAD (LOAD in decimal) runs that build instead, for
+// testing an upgrade from an older one (test_vx4mon.py)
+async function monitorBuild() {
+  const other = process.env.EMU_MONITOR?.match(/^(.*)@(\d+)$/);
+  if (!other) return buildMonitor();
+  const load = +other[2]!;
+  return { bin: new Uint8Array(readFileSync(other[1]!)), id: 0, load, ramtop: load - 1 };
+}
+
 export async function startMonitor(ramImage?: Uint8Array) {
-  const { bin, id, load, ramtop } = await buildMonitor();
+  const { bin, id, load, ramtop } = await monitorBuild();
   // MODE110's stack frame (saved IE and IZ, return address &H5312), then the
   // jump. The UART is left as the emulator resets it: the monitor sets it up.
   const pre = assemble([

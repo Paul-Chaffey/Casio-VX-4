@@ -31,10 +31,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const emu = resolve(process.env.FX870P_EMU ?? resolve(here, '../../../fx870p-emulator'));
 // The monitor's entry, signature and main code stay at &HF400 (the P9
 // launcher calls MODE110(62464)); the clock's code sits below the work
-// buffers (&HF380-&HF3FF; the request buffer is the ROM's INTOP at &H1000,
+// buffers (&HF3C0-&HF3FF; the request buffer is the ROM's INTOP at &H1000,
 // see MON.S). build sizes that low part, puts it on a 256-byte boundary
 // (LOAD) and pads it up to the buffers; RAMTOP is LOAD - 1.
-export const ORG = 0xf400, OFS_BUILD = 9, BUF = 0x1000, TOP = 0x10000, WORK = 0xf380;
+export const ORG = 0xf400, OFS_BUILD = 9, BUF = 0x1000, TOP = 0x10000, WORK = 0xf3c0;
 
 interface AsmLine { label?: string; mnemonic?: string; operands?: string }
 

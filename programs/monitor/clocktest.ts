@@ -66,11 +66,11 @@ function keyCode(line: number, mask: number): number {
   throw new Error(`no key on line ${line}`);
 }
 const BRK = keyCode(1, 0x80);
-// Events the monitor sent unasked: 5B code 00 00 ck_a ck_b
-const ev = (code: number) => [0x5b, code, 0, 0, code, (3 * code) & 0xff];
+// Events the monitor sent unasked: 5B code 02 00 CDS CDM ck_a ck_b (no countdown here)
+const ev = (code: number) => [0x5b, code, 2, 0, 0, 0, ...sums([code, 2, 0, 0, 0])];
 const events = () => { const out: number[] = [];
   for (let i = 0; i + 6 <= fromCalc.length; i++)
-    if (fromCalc[i] === 0x5b && ev(fromCalc[i + 1]!).every((b, k) => fromCalc[i + k] === b)) { out.push(fromCalc[i + 1]!); i += 5; }
+    if (fromCalc[i] === 0x5b && ev(fromCalc[i + 1]!).every((b, k) => fromCalc[i + k] === b)) { out.push(fromCalc[i + 1]!); i += 7; }
   return out; };
 // The PC's copy of the desk clock (deskclock.py, used by vx4gui.py)
 const pcFrame = (...a: number[]) => execFileSync('python3', [`${import.meta.dir}/deskclock.py`, ...a.map(String)]).toString().trim();

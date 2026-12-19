@@ -200,7 +200,8 @@ listed keys, with the same meanings.
 
 `vmbuild.ts` lays out from the top:
 
-1. The VM ends at &HED00, where the monitor starts.
+1. The VM ends where the monitor starts (&HEC00 from monitor v26; vmbuild.ts
+   reads it from MONUPG.json).
 2. The image ends where the VM starts.
 3. RAMTOP is one below the image.
 

@@ -91,16 +91,16 @@ are kept.
 
 ## Memory
 
-The package is one 38.3 KB block, from &H53E0 to &HECFF, just under the
-monitor:
+The package is one 38.3 KB block, from &H52E0 to &HEBF7, just under the
+monitor (&HEC00 from monitor v26):
 
 | Address | What |
 |---|---|
 | &H1D00–&H3BFF | Borrowed while the game runs: BASIC's work area (IOBF to P0) holds its stacks, buffers, transcript and RAM/OOPS slots. |
-| &H53E0–&HD561 | The game image: rules as bytecode, compressed text, the dictionary, tables and the game state. |
-| &HD570–&HECFF | The interpreter (`VM.S`) and the SAVE slot. |
+| &H52E0–&HD461 | The game image: rules as bytecode, compressed text, the dictionary, tables and the game state. |
+| &HD470–&HEBF7 | The interpreter (`VM.S`) and the SAVE slot. |
 
-- **RAMTOP** is lowered to &H53DF, which leaves about 5.7 KB for BASIC
+- **RAMTOP** is lowered to &H52DF, which leaves about 5.4 KB for BASIC
   programs (1.7 KB before the text was compressed the Level 9 way).
 - **BASIC's work area** must cover &H1D00–&H3BFF. With the default 8 KB
   (IOBF &H1CD0, P0 &H3CD0) it does. If it is too small, the game says
