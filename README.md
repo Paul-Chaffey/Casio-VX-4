@@ -53,6 +53,10 @@ cd programs/monitor
 ./vx4mon.py quit                     # back to BASIC (MODE 1 if you started from CAL mode)
 ```
 
+On a new calculator, or after an All Reset, the GUI's **Initial setup…**
+button installs the monitor: it lists the keys to press on the calculator,
+sends the installer over the cable and swaps it for the small launcher in P9.
+
 Or use the desktop **Program Manager** (`./vx4gui`): the calculator with its
 program areas on the LCD, a memory map, a file browser that loads one file or
 several into P0–P8, the saved games of an installed game (Snowball), and the

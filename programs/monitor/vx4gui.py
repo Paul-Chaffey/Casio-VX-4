@@ -31,11 +31,14 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDial
                                QTableWidgetItem, QTreeView, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
+sys.path.insert(1, REPO)
+import serial  # noqa: E402
 import vx4mon as mon  # noqa: E402
 import deskclock  # noqa: E402
+import vx4_transfer as transfer  # noqa: E402  (BASIC's LOAD over COM0, for the initial setup)
 
-REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 BACKUPS = os.path.join(REPO, "backups")
 CONFIG = os.path.join(os.path.expanduser("~"), ".config", "vx4gui")
 SAVES = os.path.join(CONFIG, "saves")     # saved games: SAVES/<game>/<title>.json
@@ -57,6 +60,10 @@ LCD_SHOWN = 191              # the glass shows columns 0-190; column 191 is hidd
 EMU_FACE = os.path.join(REPO, "..", "fx870p-emulator", "public", "images", "face-large.png")
 LOGO = os.path.join(REPO, "Casio_logo.svg")    # scrolled across the calculator when the monitor starts
 DEFAULT_FACE = {"image": EMU_FACE, "lcd": [94, 56, 890, 216], "glass": True}
+INSTALLER = os.path.join(HERE, "MONINST.BAS")   # the initial setup sends it with BASIC's LOAD
+SETUP_BAUD = 4800             # BASIC's fastest COM0: setting
+SETUP_LINE_DELAY = 0.3        # s after each line: what the VX-4's loads were tested with
+SETUP_RUN_SECS = 150          # the installer's POKEs take about 144 s (setuptest.ts, in the emulator)
 
 
 # ── Small persistent stores ──────────────────────────────────────────────────
@@ -438,6 +445,316 @@ class PlanDialog(QDialog):
         self.accept()
 
 
+# ── Initial setup: the monitor onto a calculator that hasn't got it ──────────
+
+def keycap(k):
+    return (f"<span style='background:#e9e6dc;color:#202020;font-weight:600'>&nbsp;{k}&nbsp;</span>")
+
+
+def typed(text):
+    return f"<code style='background:#e9e6dc;color:#202020;font-size:11pt'>&nbsp;{text}&nbsp;</code>"
+
+
+# The steps, as the dialog shows them; setuptest.ts presses the same keys in
+# the emulator. (text, the step the dialog is at while it shows)
+SETUP_STEPS = [
+    f"Connect the cable, and switch the calculator on with {keycap('BRK')}. It starts in CAL mode.",
+    f"Press {keycap('MODE')} then {keycap('1')}: BASIC mode.",
+    f"Press {keycap('S')} then {keycap('9')}: this selects program area P9, where the installer goes. "
+    "Anything in P9 is replaced.",
+    f"Type {typed(transfer.load_command(SETUP_BAUD))} and press {keycap('EXE')}. "
+    f"(<b>\"</b> is {keycap('S')} then {keycap('W')}, <b>:</b> is {keycap('S')} then {keycap('=')}.) "
+    "The calculator now waits for the program.",
+    "Press <b>Send the installer</b> below. When it has gone, the calculator is back at its prompt.",
+    f"Type {typed('RUN')} and press {keycap('EXE')}. It shows <i>Installing monitor</i> for about "
+    f"{SETUP_RUN_SECS // 60}½ minutes, then beeps and shows the monitor's status screen.",
+    "This window then finds the monitor, puts the small launcher (MON.BAS) in P9 in place of the "
+    f"installer, and connects. From then on {keycap('S')} then {keycap('9')} in CAL mode starts the "
+    "monitor.",
+]
+SEND_STEP, RUN_STEP, LAST_STEP = 4, 5, 6
+
+
+class SetupDialog(QDialog):
+    """The first install of the monitor, without the monitor: the exact keys
+    to press on the calculator, the installer (MONINST.BAS) sent at 4800 baud
+    for BASIC's LOAD, then a wait for the monitor to answer at 9600, and the
+    launcher in P9 in place of the installer. On success self.m is the
+    connected monitor."""
+
+    def __init__(self, parent, port):
+        super().__init__(parent)
+        self.setWindowTitle("Initial setup: install the monitor")
+        self.setMinimumWidth(720)
+        self.port = port
+        self.m = None
+        self.stopping = False         # Cancel while sending, or the dialog closed
+        self.closed = False
+        self.answered = False         # the monitor answered: from then on only Close ends the dialog
+        self.complete = False
+        self.waiting_since = None
+        with open(INSTALLER, encoding="ascii", errors="replace") as f:
+            self.lines = transfer.normalize_outgoing(f.read())
+        self.secs = transfer.send_time(self.lines, SETUP_BAUD, SETUP_LINE_DELAY)
+
+        lay = QVBoxLayout(self)
+        intro = QLabel("<p>For a calculator without the monitor: a new one, or after an All Reset. The PC "
+                       f"sends the installer, <b>MONINST.BAS</b> ({len(self.lines)} lines), the way BASIC's "
+                       "LOAD expects it; on the calculator RUN then puts the monitor above RAMTOP. The "
+                       "installer needs about 17 KB of free program space.</p>")
+        intro.setWordWrap(True)
+        lay.addWidget(intro)
+        grid = QGridLayout()
+        grid.setColumnStretch(1, 1)
+        grid.setVerticalSpacing(8)
+        self.marks, self.texts = [], []
+        for i, text in enumerate(SETUP_STEPS):
+            mark = QLabel()
+            mark.setFixedWidth(28)
+            mark.setAlignment(Qt.AlignRight | Qt.AlignTop)
+            label = QLabel(text)
+            label.setWordWrap(True)
+            label.setTextFormat(Qt.RichText)
+            grid.addWidget(mark, i, 0)
+            grid.addWidget(label, i, 1)
+            self.marks.append(mark)
+            self.texts.append(label)
+        lay.addLayout(grid)
+        lay.addSpacing(6)
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        lay.addWidget(self.status)
+        self.bar = QProgressBar()
+        self.bar.hide()
+        lay.addWidget(self.bar)
+        help_ = QLabel("<small>If LOAD stops with an error, or the calculator doesn't come back to its prompt "
+                       f"after the send, press {keycap('BRK')} and start again at step 4. If nothing arrives "
+                       "at all, check the cable (TX and RX crossed).</small>")
+        help_.setWordWrap(True)
+        help_.setStyleSheet("color: gray")
+        lay.addWidget(help_)
+
+        row = QHBoxLayout()
+        self.skip = QPushButton("Already sent: wait for the monitor")
+        self.skip.setToolTip("The installer is in P9 already (or RUN is under way): skip the send")
+        self.skip.clicked.connect(self.start_waiting)
+        row.addWidget(self.skip)
+        row.addStretch(1)
+        self.send = QPushButton("Send the installer")
+        self.send.setDefault(True)
+        self.send.setStyleSheet("font-weight: 600")
+        self.send.clicked.connect(self.start_send)
+        row.addWidget(self.send)
+        self.cancel = QPushButton("Cancel")
+        self.cancel.clicked.connect(self.reject)
+        row.addWidget(self.cancel)
+        lay.addLayout(row)
+        self.tick = QTimer(self)
+        self.tick.setInterval(1000)
+        self.tick.timeout.connect(self.show_wait)
+        self.at(SEND_STEP, f"Do steps 1 to 4 on the calculator, then press Send the installer "
+                           f"(about {round(self.secs / 60)} minutes at {SETUP_BAUD} baud).", done=0)
+
+    def at(self, step, status, done=None):
+        """Show which step is next (and that those before `done`, by default
+        all before it, are done), and a status line."""
+        done = step if done is None else done
+        for i, (mark, label) in enumerate(zip(self.marks, self.texts)):
+            mark.setText("✔" if i < done else "▶" if i == step else f"{i + 1}.")
+            mark.setStyleSheet("color: #19a979; font-weight: 700" if i < done else
+                               "color: #e8743b; font-weight: 700" if i == step else "")
+            label.setStyleSheet("font-weight: 600" if i == step else "color: gray" if i < done else "")
+        self.status.setText(status)
+
+    def job(self, fn, done, failed, progress=None):
+        sig = JobSignals(self)
+        sig.done.connect(done)
+        sig.failed.connect(failed)
+        if progress:
+            sig.progress.connect(progress)
+        QThreadPool.globalInstance().start(Job(lambda: fn(sig), sig))
+
+    # ── Step 5: the installer, a line at a time ──
+    def start_send(self):
+        self.send.setEnabled(False)
+        self.skip.setEnabled(False)
+        self.stopping = False
+        self.bar.setRange(0, len(self.lines))
+        self.bar.setValue(0)
+        self.bar.setFormat("%v / %m lines")
+        self.bar.show()
+        self.at(SEND_STEP, f"Sending MONINST.BAS at {SETUP_BAUD} baud…")
+        t0 = time.monotonic()
+
+        def send(sig):
+            ser = serial.Serial(self.port, SETUP_BAUD, timeout=0.2)
+            try:
+                return transfer.send_lines(ser, self.lines, SETUP_BAUD, SETUP_LINE_DELAY,
+                                           progress=lambda n, t: sig.progress.emit(n, t),
+                                           stop=lambda: self.stopping)
+            finally:
+                ser.close()
+
+        def progress(n, total):
+            self.bar.setValue(n)
+            left = max(0, self.secs - (time.monotonic() - t0))
+            self.status.setText(f"Sending MONINST.BAS at {SETUP_BAUD} baud: line {n} of {total}, "
+                                f"about {int(left // 60)}:{int(left % 60):02d} to go.")
+
+        def sent(finished):
+            self.bar.hide()
+            if self.closed:
+                return
+            if not finished:
+                self.send.setEnabled(True)
+                self.skip.setEnabled(True)
+                self.at(SEND_STEP, f"Stopped. On the calculator press {keycap('BRK')}, then type the LOAD "
+                                   "again (step 4) and send it again.", done=SEND_STEP - 1)
+                return
+            self.start_waiting()
+
+        def failed(msg):
+            self.bar.hide()
+            self.send.setEnabled(True)
+            self.skip.setEnabled(True)
+            self.at(SEND_STEP, f"<span style='color:#d14444'><b>The send failed:</b> {msg}</span>")
+
+        self.cancel.setText("Stop")
+        self.cancel.clicked.disconnect()
+        self.cancel.clicked.connect(self.stop_send)
+        self.job(send, lambda r: (self.restore_cancel(), sent(r)), lambda e: (self.restore_cancel(), failed(e)),
+                 progress)
+
+    def stop_send(self):
+        self.stopping = True
+
+    def restore_cancel(self):
+        self.cancel.setText("Cancel")
+        self.cancel.clicked.disconnect()
+        self.cancel.clicked.connect(self.reject)
+
+    # ── Steps 6 and 7: RUN on the calculator, then the monitor answers ──
+    def start_waiting(self):
+        self.send.setEnabled(False)
+        self.skip.setEnabled(False)
+        self.waiting_since = time.monotonic()
+        self.bar.setRange(0, SETUP_RUN_SECS)
+        self.bar.setValue(0)
+        self.bar.setFormat("waiting for the monitor")
+        self.bar.show()
+        self.show_wait()
+        self.tick.start()
+        QTimer.singleShot(1000, self.ping)
+
+    def show_wait(self):
+        if self.waiting_since is None:
+            return
+        s = int(time.monotonic() - self.waiting_since)
+        self.bar.setValue(min(s, SETUP_RUN_SECS))
+        self.at(RUN_STEP, f"Now type {typed('RUN')} and press {keycap('EXE')} on the calculator. Waiting for "
+                          f"the monitor to answer: {s // 60}:{s % 60:02d} (the installer takes about "
+                          f"{SETUP_RUN_SECS // 60}½ minutes).")
+
+    def ping(self):
+        if self.closed:
+            return
+
+        def try_it(_sig):
+            if self.m is None:
+                self.m = mon.Monitor(self.port)
+            return self.m.ping(timeout=0.5)
+
+        def answered(ok):
+            if self.closed:
+                self.close_port()
+            elif ok:
+                self.finish()
+            else:
+                QTimer.singleShot(1000, self.ping)
+
+        def failed(msg):          # the port itself: say so, and keep trying
+            self.status.setText(f"<span style='color:#d14444'>{msg}</span>")
+            self.close_port()
+            if not self.closed:
+                QTimer.singleShot(2000, self.ping)
+
+        self.job(try_it, answered, failed)
+
+    def finish(self):
+        self.answered = True
+        self.cancel.setEnabled(False)
+        self.tick.stop()
+        self.waiting_since = None
+        self.bar.setRange(0, 0)
+        self.bar.setFormat("")
+        self.at(LAST_STEP, "The monitor answers. Putting the launcher in P9…")
+        m = self.m
+
+        def swap(_sig):
+            m.hello(True, beep=True)
+            sig = m.read(0xF403, 6)
+            t = m.table()
+            a = t["areas"]
+            size = a[10] - a[9]
+            head = m.read(a[9], min(size, 64)) if size > 1 else b""
+            replaced = False
+            if size <= 1 or b"MONINST" in head:
+                # a safety copy only if there is more than the installer to keep
+                others = any(a[i + 1] - a[i] > 1 for i in range(20) if i != 9)
+                mon.put_area(m, "P9", mon.tokenize(os.path.join(HERE, "MON.BAS")), BACKUPS if others else None,
+                             force=True)
+                replaced = True
+            return sig[5], replaced
+
+        def done(result):
+            version, replaced = result
+            self.complete = True
+            self.cancel.setEnabled(True)
+            self.bar.hide()
+            self.at(len(SETUP_STEPS), f"<b>Done: monitor v{version} is installed and connected.</b> "
+                    + ("P9 holds the launcher now. " if replaced else
+                       "P9 holds something other than the installer, so it was left as it is. ")
+                    + f"From now on {keycap('S')} then {keycap('9')} in CAL mode starts the monitor.")
+            self.cancel.setText("Close")
+            self.cancel.clicked.disconnect()
+            self.cancel.clicked.connect(self.accept)
+            self.cancel.setDefault(True)
+
+        def failed(msg):
+            self.complete = True
+            self.cancel.setEnabled(True)
+            self.bar.hide()
+            self.at(LAST_STEP, f"<span style='color:#d14444'><b>The monitor is running, but putting the launcher "
+                               f"in P9 failed:</b> {msg}</span> Close this window: the Program Manager "
+                               "replaces the installer when it connects.")
+            self.cancel.setText("Close")
+            self.cancel.clicked.disconnect()
+            self.cancel.clicked.connect(self.accept)
+
+        self.job(swap, done, failed)
+
+    def close_port(self):
+        if self.m:
+            try:
+                self.m.ser.close()
+            except Exception:   # noqa: BLE001
+                pass
+            self.m = None
+
+    def reject(self):
+        """Cancel (or Esc, or the window closed) before the monitor answered."""
+        if self.answered:
+            if self.complete:
+                self.accept()         # the monitor is connected: hand it over
+            return
+        self.closed = True
+        self.stopping = True
+        self.tick.stop()
+        if not QThreadPool.globalInstance().activeThreadCount():
+            self.close_port()
+        super().reject()
+
+
 # The start-up show, in the middle two bands (rows 8-23) between the
 # status bar and the P0-P9 dots: the Casio logo, then who made it in English
 # and in Japanese (制作 = "made by", the usual credit wording), and how long
@@ -685,6 +1002,11 @@ class MainWindow(QMainWindow):
             b = QPushButton(text)
             b.clicked.connect(fn)
             grid.addWidget(b, 0, k)
+        setup = QPushButton("Initial setup…")
+        setup.setToolTip("Install the monitor on a calculator that hasn't got it (new, or after an All Reset): "
+                         "the keys to press on it, and the installer sent over the cable")
+        setup.clicked.connect(self.initial_setup)
+        grid.addWidget(setup, 1, 0, 1, 3)
         rl.addLayout(grid)
         split.addWidget(right)
         split.setSizes([380, 380, 360])
@@ -778,7 +1100,9 @@ class MainWindow(QMainWindow):
             return False
         if not self.m:
             QMessageBox.information(self, "Not connected",
-                                    "Start the monitor on the calculator (S then 9 from CAL mode), then press F2.")
+                                    "Start the monitor on the calculator (S then 9 from CAL mode), then press F2. "
+                                    "If it hasn't got the monitor yet (a new calculator, or after an All Reset), "
+                                    "use Initial setup… under Whole calculator.")
             return False
         return True
 
@@ -830,7 +1154,8 @@ class MainWindow(QMainWindow):
         sig = JobSignals(self)
         sig.done.connect(opened)
         sig.failed.connect(lambda msg: (failed_quietly(msg), self.statusBar().showMessage(
-            f"No monitor: {msg}. Start it with S then 9 from CAL mode, then press F2.")))
+            f"No monitor: {msg}. Start it with S then 9 from CAL mode, then press F2 "
+            "(or Initial setup… if the calculator hasn't got it yet).")))
         self.statusBar().showMessage("Connecting…")
         self.pool.start(Job(open_it, sig))
 
@@ -1464,6 +1789,66 @@ class MainWindow(QMainWindow):
         self.run("Setting the calculator's clock", send,
                  lambda _: self.statusBar().showMessage(
                      time.strftime("Clock set to %A %d %B %Y %H:%M:%S", sent["t"]), 5000))
+
+    # ── Initial setup ──
+    def initial_setup(self):
+        """Install the monitor from scratch (SetupDialog), then connect."""
+        if self.busy:
+            self.statusBar().showMessage("Busy: wait for the current operation to finish", 3000)
+            return
+        if self.args.emu:
+            QMessageBox.information(self, "Initial setup", "The initial setup sends the installer to a real "
+                                    "calculator with BASIC's LOAD. The emulator starts with the monitor "
+                                    "installed; programs/monitor/setuptest.ts runs the same setup in it.")
+            return
+        if self.away is not None:
+            self.need_monitor()
+            return
+        if self.m:
+            free = self.t["ramtop"] - self.t["areas"][20] if self.t else None
+            short = free is not None and free < 17500
+            answer = QMessageBox.question(
+                self, "Initial setup",
+                "<p><b>The monitor is installed and running already.</b> The initial setup is for a "
+                "calculator without it: a new one, or after an All Reset.</p>"
+                + (f"<p>Only {human(free)} is free, and the installer needs about 17 KB, so its LOAD would stop "
+                   "with an OM error. To update the monitor use <code>vx4mon.py upgrade</code> instead.</p>"
+                   if short else "")
+                + "<p>Quit the monitor and set it up again?</p>",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if answer != QMessageBox.Yes:
+                return
+
+            def bye():
+                try:
+                    self.m.quit()
+                except mon.MonitorError:
+                    pass              # not answering any more: the setup goes ahead anyway
+                self.m.ser.close()
+
+            def gone(_):
+                self.m = None
+                self.calc.set_state(self.areas, None, False, "MONITOR QUIT")
+                self.calc.set_dots(None)
+                self.open_setup()
+
+            self.run("Quitting the monitor", bye, gone)
+            return
+        self.open_setup()
+
+    def open_setup(self):
+        try:
+            dlg = SetupDialog(self, self.args.port)
+        except OSError as e:
+            QMessageBox.critical(self, "Initial setup", f"Can't read the installer: {e}")
+            return
+        self.calc.set_state(self.areas, None, False, "INITIAL SETUP")
+        if dlg.exec() == QDialog.Accepted and dlg.m:
+            self.m = dlg.m
+            self.statusBar().showMessage("The monitor is installed: S then 9 from CAL mode starts it", 10000)
+            self.splash()
+        else:
+            self.calc.set_state(self.areas, None, False, "NOT CONNECTED")
 
     def quit_monitor(self):
         if not self.m:

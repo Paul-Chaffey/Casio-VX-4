@@ -71,6 +71,43 @@ def normalize_outgoing(text):
     return [ln for ln in lines if ln]
 
 
+def load_command(baud=DEFAULT_BAUD):
+    """What to type on the calculator before a send."""
+    return f'LOAD "COM0:{baud_code(baud)},N,8,1,N,N,N,N,N"'
+
+
+def send_time(lines, baud=DEFAULT_BAUD, line_delay=DEFAULT_LINE_DELAY):
+    """Seconds a send of these lines takes."""
+    return sum(len(ln) + 2 for ln in lines) * 10 / baud + len(lines) * line_delay
+
+
+def send_lines(ser, lines, baud=DEFAULT_BAUD, line_delay=DEFAULT_LINE_DELAY, progress=None, stop=None):
+    """Send program lines to a calculator waiting in LOAD "COM0:...", then the
+    Ctrl-Z that ends the LOAD. progress(n, total) is called after each line;
+    stop() returning True ends the send early (without the Ctrl-Z) and makes
+    it return False.
+
+    flush() can return while the adapter is still shifting the line out
+    (a CH340 reports it sent almost at once), so the pause is timed from
+    when the last bit actually leaves: 10 bits per byte for 8N1."""
+    byte_time = 10 / baud
+    for n, ln in enumerate(lines, 1):
+        if stop and stop():
+            return False
+        data = ln.encode("ascii", errors="replace") + b"\r\n"
+        t0 = time.monotonic()
+        ser.write(data)
+        ser.flush()
+        if progress:
+            progress(n, len(lines))
+        wait = t0 + len(data) * byte_time + line_delay - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+    ser.write(EOT)
+    ser.flush()
+    return True
+
+
 def cmd_send(args):
     try:
         with open(args.file, "r", encoding="ascii", errors="replace") as fh:
@@ -81,31 +118,20 @@ def cmd_send(args):
         sys.exit(f"{args.file}: nothing to send")
 
     ser = open_port(args.port, args.baud)
-    print(f"On the calculator type:  LOAD \"COM0:{baud_code(args.baud)},N,8,1,N,N,N,N,N\"")
+    print(f"On the calculator type:  {load_command(args.baud)}")
     print(f"Sending {len(lines)} lines from {args.file} at {args.baud} baud "
-          f"({args.line_delay:.2f}s/line, ~{sum(len(ln) + 2 for ln in lines) * 10 / args.baud + len(lines) * args.line_delay:.0f}s)...")
+          f"({args.line_delay:.2f}s/line, ~{send_time(lines, args.baud, args.line_delay):.0f}s)...")
     if not args.no_wait:
         input("Press Enter when the calculator shows it is waiting... ")
 
-    # flush() can return while the adapter is still shifting the line out
-    # (a CH340 reports it sent almost at once), so the pause is timed from
-    # when the last bit actually leaves: 10 bits per byte for 8N1.
-    byte_time = 10 / args.baud
+    def shown(n, total):
+        if args.verbose:
+            print(f"{n:4d}: {lines[n - 1]}")
+        elif n % 10 == 0 or n == total:
+            print(f"\r  {n}/{total}", end="", flush=True)
+
     try:
-        for n, ln in enumerate(lines, 1):
-            data = ln.encode("ascii", errors="replace") + b"\r\n"
-            t0 = time.monotonic()
-            ser.write(data)
-            ser.flush()
-            if args.verbose:
-                print(f"{n:4d}: {ln}")
-            elif n % 10 == 0 or n == len(lines):
-                print(f"\r  {n}/{len(lines)}", end="", flush=True)
-            wait = t0 + len(data) * byte_time + args.line_delay - time.monotonic()
-            if wait > 0:
-                time.sleep(wait)
-        ser.write(EOT)
-        ser.flush()
+        send_lines(ser, lines, args.baud, args.line_delay, progress=shown)
     finally:
         ser.close()
     print("\ndone.")

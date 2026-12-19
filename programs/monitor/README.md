@@ -8,7 +8,11 @@ possible next phase. See [`DESIGN.md`](DESIGN.md) for how it works.
 
 ## Using the monitor
 
-1. Once (or after an All Reset): in BASIC mode select P9 with **S** then **9**,
+1. Once (or after an All Reset): the easiest way is **Initial setup…** in
+   the GUI (`./vx4gui`, under *Whole calculator*). It lists the keys to press
+   on the calculator, sends the installer, waits for the monitor and puts the
+   launcher in P9 (see Program Manager below). By hand:
+   in BASIC mode (**MODE** then **1**) select P9 with **S** then **9**,
    `LOAD "COM0:6,N,8,1,N,N,N,N,N"`, send the installer `MONINST.BAS`
    (`vx4_transfer.py send programs/monitor/MONINST.BAS`), and `RUN`. It lowers
    RAMTOP to &HEDFF if needed, installs the monitor at &HEE00-&HFFFF (4,608
@@ -131,6 +135,9 @@ Testing: `bun test.ts` checks the monitor's commands in the emulator;
 `bun clocktest.ts` checks the clock, its rollovers and the desk clock;
 `bun keytest.ts` presses ←, → and EXE through the emulator's key matrix and
 checks the program menu;
+`bun setuptest.ts` does the GUI's Initial setup on a blank calculator: the
+keys the dialog lists, MONINST.BAS through the UART line by line, RUN, and
+the monitor answering;
 `python3 test_vx4mon.py` checks put/del/restore end to end in the emulator,
 starting from the newest RAM backup in `backups/`. Any `vx4mon.py` command
 runs against the emulator with `--emu` (and `--emu-image ram.bin`).
@@ -166,6 +173,19 @@ end to the same commands:
   back, and puts its launcher (`1 REM name` and `10 MODE110(entry)`, so the menu shows its name) in its program area
   (`vx4mon.install_package`; `programs/snowball/install.py` does the same from
   the command line). A `.BIN` without a description is refused.
+- **Initial setup.** *Initial setup…* (under *Whole calculator*) installs
+  the monitor on a calculator that hasn't got it, a new one or one after an
+  All Reset. A dialog lists the exact keys to press (MODE 1, S 9, then
+  `LOAD "COM0:6,N,8,1,N,N,N,N,N"` EXE), sends `MONINST.BAS` at 4800 baud
+  for that LOAD (294 lines with 0.3 s after each, about 2 minutes), then
+  asks for RUN EXE and waits for the monitor to answer at 9600 baud (the
+  installer takes about 2½ minutes). It then replaces the installer in P9
+  with the 91-byte launcher `MON.BAS` and connects. *Already sent* skips
+  the send when the installer is in P9 already. If the monitor is running,
+  it offers to quit it first (when less than about 17 KB is free the LOAD
+  would fail; use `vx4mon.py upgrade` then). `bun setuptest.ts` runs the
+  same keys and send in the emulator, from an All Reset to the monitor
+  answering.
 - **Program areas.** P0–P9 with name (the file it was loaded from, or its
   first line, such as a REM title) and size. Click to select, double-click to
   run, right-click for Run / Save / Delete. Alt+0–9 also selects.
@@ -244,6 +264,7 @@ Other things learned on the way:
 | `MON.BAS` | The 2-line launcher that stays in P9. |
 | `test.ts` | Runs the monitor in the emulator and plays the PC through the emulator's UART. |
 | `keytest.ts` | Tests the program menu in the emulator, pressing keys through its key matrix. |
+| `setuptest.ts` | Tests the GUI's Initial setup in the emulator: from an All Reset, the dialog's keys, the installer over COM0, RUN, the monitor answering. |
 | `clocktest.ts` | Tests the clock, the status screen's time and date, and the desk clock in the emulator. |
 | `vx4mon.py` | The PC side of the monitor. |
 | `basic.ts` | Tokenizes BASIC by running the calculator's own ROM routine (&H1D07) in the emulator, so `put` stores exactly what `LOAD` would; detokenizes with the emulator's tables. |
