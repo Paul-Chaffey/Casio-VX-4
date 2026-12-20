@@ -2,7 +2,7 @@
 // (ALL RESET), the package put in memory as the GUI installs it (the bytes,
 // RAMTOP lowered, the launcher "1 REM SCRAMBLE / 10 MODE110(entry)" in P7),
 // then S and 7 from BASIC, a few seconds of scrolling (mountains, launchers,
-// missiles, the ship), A to move the ship, EXE to fire, BRK back to BASIC,
+// missiles, the ship, the score), A to move the ship, EXE to fire, BRK back to BASIC,
 // and S 7 again.
 //
 //   bun romtest.ts
@@ -10,7 +10,7 @@
 // test.ts checks the frames in detail from a stand-in for MODE110; this
 // checks the real way in and out (as PCALC's romtest.ts does).
 
-import { build, emuDir, shipCol, bandOf, SHIP, SX0, SY0, CALCKEY, FRAME_MS, SPD0 } from './build.ts';
+import { build, emuDir, shipCol, bandOf, SHIP, SX0, SY0, CALCKEY, FRAME_MS, SPD0, HUDR_X, ICON_X, ICON_W, ICON, FONT, glyphByte, LIVES0 } from './build.ts';
 
 const { bin, org, sym } = await build();
 const S = (n: string) => sym.get(n)!;
@@ -69,6 +69,20 @@ const shipShows = () => {
   }
   return true;
 };
+// the HUD: the score's 6 digits (BCD in SCORE) at the top right, the ships
+// in reserve at the top left, their dots lit in band 0
+const hudShows = () => {
+  const sc = Array.from(ram().subarray(S('SCORE'), S('SCORE') + 3)), digits = [2, 1, 0].flatMap(i => [sc[i]! >> 4, sc[i]! & 15]);
+  for (let d = 0; d < 6; d++) for (let c = 0; c < 3; c++) {
+    const m = glyphByte(FONT[String(digits[d])]!, c);
+    if ((lcdByte(0, HUDR_X + 4 * d + c) & m) !== m) return false;
+  }
+  for (let j = 0; j < ram()[S('LIVES')]! - 1; j++) for (let c = 0; c < ICON[0]!.length; c++) {
+    const m = glyphByte(ICON, c);
+    if ((lcdByte(0, ICON_X + ICON_W * j + c) & m) !== m) return false;
+  }
+  return true;
+};
 const live = () => Array.from({ length: 12 }, (_, i) => ram()[S('LTBL') + 5 * i]!).filter(v => v === 1 || v === 2).length;
 
 H.boot();
@@ -94,6 +108,7 @@ const sent = () => def.pc >= S('KEYS') && def.pc < S('SAMPLE');
 for (let i = 0; i < 5000 && !sent(); i++) H.runCycles(60);
 check('the LCD shows the mountains in BUF', sent() && mountainsShow());
 check('launchers on screen', live() > 0, `${live()}`);
+check(`the score and the ships in reserve at the top (${LIVES0} lives)`, hudShows() && ram()[S('LIVES')] === LIVES0, `LIVES ${ram()[S('LIVES')]}`);
 check('the ship on screen, at its start', shipShows() && ram()[S('SHIPX')] === SX0 && ram()[S('SHIPY')] === SY0 && ram()[S('NCRASH')] === 0,
   `${ram()[S('SHIPX')]},${ram()[S('SHIPY')]}, ${ram()[S('NCRASH')]} crashes`);
 kb.setKeyCode1(CALCKEY.A!); run(200); kb.setKeyCode1(0); run(200);

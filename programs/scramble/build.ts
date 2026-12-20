@@ -1,4 +1,4 @@
-// build.ts - build SCRAMBLE (the scrolling mountains, launchers, missiles, the ship) for the VX-4:
+// build.ts - build SCRAMBLE (the scrolling mountains, launchers, missiles, the ship, the score) for the VX-4:
 // fill in SCRAMBLE.S's tables, assemble it just under the monitor and write the
 // package the GUI installs.
 //
@@ -84,6 +84,52 @@ export const BXLIM = 191 - 8 + 1, BYLIM = 32 - BURST.length + 1;   // (8 columns
  *  half a turn's rate. */
 export const PEW_HZ = [900, 760, 640, 540, 460, 400];
 
+// ── The score and lives ──────────────────────────────────────────────────────
+/** Lives at the start, and the score (once a game) that gives one more. */
+export const LIVES0 = 3, XTRA_AT = 5000;
+/** Points: a missile, a launcher, a screen width (191 columns) flown. */
+export const PTS = { missile: 50, launcher: 100, distance: 10 };
+// (SCRAMBLE.S has these written in, as BCD: change them there too)
+if (XTRA_AT !== 5000 || PTS.missile !== 50 || PTS.launcher !== 100 || PTS.distance !== 10) throw new Error('change the points in SCRAMBLE.S too');
+/** The HUD, ORed into band 0 as it is sent: HUDL is columns 0-23 (the ships
+ *  in reserve, from column 1, 6 apart), HUDR columns HUDR_X on (the score's
+ *  6 digits, 4 apart). Each is 3 chunks of DRAW's 8 columns. */
+export const HUDR_X = 168, ICON_X = 1, ICON_W = 6, DIGIT_W = 4, MAXICONS = 3;
+/** A ship in reserve, 5 x 5, on rows 1-5. */
+export const ICON = [
+  '#....',
+  '##.#.',
+  '#####',
+  '.##..',
+  '#....',
+];
+/** The font, 3 x 5, on rows 1-5 of a band (the HUD's and GAME OVER's). */
+export const FONT: Record<string, string[]> = {
+  '0': ['###', '#.#', '#.#', '#.#', '###'], '1': ['.#.', '##.', '.#.', '.#.', '###'],
+  '2': ['###', '..#', '###', '#..', '###'], '3': ['###', '..#', '.##', '..#', '###'],
+  '4': ['#.#', '#.#', '###', '..#', '..#'], '5': ['###', '#..', '###', '..#', '###'],
+  '6': ['###', '#..', '###', '#.#', '###'], '7': ['###', '..#', '..#', '.#.', '.#.'],
+  '8': ['###', '#.#', '###', '#.#', '###'], '9': ['###', '#.#', '###', '..#', '###'],
+  'A': ['.#.', '#.#', '###', '#.#', '#.#'], 'B': ['##.', '#.#', '##.', '#.#', '##.'],
+  'C': ['.##', '#..', '#..', '#..', '.##'], 'E': ['###', '#..', '##.', '#..', '###'],
+  'G': ['.##', '#..', '#.#', '#.#', '.##'], 'H': ['#.#', '#.#', '###', '#.#', '#.#'],
+  'I': ['###', '.#.', '.#.', '.#.', '###'], 'K': ['#.#', '#.#', '##.', '#.#', '#.#'],
+  'M': ['#.#', '###', '#.#', '#.#', '#.#'], 'N': ['##.', '#.#', '#.#', '#.#', '#.#'],
+  'O': ['.#.', '#.#', '#.#', '#.#', '.#.'], 'Q': ['.#.', '#.#', '#.#', '##.', '.##'],
+  'R': ['##.', '#.#', '##.', '#.#', '#.#'], 'S': ['.##', '#..', '.#.', '..#', '##.'],
+  'T': ['###', '.#.', '.#.', '.#.', '.#.'], 'U': ['#.#', '#.#', '#.#', '#.#', '###'],
+  'V': ['#.#', '#.#', '#.#', '#.#', '.#.'], 'X': ['#.#', '#.#', '.#.', '#.#', '#.#'],
+  ' ': ['...', '...', '...', '...', '...'],
+};
+/** The glyphs in FONT's order: the digits first (glyph n is digit n). */
+export const GLYPHS = [...'0123456789', ...Object.keys(FONT).filter(g => !/\d/.test(g))];
+/** A glyph's (or the icon's) column c as a band byte: rows 1-5 of the band. */
+export const glyphByte = (pic: string[], c: number) => pic.reduce((m, row, r) => m | (row[c] === '#' ? 0x40 >> r : 0), 0);
+/** GAME OVER's lines: one a band, each its text (SCORE and HIGH then take
+ *  6 digits), centred. */
+export const GOTEXT = ['GAME OVER', 'SCORE ', 'HIGH  ', 'EXE AGAIN  BRK QUIT'];
+export const goX = (i: number) => (191 - (4 * (GOTEXT[i]!.length + (i === 1 || i === 2 ? 6 : 0)) - 1)) >> 1;
+
 /** The pause between the flashes after a crash. */
 export const CRASH_MS = 120;
 /** The ship's first band (0-2) with its top on row y: it is in that band and the next. */
@@ -122,8 +168,8 @@ export function bandByte(b: number, h: number): number {
 // A frame's work (WORK: SCROLL, MISS, DRAW, KEYS, with nothing extra to do),
 // then PACE's loop. test.ts measures both and fails if these are out of date.
 export const XTAL = 921;            // kHz, as the emulator runs the VX-4
-export const WORK = 21_390;         // cycles: a frame with nothing extra (SCROLL, MISS, DRAW, KEYS, PACE's own)
-export const LOOP = 473;            // cycles for one turn of PACE's loop (SAMPLE included)
+export const WORK = 21_940;         // cycles: a frame with nothing extra (SCROLL, MISS, DRAW, KEYS, PACE's own)
+export const LOOP = 471;            // cycles for one turn of PACE's loop (SAMPLE included)
 /** Frame times in ms, slowest first; SPD0 is the one it starts at. */
 export const FRAME_MS = [100, 80, 67, 56];
 export const SPD0 = 3;
@@ -141,10 +187,13 @@ export const loops = (ms: number) => Math.max(1, Math.round((ms * XTAL - WORK) /
 // the bursts', when their rows are in two bands), a record put back after
 // DRAW (REST, at ORS: it is paid for in the next frame's PACE, as it is in
 // that frame's time; SHOW, BURST and BAND2 are only the drawing), a byte
-// of the rings a missile changes (MBYTE, at MB0).
+// of the rings a missile changes (MBYTE, at MB0), points added (PTS, at
+// ADDPTS), a byte of the score's digits drawn (DIGITS, at PUT2), the life
+// more at 5000 (LIFE, at LIF).
 // test.ts measures them too.
-export const COST = { MDRAW: 1483, GN5: 1882, WAIT: 882, LIVE: 323, LCOL: 332, SEARCH: 119,
-  SHOT: 215, SHOW: 1660, FIRE: 457, SHHIT: 1470, SCAN: 125, KILL: 4626, BURST: 1269, BAND2: 680, REST: 367, MBYTE: 85 };
+export const COST = { MDRAW: 1162, GN5: 1879, WAIT: 881, LIVE: 323, LCOL: 333, SEARCH: 118,
+  SHOT: 207, SHOW: 1668, FIRE: 453, SHHIT: 1342, SCAN: 96, KILL: 3479, BURST: 1268, BAND2: 676, REST: 369, MBYTE: 85,
+  PTS: 977, DIGITS: 310, LIFE: 2274 };
 export const debt = (cycles: number) => Math.round(16 * cycles / LOOP);   // in sixteenths of a loop
 /** Which of 32 turns of PACE's loop flip the buzzer, for a pitch of hz:
  *  as evenly spread as they can be. */
@@ -231,7 +280,24 @@ async function source(): Promise<string> {
   }
   src = src.replace(/^@SPRT@$/m, sprt.join('\n'));
   const send = (n: number) => [...Array(n >> 3).fill('\tLDIM\t$0,(ix+$31),8\n\tSTLM\t$0,8'), ...(n & 7 ? [`\tLDIM\t$0,(ix+$31),${n & 7}\n\tSTLM\t$0,${n & 7}`] : [])].join('\n');
+  // MDRAW's 4 bands of a column, written out: XOR $16-$19 into each byte
+  // (and its copy) that has dots changing, $24 adding their time
+  src = src.replace(/^@MDBANDS@$/m, [16, 17, 18, 19].map((r, b) => [
+    `\tANC\t$${r},$${r}`, `\tJR\tZ,MBS${b}`, `MB${b}:\tAD\t$24,@DMB@`, '\tPRE\tix,$26', '\tLD\t$2,(ix+$31)', `\tXR\t$2,$${r}`,
+    '\tST\t$2,(ix+$31)', '\tST\t$2,(ix+&HC0)', b < 3 ? `MBS${b}:\tADW\t$26,$28` : `MBS${b}:`].join('\n')).join('\n'));
   src = src.replace(/^@SEND96@$/m, send(96)).replace(/^@SEND95@$/m, send(95));
+  // band 0: the HUD's chunks (8 columns each) ORed with the next HUD bytes (IZ)
+  const sendH = (n: number, x0: number, hud: number[]) => Array.from({ length: (n + 7) >> 3 }, (_, j) => {
+    const k = Math.min(8, n - 8 * j);
+    return hud.includes(x0 + 8 * j) ? `\tLDIM\t$0,(ix+$31),${k}\n\tLDIM\t$8,(iz+$31),${k}\n\tORM\t$0,$8,${k}\n\tSTLM\t$0,${k}` : `\tLDIM\t$0,(ix+$31),${k}\n\tSTLM\t$0,${k}`;
+  }).join('\n');
+  src = src.replace(/^@SEND96H@$/m, sendH(96, 0, [0, 8, 16])).replace(/^@SEND95H@$/m, sendH(95, 96, [HUDR_X, HUDR_X + 8, HUDR_X + 16]));
+  // the font, the texts, the ship in reserve
+  const font = ['FONT:', ...GLYPHS.map(g => `\tDB\t${[0, 1, 2].map(c => hex(glyphByte(FONT[g]!, c))).join(',')},0\t;${g === ' ' ? 'space' : g}`)];
+  GOTEXT.forEach((t, i) => font.push(`GOT${i}:\tDB\t${[...t].map(ch => { const g = GLYPHS.indexOf(ch); if (g < 0) throw new Error(`no glyph for ${ch}`); return String(g); }).join(',')},&HFF\t;${t}`));
+  font.push(`ICON:\tDB\t${Array.from({ length: ICON_W }, (_, c) => hex(glyphByte(ICON, c))).join(',')}`);
+  src = src.replace(/^@FONT@$/m, font.join('\n'));
+  GOTEXT.forEach((_, i) => { src = src.replaceAll(`@GOP${i}@`, String(384 * i + goX(i))); });
   // the pew: for each of its frames, which of 32 turns of PACE's loop flip the buzzer
   const sndt = ['SNDP:\tDW\tSNDQ', ...PEW_HZ.map((_, i) => `\tDW\tSNDT${i + 1}`), 'SNDQ:\tDB\t' + Array(32).fill('0').join(',')];
   PEW_HZ.forEach((hz, i) => sndt.push(`SNDT${i + 1}:\tDB\t${pewFlips(hz).map(f => f ? '&HC0' : '0').join(',')}\t;${hz} Hz`));
@@ -253,6 +319,8 @@ async function source(): Promise<string> {
     .replaceAll('@OVSZ@', String(10 * 2 * (1 + NSHOT + NBURST)))
     .replaceAll('@DSL@', String(debt(COST.SHOT))).replaceAll('@DSO@', String(debt(COST.SHOW))).replaceAll('@DFI@', String(debt(COST.FIRE)))
     .replaceAll('@DSH@', String(debt(COST.SHHIT))).replaceAll('@DSC@', String(debt(COST.SCAN))).replaceAll('@DB2@', String(debt(COST.BAND2))).replaceAll('@DOR@', String(debt(COST.REST))).replaceAll('@DMB@', String(debt(COST.MBYTE))).replaceAll('@DKL@', String(debt(COST.KILL))).replaceAll('@DBU@', String(debt(COST.BURST)))
+    .replaceAll('@DPT@', String(debt(COST.PTS))).replaceAll('@DDG@', String(debt(COST.DIGITS))).replaceAll('@DLF@', String(debt(COST.LIFE)))
+    .replaceAll('@LIVES0@', String(LIVES0))
     .replace(/^PA2:\t@FINE@.*$/m, ['PA2:', ...Array(FINE_NOPS).fill('\tNOP')].join('\n'));
 }
 
@@ -307,7 +375,7 @@ if (import.meta.main) {
   writeFileSync(resolve(here, 'SCRAMBLE.json'), JSON.stringify({
     format: 'vx4 machine code 1',
     name: 'SCRAMBLE',
-    description: 'Scramble, step 4: scrolling mountains, launchers firing missiles, the ship and its laser',
+    description: 'Scramble, step 5: scrolling mountains, launchers firing missiles, the ship, its laser, a score and lives',
     load: org, size: bin.length, entry: org, ramtop: org - 1,
     launcher: 'P7',
   }, null, 1) + '\n');

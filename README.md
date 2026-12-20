@@ -16,7 +16,7 @@ Contents:
 | [`programs/snowball/`](programs/snowball/) | **Snowball**, Level 9's text adventure, as a bytecode VM in machine code with the game built on the PC; installed from the GUI as `SNOWBALL.BIN` |
 | [`programs/progcalc/`](programs/progcalc/) | **A programmer's calculator** in BASIC: hex/dec/oct/bin, 8/16/32 bits, signed, bitwise operations, shifts and rotates |
 | [`programs/pcalc/`](programs/pcalc/) | **PCALC**, the programmer's calculator in machine code: hex/dec/oct/bin, 8 to 64 bits with N Z C V flags, a 20-line history to pick values from, a memory, an all-bases view, Help; installed from the GUI as `PCALC.BIN` |
-| [`programs/scramble/`](programs/scramble/) | **SCRAMBLE**, the start of a Scramble-style game in machine code: so far a mountain range that scrolls right to left without flicker, with launchers in its valleys firing missiles, and a ship to fly over it (A/Z/0/. to steer) with a laser to shoot them (EXE, with a pew from the buzzer); installed from the GUI as `SCRAMBLE.BIN` |
+| [`programs/scramble/`](programs/scramble/) | **SCRAMBLE**, the start of a Scramble-style game in machine code: so far a mountain range that scrolls right to left without flicker, with launchers in its valleys firing missiles, and a ship to fly over it (A/Z/0/. to steer) with a laser to shoot them (EXE, with a pew from the buzzer), a score, 3 lives and GAME OVER with the best score; installed from the GUI as `SCRAMBLE.BIN` |
 | [`programs/examples/`](programs/examples/) | BASIC programs that run on the VX-4 (Wumpus, Life, 2048, Blackjack, …) |
 | [`programs/music/`](programs/music/) | A machine-code buzzer music player, with MIDI import |
 | [`programs/sprtest/`](programs/sprtest/) | A sprite, keyboard and frame-rate test in machine code |

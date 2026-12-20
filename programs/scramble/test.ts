@@ -28,6 +28,10 @@
 //    (a missile or launcher shot is the one the shot met, else a mountain),
 //    no dot passed through; the bursts; the pew (the buzzer's pitch, frame
 //    by frame, from port PD) and silence otherwise;
+//  - the score and lives: the HUD (in the model above) shows SCORE and the
+//    ships in reserve; 50 a missile shot, 100 a launcher, 10 a screen width;
+//    a life gone each crash, one more at 5000 (once); after the last, GAME
+//    OVER with the score and the best, EXE (let go first) a new game;
 //  - the keys: A, Z, 0 and . move the ship and stop at the edges, EXE fires;
 //    right faster, left slower, both stopping at the ends; BRK back to
 //    BASIC, with PD as it was.
@@ -38,7 +42,7 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { build, emuDir, bandOf, launcherCol, missileCol, shipCol, LAUNCHER, SHIP, MCOL, MW, MSTART, NLT, COST, HMIN, HMAX, FRAME_MS, SPD0, XTAL, WORK, LOOP, loops,
   SX0, SY0, XMAX, CALCKEY, KEYBIT, FINE_NOPS, SHOT, BURST, spriteCol, NSHOT, SHV, SHDY, SHLIM, SHOT_W, FIREGAP, NBURST, BURSTN,
-  PEW_HZ } from './build.ts';
+  PEW_HZ, LIVES0, XTRA_AT, PTS, HUDR_X, ICON_X, ICON_W, MAXICONS, ICON, FONT, glyphByte, GOTEXT, goX, YMAX } from './build.ts';
 
 const args = process.argv.slice(2);
 const pngDir = args.includes('--png') ? args[args.indexOf('--png') + 1]! : '';
@@ -66,7 +70,7 @@ sess.loadBinary(START, asm([['PST', 'ua,&H55'], ['LD', '$0,&H0B'], ['LD', '$1,&H
   ['LDW', '$0,&H5312'], ['PHSW', '$1'], ['PST', 'ie,&H00'], ['JP', `&H${org.toString(16)}`]], START));
 sess.loadBinary(0x1895, Uint8Array.from([0xd0, 0x1c]));   // IOBF and P0, as after All Reset
 sess.loadBinary(0x18a7, Uint8Array.from([0xd0, 0x3c]));
-for (const n of [END, S('FRAME'), S('TDONE'), S('BEGUN')]) sess.addBreakpoint(n);
+for (const n of [END, S('FRAME'), S('TDONE'), S('BEGUN'), S('GOSHOW')]) sess.addBreakpoint(n);
 
 let stopped = 0;
 /** Run until a breakpoint (one other than where it stands), or the cycles run out; the cycles run. */
@@ -176,6 +180,26 @@ type Shot = { on: boolean; x: number; y: number };
 const shotsNow = (): Shot[] => { const t = rd(S('SHOT'), 3 * NSHOT); return Array.from({ length: NSHOT }, (_, i) => ({ on: t[3 * i] !== 0, x: t[3 * i + 1]!, y: t[3 * i + 2]! })); };
 type Burst = { n: number; x: number; y: number };
 const burstsNow = (): Burst[] => { const t = rd(S('BTBL'), 3 * NBURST); return Array.from({ length: NBURST }, (_, i) => ({ n: t[3 * i]!, x: t[3 * i + 1]!, y: t[3 * i + 2]! })); };
+// the HUD: the score (BCD, 6 digits) and the ships in reserve, in band 0
+const bcdNum = (a: number) => { const b = rd(a, 3); return [2, 1, 0].reduce((t, i) => t * 100 + (b[i]! >> 4) * 10 + (b[i]! & 15), 0); };
+const toBcd = (n: number) => [0, 1, 2].map(i => { const v = Math.floor(n / 100 ** i) % 100; return ((v / 10 | 0) << 4) | v % 10; });
+const digitsOf = (n: number) => String(n).padStart(6, '0');
+const glyphCols = (text: string) => [...text].flatMap(ch => [...[0, 1, 2].map(c => glyphByte(FONT[ch]!, c)), 0]);
+const score = () => bcdNum(S('SCORE'));
+const lives = () => rd(S('LIVES'))[0]!;
+function hudRow(): number[] {
+  const row = new Array(191).fill(0);
+  glyphCols(digitsOf(score())).forEach((v, i) => { if (HUDR_X + i < 191) row[HUDR_X + i] = v; });
+  const n = Math.min(MAXICONS, Math.max(0, lives() - 1));
+  for (let j = 0; j < n; j++) for (let c = 0; c < ICON[0]!.length; c++) row[ICON_X + ICON_W * j + c] = glyphByte(ICON, c);
+  return row;
+}
+/** GAME OVER: its lines, one a band, centred; the score and the best. */
+function goScreen(): Bands {
+  const bands: Bands = [0, 1, 2, 3].map(() => new Array(191).fill(0));
+  GOTEXT.forEach((t, i) => glyphCols(t + (i === 1 ? digitsOf(score()) : i === 2 ? digitsOf(bcdNum(S('HISC'))) : '')).forEach((v, k) => { if (goX(i) + k < 191) bands[i]![goX(i) + k] = v; }));
+  return bands;
+}
 type Model = { bands: Bands; land: Bands; landCol: number[]; overlap: number; hit: string };
 function model(): Model {
   const bands: Bands = [0, 1, 2, 3].map(() => new Array(191).fill(0));
@@ -208,6 +232,8 @@ function model(): Model {
     landCol[x] = l;
     for (let b = 0; b < 4; b++) { bands[b]![x] = bandOf(m, b); land[b]![x] = bandOf(l, b); }
   }
+  const hr = hudRow();
+  for (let x = 0; x < 191; x++) { bands[0]![x] |= hr[x]!; land[0]![x] |= hr[x]!; }
   return { bands, land, landCol, overlap, hit };
 }
 /** Does a shot's dash at x, y meet a box (columns c0-c1, rows r0-r1)? */
@@ -276,12 +302,12 @@ function pilot(f: number): string[] {
   return keys;
 }
 
-const FRAMES = 600;
+const FRAMES = Number(process.env.FRAMES ?? 600);
 // Counted from one DRAW to the next (when frames go out): the cycles, those of
 // PACE's loop, and the calls that only some frames make (where their DEBTADD is)
-const KINDS = ['MDRAW', 'GN5', 'WAIT', 'LIVE', 'LCOL', 'SEARCH', 'SHOT', 'SHOW', 'FIRE', 'SHHIT', 'SCAN', 'KILL', 'BURST', 'BAND2', 'REST', 'MBYTE'] as const;
+const KINDS = ['MDRAW', 'GN5', 'WAIT', 'LIVE', 'LCOL', 'SEARCH', 'SHOT', 'SHOW', 'FIRE', 'SHHIT', 'SCAN', 'KILL', 'BURST', 'BAND2', 'REST', 'MBYTE', 'PTS', 'DIGITS', 'LIFE'] as const;
 type Kind = typeof KINDS[number];
-const AT: Record<string, Kind> = { MDRAW: 'MDRAW', GN5: 'GN5', WAIT: 'WAIT', MSL: 'LIVE', PUL: 'LCOL', GL1: 'SEARCH', SHL: 'SHOT', SHO: 'SHOW', FIR: 'FIRE', SHH: 'SHHIT', SM1: 'SCAN', SL1: 'SCAN', KIL: 'KILL', BUR: 'BURST', BURN: 'BURST', B2: 'BAND2', ORS: 'REST', MB0: 'MBYTE' };
+const AT: Record<string, Kind> = { MDRAW: 'MDRAW', GN5: 'GN5', WAIT: 'WAIT', MSL: 'LIVE', PUL: 'LCOL', GL1: 'SEARCH', SHL: 'SHOT', SHO: 'SHOW', FIR: 'FIRE', SHH: 'SHHIT', SM1: 'SCAN', SL1: 'SCAN', KIL: 'KILL', BUR: 'BURST', BURN: 'BURST', B2: 'BAND2', ORS: 'REST', MB0: 'MBYTE', MB1: 'MBYTE', MB2: 'MBYTE', MB3: 'MBYTE', ADDPTS: 'PTS', PUT2: 'DIGITS', LIF: 'LIFE' };
 const kindAt = new Map(Object.entries(AT).map(([l, k]) => [S(l), k]));
 type Count = { cycles: number; pace: number; fine: number; fineTurns: number; flips: number; debt?: number } & Record<Kind, number>;
 const newCount = (): Count => ({ cycles: 0, pace: 0, fine: 0, fineTurns: 0, flips: 0, ...Object.fromEntries(KINDS.map(k => [k, 0])) } as Count);
@@ -295,8 +321,18 @@ let mKills = 0, lKills = 0, mountainHits = 0, lastFire = -99, mostShots = 0, bad
 const pitches: number[][] = PEW_HZ.map(() => []);
 let prevS = shotsNow(), prevB = burstsNow();
 const hitBy: Record<string, number> = {};
-let shotMissile = false, shotCrash = false, shotBurst = false;
+let shotMissile = false, shotCrash = false, shotBurst = false, shotGo = false;
 let prevH = heights();
+// the score and lives, as they should be
+let prevScore = score(), prevDist = rd(S('DIST'))[0]!, prevLives = lives(), xtraGiven = false;
+let badScore = '', badLives = '', distPts = 0, xtraSeen = 0, gameOvers = 0, badGo = '';
+const scoreAfterNewRange = (from: number, dist0: number) => {     // (newRange runs a frame: a column flown)
+  const d = rd(S('DIST'))[0]!;
+  if (d !== (dist0 + 1) % 191) badScore ||= `DIST ${dist0} -> ${d} over a new range`;
+  if (score() !== from + (d === 0 ? PTS.distance : 0)) badScore ||= `score ${from} -> ${score()} over a new range`;
+  prevScore = score(); prevDist = d;
+};
+wr(S('HISC'), toBcd(10000));                           // (a best to keep: the first GAME OVER is lower)
 let prevE = entries();
 let keysAt: (number | null)[] = [null, null];          // the keys pressed at the last two FRAMEs (null: not known)
 const rawLcd = () => Buffer.from(lcd.lcdmem as Uint8Array);
@@ -313,6 +349,7 @@ for (let f = 2; f <= FRAMES; f++) {
       cyc += r.cyclesExecuted;
       port.onSerialTick();
       if (r.reason === 'breakpoint' && r.breakpointHit === S('BEGUN')) break;
+      if (def.pc === S('GAMEOVER')) break;
       if (r.reason !== 'max-instructions' && r.reason !== 'breakpoint') throw new Error(`stopped: ${r.reason} at &H${def.pc.toString(16)}`);
       if (++n > 3_000_000) throw new Error('no new range after the crash');
       if (!visible()) blank++;
@@ -324,18 +361,40 @@ for (let f = 2; f <= FRAMES; f++) {
       if (shown && same(bnow, lastM.land)) { shown = false; offs++; }
       else if (!shown && same(bnow, lastM.bands)) { shown = true; ons++; }
     }
-    crashMs.push(cyc / XTAL);
     if (ncrash() !== n0 + 1) badCrash ||= `NCRASH ${n0} -> ${ncrash()}`;
     if (stray) badCrash ||= `${stray} bytes neither with the ship nor without`;
     if (offs !== 5 || ons !== 4 || shown) badCrash ||= `the ship went ${offs} times, came back ${ons}`;
-    base += frameNo + 191 + 8;
-    newRange();
+    if (lives() !== prevLives - 1) badLives ||= `a crash: ${prevLives} -> ${lives()} lives`;
+    if (def.pc === S('GAMEOVER')) {
+      // the last life: GAME OVER, then EXE for a new game
+      gameOvers++;
+      const best0 = bcdNum(S('HISC')), sc = score();
+      if (prevLives !== 1) badGo ||= `GAME OVER with ${prevLives} lives`;
+      gameOver(sc, best0);
+      base += frameNo + 191 + 8;
+      newRange();
+      if (lives() !== LIVES0 || rd(S('XTRA'))[0] !== 0) badGo ||= `a new game: ${lives()} lives, XTRA ${rd(S('XTRA'))[0]}`;
+      xtraGiven = false;
+      scoreAfterNewRange(0, 0);
+    } else {
+      crashMs.push(cyc / XTAL);
+      base += frameNo + 191 + 8;
+      newRange();
+      scoreAfterNewRange(prevScore, prevDist);
+    }
+    prevLives = lives();
     prev = lcdBands(); prevH = heights(); prevE = entries(); prevS = shotsNow(); prevB = burstsNow();
     acc = null; pewStep = 0; lastFire = -99;
     lastM = model();
     if (!same(prev, lastM.bands)) { if (!badScreens++) console.log(`after a crash, frame 1:\n${show(pic(prev))}\n want:\n${show(pic(lastM.bands))}`); }
     keysAt = [null, null];
     continue;
+  }
+  if (f === 100 && !xtraGiven) {
+    // nearly 5000: the next points give a life more (HUDR as the program would have drawn it)
+    const n = XTRA_AT - 10;
+    wr(S('SCORE'), toBcd(n)); wr(S('HUDR'), glyphCols(digitsOf(n)));
+    prevScore = n;
   }
   const keys = pilot(f);
   press(...keys);
@@ -424,6 +483,18 @@ for (let f = 2; f <= FRAMES; f++) {
       killed.push({ kind: 'launcher', c0: x0, c1: x0 + 4, r0: q.top, r1: q.top + 6 });
       launchers.delete(A(x0));
     }
+  }
+  {
+    const sc = score(), d = rd(S('DIST'))[0]!, lv = lives();
+    if (d !== (prevDist + 1) % 191) badScore ||= `frame ${f}: DIST ${prevDist} -> ${d}`;
+    if (d === 0) distPts++;
+    const want = prevScore + killed.reduce((t, k) => t + PTS[k.kind as 'missile' | 'launcher'], 0) + (d === 0 ? PTS.distance : 0);
+    if (sc !== want) badScore ||= `frame ${f}: ${prevScore} -> ${sc}, wanted ${want} (${killed.map(k => k.kind).join(', ')}${d === 0 ? ', a screen width' : ''})`;
+    const more = !xtraGiven && prevScore < XTRA_AT && sc >= XTRA_AT;
+    if (more) { xtraGiven = true; xtraSeen++; }
+    if (process.env.XDBG && sc !== prevScore) console.log(`frame ${f}: ${prevScore} -> ${sc}, XTRA ${rd(S('XTRA'))[0]}, LIVES ${lv}`);
+    if (lv !== prevLives + (more ? 1 : 0)) badLives ||= `frame ${f}: ${prevLives} -> ${lv} lives at ${prevScore} -> ${sc}`;
+    prevScore = sc; prevDist = d; prevLives = lv;
   }
   for (const k of killed) {
     if (k.kind === 'missile') mKills++; else lKills++;
@@ -522,11 +593,35 @@ check('laser: every other hit was a mountain', unexplained === 0, `${unexplained
 check('laser: it shoots down missiles and launchers', mKills >= 2 && lKills >= 2, `${mKills} missiles, ${lKills} launchers`);
 check('bursts: one where each thing is shot, moving with the mountains, for a few frames', badBurst === 0 && bursts >= mKills + lKills - 2, `${badBurst} wrong, ${bursts} bursts`);
 check('pew: the buzzer bits flip, nothing else in PD changes', badPd === 0, `${badPd}`);
+console.log(`score: ${distPts} screen widths flown, ${xtraSeen} lives more, ${gameOvers} GAME OVERs`);
+check(`score: ${PTS.missile} a missile shot, ${PTS.launcher} a launcher, ${PTS.distance} a screen width (191 columns), and the HUD shows it`, badScore === '' && distPts >= 2, badScore || `${distPts} widths`);
+check(`lives: one gone each crash, one more at ${XTRA_AT} (once a game), the HUD showing those in reserve`, badLives === '' && xtraSeen === 1, badLives || `${xtraSeen} lives more`);
+check('GAME OVER after the last life: the score and the best (a lower score keeps it), EXE (let go first) a new game', badGo === '' && gameOvers >= 1, badGo || `${gameOvers}`);
 {
   const mean = pitches.map(a => a.length ? a.reduce((t, v) => t + v, 0) / a.length : 0);
   console.log(`pew: ${pewFrames} frames; ` + mean.map((hz, i) => `${hz.toFixed(0)} Hz (wanted ${PEW_HZ[i]})`).join(', '));
   check('pew: each shot starts it, then its frames in turn; silence otherwise', badPew === 0, `${badPew} frames wrong`);
   check('pew: each frame at its pitch (within 5%)', mean.every((hz, i) => Math.abs(hz - PEW_HZ[i]!) <= PEW_HZ[i]! * 0.05), mean.map(v => v.toFixed(0)).join(', '));
+}
+
+// From GAMEOVER (the last life gone, SCORE sc, HISC best0 before it): to
+// the screen, held there while EXE is held, then a new game on EXE.
+function gameOver(sc: number, best0: number) {
+  run(ms(5000));
+  if (stopped !== S('GOSHOW')) { badGo ||= `no GAME OVER screen (at &H${def.pc.toString(16)})`; return; }
+  const best = bcdNum(S('HISC'));
+  if (best !== Math.max(sc, best0)) badGo ||= `the best ${best0} -> ${best} with a score of ${sc}`;
+  const got = lcdBands(), want = goScreen();
+  if (!same(got, want)) badGo ||= `the screen:\n${show(pic(got))}\n want:\n${show(pic(want))}`;
+  if (!visible()) badGo ||= 'the display off';
+  if (pngDir && !shotGo) { shotGo = true; png('game-over', pic(got)); }
+  press('EXE'); run(ms(2500));                         // EXE held from before: nothing yet
+  if (stopped) badGo ||= `EXE held: on to &H${def.pc.toString(16)}`;
+  press(); run(ms(300));
+  if (stopped) badGo ||= `let go: on to &H${def.pc.toString(16)}`;
+  if (!same(lcdBands(), want)) badGo ||= 'the screen changed while waiting';
+  press('EXE'); run(ms(3000)); press();
+  if (stopped !== S('BEGUN')) badGo ||= `EXE: no new game (at &H${def.pc.toString(16)})`;
 }
 
 // ── 3. What the range looks like, the launchers, the missiles ────────────────
@@ -577,7 +672,7 @@ check('pew: the buzzer bits flip, nothing else in PD changes', badPd === 0, `${b
 {
   const fs = frames;
   const WHAT: Record<Kind, string> = { MDRAW: 'a missile moved', GN5: 'a slope picked', WAIT: 'a wait drawn', LIVE: 'a launcher', LCOL: "a launcher's column", SEARCH: 'a turn of the search',
-    SHOT: 'a shot moved', SHOW: 'a shot drawn', FIRE: 'a shot fired', SHHIT: 'a hit', SCAN: 'a turn of its search', KILL: 'a launcher shot', BURST: 'a burst', BAND2: "a sprite's second band", REST: 'a record put back', MBYTE: 'a byte a missile changes' };
+    SHOT: 'a shot moved', SHOW: 'a shot drawn', FIRE: 'a shot fired', SHHIT: 'a hit', SCAN: 'a turn of its search', KILL: 'a launcher shot', BURST: 'a burst', BAND2: "a sprite's second band", REST: 'a record put back', MBYTE: 'a byte a missile changes', PTS: 'points added', DIGITS: "a byte of the score's digits drawn", LIFE: 'the life more' };
   const N = KINDS.length + 1;
   const X = fs.map(c => [1, ...KINDS.map(k => c[k])]), y = fs.map(c => c.cycles - c.pace);
   const A = [...Array(N).keys()].map(i => [...Array(N).keys()].map(j => X.reduce((t, r) => t + r[i]! * r[j]!, 0)));
@@ -587,7 +682,7 @@ check('pew: the buzzer bits flip, nothing else in PD changes', badPd === 0, `${b
   for (let i = N - 1; i >= 0; i--) { let t = v[i]!; for (let j = i + 1; j < N; j++) t -= A[i]![j]! * sol[j]!; sol[i] = t / A[i]![i]!; }
   const cost = sol.map(Math.round) as number[];
   // (the costs of rare work, or work that mostly comes together, are less sure)
-  const loose: Kind[] = ['KILL', 'SHHIT', 'SCAN', 'FIRE', 'LCOL', 'SEARCH', 'SHOT', 'REST', 'BAND2'];
+  const loose: Kind[] = ['KILL', 'SHHIT', 'SCAN', 'FIRE', 'LCOL', 'SEARCH', 'SHOT', 'REST', 'BAND2', 'PTS', 'DIGITS', 'LIFE'];
   const stale = KINDS.filter((k, i) => Math.abs(cost[i + 1]! - COST[k]) > Math.max(30, COST[k] * (loose.includes(k) ? 0.15 : 0.06)));
   if (process.env.COSTS) console.log(KINDS.map((k, i) => `${k}: ${cost[i + 1]}`).join(', '));
   console.log(`work a frame: ${cost[0]} cycles, ` + KINDS.map((k, i) => `+ ${cost[i + 1]} ${WHAT[k]}${stale.includes(k) ? ` (build.ts says ${COST[k]})` : ''}`).join(', ') +
@@ -620,6 +715,7 @@ check('pew: the buzzer bits flip, nothing else in PD changes', badPd === 0, `${b
   };
   if (stopped !== S('FRAME')) throw new Error('not at a frame');
   wr(S('SHIPX'), [SX0]); wr(S('SHIPY'), [SY0]);
+  wr(S('LIVES'), [99]);                                // (no GAME OVER from here on, until asked for)
   const got: number[] = [];
   for (let s = 0; s < FRAME_MS.length; s++) {
     wr(S('SPEED'), [s]);
@@ -680,6 +776,23 @@ check('pew: the buzzer bits flip, nothing else in PD changes', badPd === 0, `${b
   put(60, 4); press('EXE'); frames(1); press(); frames(1);
   const st = shotsNow().filter(t => t.on);
   check('EXE: a shot from the nose', !crashed && st.length === 1 && st[0]!.y === 4 + SHDY, JSON.stringify(st));
+  // the last life, a score higher than the best: a crash into the ground
+  {
+    badGo = '';
+    const n = 23450, best0 = bcdNum(S('HISC'));
+    wr(S('LIVES'), [1]); wr(S('SCORE'), toBcd(n));
+    put(SX0, YMAX);
+    for (let i = 0; i < 4 && stopped !== S('GOSHOW'); i++) run(ms(5000));
+    if (stopped === S('GOSHOW')) { const got = lcdBands(), want = goScreen(); if (!same(got, want)) badGo ||= `the screen:\n${show(pic(got))}\n want:\n${show(pic(want))}`; }
+    else badGo ||= `no GAME OVER (at &H${def.pc.toString(16)})`;
+    if (bcdNum(S('HISC')) !== Math.max(n, best0)) badGo ||= `the best: ${bcdNum(S('HISC'))}, with a score of ${n} over ${best0}`;
+    run(ms(1500)); press('EXE'); run(ms(4000)); press();
+    if (stopped !== S('BEGUN')) badGo ||= `EXE: no new game (at &H${def.pc.toString(16)})`;
+    if (score() !== 0 || lives() !== LIVES0) badGo ||= `the new game: ${score()} points, ${lives()} lives`;
+    check('GAME OVER: a higher score is the new best; EXE starts a new game with no score and 3 lives', badGo === '', badGo);
+    wr(S('LIVES'), [99]);
+    run(ms(1000));
+  }
   put(SX0, SY0);
   wr(S('SPEED'), [1]);
   const s0 = speed();
