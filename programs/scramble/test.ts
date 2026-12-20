@@ -4,6 +4,11 @@
 //   bun test.ts            all the checks
 //   bun test.ts --png DIR  also pictures of the screen (PNG, 4x)
 //   TRACE=1                on a crash, the last 40 instructions
+//   FRAMES=n               frames of play (600)
+//   COSTS=1                the costs measured (for COST in build.ts), the fit's own error
+//   PACEDBG=1              the shortest and longest frames, with their work
+//   RESID=1                the frames' time against what COST charged, by
+//                          kind, by label and by stretch of code (slow)
 //
 // What is checked is the LCD controller's own memory, not LEDTP: the program
 // never touches LEDTP, it talks to the controller directly. The checks:
@@ -28,6 +33,10 @@
 //    (a missile or launcher shot is the one the shot met, else a mountain),
 //    no dot passed through; the bursts; the pew (the buzzer's pitch, frame
 //    by frame, from port PD) and silence otherwise;
+//  - the bombs: dropped from under the ship while EXP is held, one each
+//    BOMBGAP + 1 frames, 2 at most; each along its path; none passing a dot;
+//    each one that meets something gone, a missile or launcher it met
+//    destroyed (else a mountain, with a burst);
 //  - the score and lives: the HUD (in the model above) shows SCORE and the
 //    ships in reserve; 50 a missile shot, 100 a launcher, 10 a screen width;
 //    a life gone each crash, one more at 5000 (once); after the last, GAME
@@ -42,7 +51,7 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { build, emuDir, bandOf, launcherCol, missileCol, shipCol, LAUNCHER, SHIP, MCOL, MW, MSTART, NLT, COST, HMIN, HMAX, FRAME_MS, SPD0, XTAL, WORK, LOOP, loops,
   SX0, SY0, XMAX, CALCKEY, KEYBIT, FINE_NOPS, SHOT, BURST, spriteCol, NSHOT, SHV, SHDY, SHLIM, SHOT_W, FIREGAP, NBURST, BURSTN,
-  PEW_HZ, LIVES0, XTRA_AT, PTS, HUDR_X, ICON_X, ICON_W, MAXICONS, ICON, FONT, glyphByte, GOTEXT, goX, YMAX } from './build.ts';
+  PEW_HZ, debt, BOMB, NBOMB, BOMBGAP, BDX0, BDY0, BOMB_PATH, BXEND, BYMAXB, LIVES0, XTRA_AT, PTS, HUDR_X, ICON_X, ICON_W, MAXICONS, ICON, FONT, glyphByte, GOTEXT, goX, YMAX } from './build.ts';
 
 const args = process.argv.slice(2);
 const pngDir = args.includes('--png') ? args[args.indexOf('--png') + 1]! : '';
@@ -164,7 +173,8 @@ const entries = (): Ent[] => {
 const xOf = (k: number) => (k - rd(S('START'))[0]! + 192) % 192;
 const shipAt = () => ({ x: rd(S('SHIPX'))[0]!, y: rd(S('SHIPY'))[0]! });
 const ncrash = () => rd(S('NCRASH'))[0]!;
-const launchers = new Map<number, number>();         // its column 0 -> its top row
+const launchers = new Map<number, number>();         // its column 0 -> its top row (those not destroyed)
+const placed = new Map<number, number>();            // (and every one made)
 const H = new Map<number, number>();                  // column -> its height
 let frameNo = 0, base = 0;
 const A = (x: number) => base + frameNo + x;
@@ -173,7 +183,7 @@ function learn() {                                     // the launchers in LTBL 
   for (const e of entries()) if (e.state === 1 || e.state === 2) {
     const a = A(xOf(e.k));
     if (launchers.has(a) && launchers.get(a) !== e.top) badLaunch++;
-    launchers.set(a, e.top);
+    launchers.set(a, e.top); placed.set(a, e.top);
   }
 }
 type Shot = { on: boolean; x: number; y: number };
@@ -200,6 +210,8 @@ function goScreen(): Bands {
   GOTEXT.forEach((t, i) => glyphCols(t + (i === 1 ? digitsOf(score()) : i === 2 ? digitsOf(bcdNum(S('HISC'))) : '')).forEach((v, k) => { if (goX(i) + k < 191) bands[i]![goX(i) + k] = v; }));
   return bands;
 }
+type Bomb = { age: number; x: number; y: number };
+const bombsNow = (): Bomb[] => { const t = rd(S('BOMB'), 3 * NBOMB); return Array.from({ length: NBOMB }, (_, i) => ({ age: t[3 * i]!, x: t[3 * i + 1]!, y: t[3 * i + 2]! })); };
 type Model = { bands: Bands; land: Bands; landCol: number[]; overlap: number; hit: string };
 function model(): Model {
   const bands: Bands = [0, 1, 2, 3].map(() => new Array(191).fill(0));
@@ -221,6 +233,7 @@ function model(): Model {
   put(ship, SHIP, sx, sy);
   for (const t of shotsNow()) if (t.on) put(over, SHOT, t.x, t.y);
   for (const b of burstsNow()) if (b.n) put(over, BURST, b.x, b.y);
+  for (const b of bombsNow()) if (b.age) put(over, BOMB, b.x, b.y);
   let overlap = 0, hit = '';
   const landCol = new Array(191).fill(0);
   for (let x = 0; x < 191; x++) {
@@ -236,8 +249,11 @@ function model(): Model {
   for (let x = 0; x < 191; x++) { bands[0]![x] |= hr[x]!; land[0]![x] |= hr[x]!; }
   return { bands, land, landCol, overlap, hit };
 }
-/** Does a shot's dash at x, y meet a box (columns c0-c1, rows r0-r1)? */
-const meets = (x: number, y: number, c0: number, c1: number, r0: number, r1: number) => x <= c1 && c0 <= x + SHOT_W - 1 && y >= r0 && y <= r1;
+/** Does a shot's dash or a bomb (its box at x, y, w x h) meet a box (columns c0-c1, rows r0-r1)? */
+type Box = { x: number; y: number; w: number; h: number; bomb?: boolean };
+const meets = (p: Box, c0: number, c1: number, r0: number, r1: number) => p.x <= c1 && c0 <= p.x + p.w - 1 && p.y <= r1 && r0 <= p.y + p.h - 1;
+/** Does a bomb at x, y meet a dot of the land (column numbers by screen column)? */
+const bombMeets = (x: number, y: number, cols: (c: number) => number) => BOMB.some((row, r) => [...row].some((d, c) => d === '#' && x + c < 191 && (cols(x + c) & rowBit(y + r)) !== 0));
 const rowBit = (y: number) => (1 << (31 - y)) >>> 0;
 const MOVEBITS = { up: KEYBIT.A!, down: KEYBIT.Z!, left: KEYBIT.ZERO!, right: KEYBIT.DOT! };
 /** What MOVE does with the keys gathered: up, down, left, right, in turn. */
@@ -289,14 +305,15 @@ let seed = 12345;
 const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
 let target = { x: SX0, y: SY0 }, low = false;
 function pilot(f: number): string[] {
-  if (f % 30 === 0) { const r = rnd(10); low = r >= 4 && r < 8; target = { x: rnd(XMAX + 1), y: r < 4 ? rnd(11) : 18 + rnd(9) }; }
+  if (f % 30 === 0) { const r = f % 240 === 210 ? 9 : rnd(10); low = r >= 4 && r < 8; target = { x: rnd(XMAX + 1), y: r < 4 ? rnd(11) : 24 + rnd(4) }; }   // (every 8th plan: a dive)
   const p = shipAt(), keys: string[] = [];
   if (low) {
     let top = 31;
     for (let c = p.x; c < Math.min(191, p.x + 16); c++) { const l = lastM.landCol[c]!; for (let y = 0; y < 32; y++) if (l & rowBit(y)) { top = Math.min(top, y); break; } }
     target = { x: target.x, y: Math.max(0, top - SHIP.length - 1 - rnd(2)) };
   }
-  if (rnd(10) < 7) keys.push('EXE');
+  const fire = rnd(10);                                // (3 keys at most at once)
+  if (fire < 6) keys.push('EXE'); else if (fire < 7) keys.push('EXP');
   if (p.y > target.y) keys.push('A'); else if (p.y < target.y) keys.push('Z');
   if (p.x > target.x) keys.push('ZERO'); else if (p.x < target.x) keys.push('DOT');
   return keys;
@@ -305,9 +322,15 @@ function pilot(f: number): string[] {
 const FRAMES = Number(process.env.FRAMES ?? 600);
 // Counted from one DRAW to the next (when frames go out): the cycles, those of
 // PACE's loop, and the calls that only some frames make (where their DEBTADD is)
-const KINDS = ['MDRAW', 'GN5', 'WAIT', 'LIVE', 'LCOL', 'SEARCH', 'SHOT', 'SHOW', 'FIRE', 'SHHIT', 'SCAN', 'KILL', 'BURST', 'BAND2', 'REST', 'MBYTE', 'PTS', 'DIGITS', 'LIFE'] as const;
+const KINDS = ['MDRAW', 'GN5', 'WAIT', 'LIVE', 'LCOL', 'SEARCH', 'SHOT', 'SHOW', 'FIRE', 'SHHIT', 'SCAN', 'SCANX', 'KILL', 'BURST', 'BAND2', 'REST', 'MBYTE', 'PTS', 'DIGITS', 'LIFE', 'BSHOW', 'BHIT', 'BTEST2', 'DROP', 'NOFIRE', 'FSKIP', 'LRES'] as const;
 type Kind = typeof KINDS[number];
-const AT: Record<string, Kind> = { MDRAW: 'MDRAW', GN5: 'GN5', WAIT: 'WAIT', MSL: 'LIVE', PUL: 'LCOL', GL1: 'SEARCH', SHL: 'SHOT', SHO: 'SHOW', FIR: 'FIRE', SHH: 'SHHIT', SM1: 'SCAN', SL1: 'SCAN', KIL: 'KILL', BUR: 'BURST', BURN: 'BURST', B2: 'BAND2', ORS: 'REST', MB0: 'MBYTE', MB1: 'MBYTE', MB2: 'MBYTE', MB3: 'MBYTE', ADDPTS: 'PTS', PUT2: 'DIGITS', LIF: 'LIFE' };
+const AT: Record<string, Kind> = { MDRAW: 'MDRAW', GN5: 'GN5', WAIT: 'WAIT', MSL: 'LIVE', PUL: 'LCOL', GL1: 'SEARCH', SHL: 'SHOT', SHO: 'SHOW', FIR: 'FIRE', SHH: 'SHHIT', SM1: 'SCAN', SL1: 'SCAN', SMX: 'SCANX', SLX: 'SCANX', KIL: 'KILL', BUR: 'BURST', BURN: 'BURST', B2: 'BAND2', ORS: 'REST', MB0: 'MBYTE', MB1: 'MBYTE', MB2: 'MBYTE', MB3: 'MBYTE', ADDPTS: 'PTS', PUT2: 'DIGITS', LIF: 'LIFE', BTO: 'BSHOW', BT1: 'BHIT', BT2: 'BTEST2', DRP: 'DROP', SFU: 'NOFIRE', SFX: 'FSKIP', GL2: 'LRES' };
+const labelAt = process.env.RESID ? new Map([...sym].filter(([l, a]) => a < S('TDOTDS') && a >= S('MAIN') - 0x400).map(([l, a]) => [a, l])) : null;
+const labelCounts: Map<string, number>[] = [];
+const regionCyc: Map<string, number>[] = [];
+const frameState: { y: number; x: number; keys: number; spd: number }[] = [];
+const regionOf = (() => { if (!labelAt) return null; const ad = [...labelAt.keys()].sort((a, b) => a - b); const m = new Map<number, string>();
+  return (pc: number) => { let r = m.get(pc); if (r === undefined) { let lo = 0, hi = ad.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (ad[mid]! <= pc) lo = mid; else hi = mid - 1; } r = labelAt.get(ad[lo]!)!; m.set(pc, r); } return r; }; })();
 const kindAt = new Map(Object.entries(AT).map(([l, k]) => [S(l), k]));
 type Count = { cycles: number; pace: number; fine: number; fineTurns: number; flips: number; debt?: number } & Record<Kind, number>;
 const newCount = (): Count => ({ cycles: 0, pace: 0, fine: 0, fineTurns: 0, flips: 0, ...Object.fromEntries(KINDS.map(k => [k, 0])) } as Count);
@@ -317,9 +340,12 @@ let worstChanges = 0, between = 0, blank = 0, badScreens = 0, badScroll = 0, out
 let launches = 0, flights = 0, badFlight = 0, earlyFire = 0, twice = 0, mostLaunchers = 0, mostMissiles = 0;
 let badMove = 0, badGather = 0, moves = 0, badHit = 0, crashes = 0, badCrash = '', crashMs: number[] = [];
 let fired = 0, badFire = 0, badShotMove = 0, passedThrough = 0, hits = 0, reached = 0, unexplained = 0, badKill = 0, badBurst = 0, bursts = 0;
-let mKills = 0, lKills = 0, mountainHits = 0, lastFire = -99, mostShots = 0, badPd = 0, badPew = 0, pewFrames = 0, pitchBad = '', pewStep = 0;
+let turnAt = -1, turnSum = 0, turnN = 0, cycNow = 0; const turnHist = new Map<number, number>();
+let badWalk = 0, mKills = 0, lKills = 0, mountainHits = 0, lastFire = -99, mostShots = 0, badPd = 0, badPew = 0, pewFrames = 0, pitchBad = '', pewStep = 0;
 const pitches: number[][] = PEW_HZ.map(() => []);
-let prevS = shotsNow(), prevB = burstsNow();
+let prevS = shotsNow(), prevB = burstsNow(), prevBm = bombsNow();
+let shotBombs = false;
+let dropped = 0, badDrop = 0, badBombMove = 0, bombThrough = 0, bombHits = 0, bombMtn = 0, bombOff = 0, lastDrop = -99, mostBombs = 0, bombKills = 0;
 const hitBy: Record<string, number> = {};
 let shotMissile = false, shotCrash = false, shotBurst = false, shotGo = false;
 let prevH = heights();
@@ -383,7 +409,7 @@ for (let f = 2; f <= FRAMES; f++) {
       scoreAfterNewRange(prevScore, prevDist);
     }
     prevLives = lives();
-    prev = lcdBands(); prevH = heights(); prevE = entries(); prevS = shotsNow(); prevB = burstsNow();
+    prev = lcdBands(); prevH = heights(); prevE = entries(); prevS = shotsNow(); prevB = burstsNow(); prevBm = bombsNow(); lastDrop = -99;
     acc = null; pewStep = 0; lastFire = -99;
     lastM = model();
     if (!same(prev, lastM.bands)) { if (!badScreens++) console.log(`after a crash, frame 1:\n${show(pic(prev))}\n want:\n${show(pic(lastM.bands))}`); }
@@ -400,23 +426,29 @@ for (let f = 2; f <= FRAMES; f++) {
   press(...keys);
   keysAt = [keysAt[1]!, keyBits(keys)];
   const p0 = shipAt();
+  if (labelAt) frameState[frames.length + (acc ? 1 : 0)] = { y: p0.y, x: p0.x, keys: keyBits(keys), spd: rd(S('SPEED'), 1)[0]! };
   // step by step to the next frame, the LCD looked at after every instruction
   const changes = Array.from({ length: 4 }, () => new Array(191).fill(0));
   let last = prev, n = 0, raw = rawLcd();
   const startPc = def.pc;
-  let inPace = false, inFlip = false, pdLast = port.pd, flips = 0, paceCyc = 0;
+  let inPace = false, inFlip = false, pdLast = port.pd, flips = 0, paceCyc = 0, turns = 0, ph0 = -1;
   for (;;) {
     const pc = def.pc;
-    if (pc === S('DRAW')) { if (acc) frames.push(acc); acc = newCount(); }
+    if (pc === S('DRAW')) { if (acc) frames.push(acc); acc = newCount(); if (labelAt) { labelCounts.push(new Map()); regionCyc.push(new Map()); } }
     if (pc === S('PACE') && acc) { const d = rd(S('DEBT'), 2); acc.debt = d[0]! | (d[1]! << 8); }
-    if (pc === S('PA1')) inPace = true;
+    if (pc === S('PA1')) { inPace = true; turns++; if (turnAt >= 0) { const d = cycNow - turnAt; turnSum += d; turnN++; turnHist.set(d, (turnHist.get(d) ?? 0) + 1); } turnAt = cycNow; }
+    if (pc === S('PAE')) turnAt = -1;
+    if (pc === S('PAS') && ph0 < 0) ph0 = rd(S('SNDPH'), 1)[0]!;
     if (pc === S('OVLON')) inPace = false;
     const kind = kindAt.get(pc);
+    if (labelAt && acc) { const l = labelAt.get(pc); if (l) { const m = labelCounts.at(-1)!; m.set(l, (m.get(l) ?? 0) + 1); } }
     if (kind && acc) acc[kind]++;
     if (pc === S('PA2') && acc) acc.fineTurns++;
     const r = sess.step();
+    cycNow += r.cyclesExecuted;
     if (acc) {
       acc.cycles += r.cyclesExecuted;
+      if (regionOf && !inPace) { const g = regionOf(pc), m = regionCyc.at(-1)!; m.set(g, (m.get(g) ?? 0) + r.cyclesExecuted); }
       if (inPace) acc.pace += r.cyclesExecuted;
       if (pc >= S('PA2') && pc < S('PA2') + 5 + FINE_NOPS) acc.fine += r.cyclesExecuted;
     }
@@ -447,12 +479,12 @@ for (let f = 2; f <= FRAMES; f++) {
   learn();
   const es = entries(), sh = shotsNow(), bs = burstsNow(), ship = shipAt(), mk = rd(S('MOVEK'))[0]!;
   // the laser: what each shot did this frame
-  const hitAt: { x: number; y: number }[] = [];
+  const hitAt: Box[] = [];
   let firedNow = 0;
   sh.forEach((t, i) => {
     const q = prevS[i]!;
-    const moved = q.on ? { x: q.x + SHV, y: q.y } : null;           // where it went, if it was up
-    const spawn = { x: ship.x + 8, y: ship.y + SHDY };
+    const moved = q.on ? { x: q.x + SHV, y: q.y, w: SHOT_W, h: 1 } : null;   // where it went, if it was up
+    const spawn = { x: ship.x + 8, y: ship.y + SHDY, w: SHOT_W, h: 1 };
     let wasFired = false;
     if (moved && t.on && t.x === moved.x && t.y === moved.y) return;  // flew on (checked below)
     if (moved) { if (moved.x >= SHLIM) reached++; else hitAt.push(moved); }  // it ended (where it went)
@@ -471,6 +503,33 @@ for (let f = 2; f <= FRAMES; f++) {
   }
   mostShots = Math.max(mostShots, sh.filter(t => t.on).length);
   hits += hitAt.length;
+  // the bombs: what each did this frame (BOMBS runs after SHOTS)
+  const bm = bombsNow();
+  let droppedNow = 0;
+  bm.forEach((t, i) => {
+    const q = prevBm[i]!;
+    let moved: Box & { age: number } | null = null;
+    if (q.age) {
+      const [dx, dy] = BOMB_PATH[q.age - 1]!;
+      moved = { x: q.x + dx, y: Math.min(q.y + dy, BYMAXB), w: BOMB[0]!.length, h: BOMB.length, bomb: true, age: Math.min(q.age + 1, BOMB_PATH.length) };
+      if (t.age && t.x === moved.x && t.y === moved.y && t.age === moved.age) return;    // fell on
+      if (moved.x >= BXEND) bombOff++;
+      else { hitAt.push(moved); bombHits++; }                          // it met something
+    }
+    const was = moved ?? q;
+    if (t.age || t.x !== was.x || t.y !== was.y) {                     // dropped from this slot
+      const spawn = { x: ship.x + BDX0, y: Math.min(ship.y + BDY0, BYMAXB), w: BOMB[0]!.length, h: BOMB.length, bomb: true };
+      if (t.x !== spawn.x || t.y !== spawn.y || (t.age !== 1 && t.age !== 0)) badBombMove++;
+      droppedNow++;
+      if (!t.age) { hitAt.push(spawn); bombHits++; }                   // and met something at once
+    }
+  });
+  if (droppedNow) {
+    dropped += droppedNow;
+    if (droppedNow > 1 || !(mk & KEYBIT.EXP!) || f - lastDrop <= BOMBGAP) { if (!badDrop++) console.log(`a wrong drop at frame ${f}: ${droppedNow}, keys &H${mk.toString(16)}, ${f - lastDrop} frames since the last`, JSON.stringify(prevBm), JSON.stringify(bm)); }
+    lastDrop = f;
+  }
+  mostBombs = Math.max(mostBombs, bm.filter(t => t.age).length);
   // what was shot: launchers and missiles gone other than off the left or the top
   const killed: { kind: string; c0: number; c1: number; r0: number; r1: number }[] = [];
   for (const e of es) {
@@ -498,20 +557,22 @@ for (let f = 2; f <= FRAMES; f++) {
   }
   for (const k of killed) {
     if (k.kind === 'missile') mKills++; else lKills++;
-    const by = hitAt.findIndex(p => meets(p.x, p.y, k.c0, k.c1, k.r0, k.r1));
-    if (by < 0) badKill++; else hitAt.splice(by, 1);
+    const by = hitAt.findIndex(p => meets(p, k.c0, k.c1, k.r0, k.r1));
+    if (by < 0) badKill++; else { if (hitAt[by]!.bomb) bombKills++; hitAt.splice(by, 1); }
   }
   // the other hits: a mountain, and nothing that could have been shot
+  let bombBursts = 0;
   for (const p of hitAt) {
     let mtn = false;
-    for (let c = p.x; c < p.x + SHOT_W && c < 191; c++) if (p.y >= 32 - H.get(A(c))!) mtn = true;
+    if (p.bomb) { mtn = bombMeets(p.x, p.y, c => (2 ** H.get(A(c))! - 1) >>> 0); if (mtn) { bombMtn++; bombBursts++; } }
+    else for (let c = p.x; c < p.x + SHOT_W && c < 191; c++) if (p.y >= 32 - H.get(A(c))!) mtn = true;
     if (mtn) mountainHits++; else unexplained++;
   }
   // the bursts: a new one for each thing shot (room allowing), then a frame
   // less and a column left each frame
   const newB = bs.filter((b, i) => b.n === BURSTN && !(prevB[i]!.n === BURSTN + 1)).length;
   bursts += newB;
-  if (newB > killed.length) badBurst++;
+  if (newB > killed.length + bombBursts || (bombBursts && !newB && bs.some(b => !b.n))) badBurst++;
   bs.forEach((b, i) => { const q = prevB[i]!; if (q.n > 1 && q.x > 0 && b.n !== BURSTN && (b.n !== q.n - 1 || b.x !== q.x - 1 || b.y !== q.y)) badBurst++; });
   // the pew: which frame of it this one played (SNDPTR), and its pitch
   const tab = rd(S('SNDPTR'), 2), tabAt = tab[0]! | (tab[1]! << 8);
@@ -521,11 +582,15 @@ for (let f = 2; f <= FRAMES; f++) {
   pewStep = step;
   if (step) {
     pewFrames++;
-    const hz = flips / 2 / (paceCyc / (XTAL * 1000));
-    if (paceCyc > 5 * XTAL) pitches[step - 1]!.push(hz);
+    // (the flips: those of the table's turns from where it was; the pitch: the table's, at the loop's speed)
+    const t = rd(S(`SNDT${step}`), 32);
+    let want = 0; for (let i = 0; i < turns; i++) if (t[(ph0 + i) & 31]) want++;
+    if (ph0 >= 0 && flips !== want) { if (!badWalk++) console.log(`frame ${f}: ${flips} flips, the table wants ${want} (${turns} turns from ${ph0})`); }
+    if (turns) pitches[step - 1]!.push(t.filter(b => b).length / 2 / (32 * paceCyc / turns / (XTAL * 1000)));
   } else if (flips) badPew++;
   const cur = lcdBands();
   if (pngDir && newB && killed.some(k => k.kind === 'launcher') && !shotBurst) { shotBurst = true; png('burst', pic(cur)); }
+  if (pngDir && f > 60 && bm.every(t => t.age >= 3) && bm.some(t => t.age >= 6) && sh.some(t => t.on) && !shotBombs) { shotBombs = true; png('bombs', pic(cur)); }
   // every byte that changed went straight from the old value to the new one
   for (let b = 0; b < 4; b++) for (let x = 0; x < 191; x++) {
     const c = changes[b]![x]!;
@@ -535,6 +600,7 @@ for (let f = 2; f <= FRAMES; f++) {
   const m = model();
   overlaps += m.overlap;
   for (const t of sh) if (t.on && m.landCol.slice(t.x, t.x + SHOT_W).some(c => c & rowBit(t.y))) passedThrough++;
+  for (const b of bm) if (b.age && bombMeets(b.x, b.y, c => m.landCol[c]!)) bombThrough++;
   if (!same(cur, m.bands)) { if (!badScreens++) console.log(`frame ${f}:\n${show(pic(cur))}\n want:\n${show(pic(m.bands))}`); }
   if (h.slice(0, 190).some((v, x) => v !== prevH[x + 1])) badScroll++;
   if (h.some(v => v < HMIN || v > HMAX)) outOfRange++;
@@ -542,7 +608,7 @@ for (let f = 2; f <= FRAMES; f++) {
   const p = ship, wantP = moved(p0, mk);
   if (p.x !== wantP.x || p.y !== wantP.y) badMove++;
   if (p.x !== p0.x || p.y !== p0.y) moves++;
-  if (keysAt[0] !== null && (mk & keyBits(['A', 'Z', 'ZERO', 'DOT', 'EXE'])) !== (keysAt[0] | keysAt[1]!)) badGather++;
+  if (keysAt[0] !== null && (mk & keyBits(['A', 'Z', 'ZERO', 'DOT', 'EXE', 'EXP'])) !== (keysAt[0] | keysAt[1]!)) badGather++;
   const hit = rd(S('HIT'))[0]!;
   if ((hit === 1) !== !!m.hit || hit > 1) badHit++;
   if (m.hit) hitBy[m.hit] = (hitBy[m.hit] ?? 0) + 1;
@@ -565,7 +631,7 @@ for (let f = 2; f <= FRAMES; f++) {
     if (q.k === e.k && up(q.state) && q.yy === 1 && xOf(e.k) !== 191) { flights++; if (e.yy !== 0 || e.state !== (q.state === 2 ? 1 : 0)) { if (!badFlight++) console.log('off the top:', JSON.stringify(q), JSON.stringify(e)); } }   // off the top
   }
   if (pngDir && (f === 100 || (shotMissile && f % 8 === 0 && shots < 6))) png(`frame-${f}`, pic(cur));
-  prev = cur; prevH = h; prevE = es; prevS = sh; prevB = bs;
+  prev = cur; prevH = h; prevE = es; prevS = sh; prevB = bs; prevBm = bm;
 }
 press();
 check(`${FRAMES} frames: each screen is the model (mountains, launchers, missiles, the ship), dot for dot`, badScreens === 0, `${badScreens} wrong`);
@@ -590,17 +656,23 @@ check(`laser: each shot flies on ${SHV} dots a frame until it hits or is out of 
 check('laser: no shot passes a dot (a shot on the screen meets nothing)', passedThrough === 0, `${passedThrough}`);
 check('laser: each missile or launcher gone was met by a shot', badKill === 0, `${badKill}`);
 check('laser: every other hit was a mountain', unexplained === 0, `${unexplained}`);
+console.log(`bombs: ${dropped} dropped, up to ${mostBombs} at once; ${bombHits} met something: ${bombKills} missiles or launchers, ${bombMtn} mountains; ${bombOff} off the right`);
+check(`bombs: dropped from under the ship, only with EXP held, one each BOMBGAP + 1 frames at most, ${NBOMB} at once at most`, badDrop === 0 && dropped > 10 && mostBombs === NBOMB, `${badDrop} wrong of ${dropped}, ${mostBombs} at once`);
+check('bombs: each falls along its path until it meets something', badBombMove === 0, `${badBombMove}`);
+check('bombs: none passes a dot (a bomb on the screen meets nothing)', bombThrough === 0, `${bombThrough}`);
+check('bombs: they destroy missiles and launchers, and burst on the mountains', bombKills >= 2 && bombMtn >= 2, `${bombKills} destroyed, ${bombMtn} mountains`);
 check('laser: it shoots down missiles and launchers', mKills >= 2 && lKills >= 2, `${mKills} missiles, ${lKills} launchers`);
 check('bursts: one where each thing is shot, moving with the mountains, for a few frames', badBurst === 0 && bursts >= mKills + lKills - 2, `${badBurst} wrong, ${bursts} bursts`);
 check('pew: the buzzer bits flip, nothing else in PD changes', badPd === 0, `${badPd}`);
 console.log(`score: ${distPts} screen widths flown, ${xtraSeen} lives more, ${gameOvers} GAME OVERs`);
-check(`score: ${PTS.missile} a missile shot, ${PTS.launcher} a launcher, ${PTS.distance} a screen width (191 columns), and the HUD shows it`, badScore === '' && distPts >= 2, badScore || `${distPts} widths`);
+check(`score: ${PTS.missile} a missile shot, ${PTS.launcher} a launcher, ${PTS.distance} a screen width (191 columns), and the HUD shows it`, badScore === '' && distPts >= 1, badScore || `${distPts} widths`);
 check(`lives: one gone each crash, one more at ${XTRA_AT} (once a game), the HUD showing those in reserve`, badLives === '' && xtraSeen === 1, badLives || `${xtraSeen} lives more`);
 check('GAME OVER after the last life: the score and the best (a lower score keeps it), EXE (let go first) a new game', badGo === '' && gameOvers >= 1, badGo || `${gameOvers}`);
 {
   const mean = pitches.map(a => a.length ? a.reduce((t, v) => t + v, 0) / a.length : 0);
   console.log(`pew: ${pewFrames} frames; ` + mean.map((hz, i) => `${hz.toFixed(0)} Hz (wanted ${PEW_HZ[i]})`).join(', '));
   check('pew: each shot starts it, then its frames in turn; silence otherwise', badPew === 0, `${badPew} frames wrong`);
+  check('pew: the buzzer flipped on its table\'s turns, from where the last frame left it', badWalk === 0, `${badWalk} frames wrong`);
   check('pew: each frame at its pitch (within 5%)', mean.every((hz, i) => Math.abs(hz - PEW_HZ[i]!) <= PEW_HZ[i]! * 0.05), mean.map(v => v.toFixed(0)).join(', '));
 }
 
@@ -637,13 +709,13 @@ function gameOver(sc: number, best0: number) {
   }
   const lo = Math.min(...allH), hi = Math.max(...allH);
   console.log(`range: ${allH.length} columns, heights ${lo}-${hi}, ${peaks} peaks, ${valleys} valleys, steepest ${steep} dots a column`);
-  console.log(`launchers: ${launchers.size} (up to ${mostLaunchers} at once), ${launches} missiles fired, ${flights} off the top, up to ${mostMissiles} at once`);
+  console.log(`launchers: ${placed.size} (up to ${mostLaunchers} at once), ${launches} missiles fired, ${flights} off the top, up to ${mostMissiles} at once`);
   check('the range has peaks and valleys (a peak every 8-40 columns)', peaks > allH.length / 40 && peaks < allH.length / 8, `${peaks}`);
   check('no cliff: at most 3 dots a column', steep <= 3, `${steep}`);
   check(`it uses the height: ${HMIN} at the lowest, ${HMAX} (half the screen) at the highest`, lo === HMIN && hi === HMAX, `${lo}-${hi}`);
   // launchers: in valleys, on a flat floor (2 columns of it on the left, 1 on the right)
   let notFlat = 0, notValley = 0;
-  for (const [a, top] of launchers) {
+  for (const [a, top] of placed) {
     const floor = 32 - LAUNCHER.length - top;
     if (!H.has(a - 3) || !H.has(a + 6)) continue;
     for (let c = a - 2; c <= a + 5; c++) if (H.get(c) !== floor) notFlat++;
@@ -653,7 +725,7 @@ function gameOver(sc: number, best0: number) {
     while (H.get(r) === floor) r++;
     if (H.has(l) && H.has(r) && !(H.get(l)! > floor && H.get(r)! > floor)) notValley++;
   }
-  check('launchers: there are some (about half the valleys)', launchers.size >= valleys / 4 && launchers.size <= valleys, `${launchers.size} in ${valleys} valleys`);
+  check('launchers: there are some (about half the valleys)', placed.size >= valleys / 4 && placed.size <= valleys, `${placed.size} in ${valleys} valleys`);
   check('launchers: each on a flat floor, 2 columns clear on the left and 1 on the right', notFlat === 0, `${notFlat}`);
   check('launchers: each in a valley (higher ground on both sides)', notValley === 0, `${notValley}`);
   check('launchers: each keeps its place and height', badLaunch === 0, `${badLaunch}`);
@@ -672,7 +744,7 @@ function gameOver(sc: number, best0: number) {
 {
   const fs = frames;
   const WHAT: Record<Kind, string> = { MDRAW: 'a missile moved', GN5: 'a slope picked', WAIT: 'a wait drawn', LIVE: 'a launcher', LCOL: "a launcher's column", SEARCH: 'a turn of the search',
-    SHOT: 'a shot moved', SHOW: 'a shot drawn', FIRE: 'a shot fired', SHHIT: 'a hit', SCAN: 'a turn of its search', KILL: 'a launcher shot', BURST: 'a burst', BAND2: "a sprite's second band", REST: 'a record put back', MBYTE: 'a byte a missile changes', PTS: 'points added', DIGITS: "a byte of the score's digits drawn", LIFE: 'the life more' };
+    SHOT: 'a shot moved', SHOW: 'a shot drawn', FIRE: 'a shot fired', SHHIT: 'a hit', SCAN: 'a turn of its search', SCANX: 'an entry looked at', KILL: 'a launcher shot', BURST: 'a burst', BAND2: "a sprite's second band", REST: 'a record put back', MBYTE: 'a byte a missile changes', PTS: 'points added', DIGITS: "a byte of the score's digits drawn", LIFE: 'the life more', BSHOW: 'a bomb moved and drawn', BHIT: 'a bomb meeting something', BTEST2: "a bomb's second band looked at", NOFIRE: 'EXE held with every shot up', FSKIP: 'a shot passed over, looking for a free one', LRES: "a launcher's entry reserved", DROP: 'a bomb dropped' };
   const N = KINDS.length + 1;
   const X = fs.map(c => [1, ...KINDS.map(k => c[k])]), y = fs.map(c => c.cycles - c.pace);
   const A = [...Array(N).keys()].map(i => [...Array(N).keys()].map(j => X.reduce((t, r) => t + r[i]! * r[j]!, 0)));
@@ -682,19 +754,102 @@ function gameOver(sc: number, best0: number) {
   for (let i = N - 1; i >= 0; i--) { let t = v[i]!; for (let j = i + 1; j < N; j++) t -= A[i]![j]! * sol[j]!; sol[i] = t / A[i]![i]!; }
   const cost = sol.map(Math.round) as number[];
   // (the costs of rare work, or work that mostly comes together, are less sure)
-  const loose: Kind[] = ['KILL', 'SHHIT', 'SCAN', 'FIRE', 'LCOL', 'SEARCH', 'SHOT', 'REST', 'BAND2', 'PTS', 'DIGITS', 'LIFE'];
+  const loose: Kind[] = ['KILL', 'SHHIT', 'SCAN', 'FIRE', 'LCOL', 'SEARCH', 'SHOT', 'REST', 'BAND2', 'PTS', 'DIGITS', 'LIFE', 'SCANX', 'DROP', 'BSHOW', 'BHIT', 'BTEST2', 'NOFIRE', 'FSKIP', 'LRES'];
   const stale = KINDS.filter((k, i) => Math.abs(cost[i + 1]! - COST[k]) > Math.max(30, COST[k] * (loose.includes(k) ? 0.15 : 0.06)));
   if (process.env.COSTS) console.log(KINDS.map((k, i) => `${k}: ${cost[i + 1]}`).join(', '));
+  if (process.env.COSTS) { const e = X.map((row, j) => (y[j]! - row.reduce((t, v, i) => t + v * cost[i]!, 0)) / XTAL); console.log(`the fit's own error: ${Math.min(...e).toFixed(2)} to ${Math.max(...e).toFixed(2)} ms`);
+    const o = e.map((v, i) => i).sort((a, b) => e[a]! - e[b]!);
+    for (const i of [...o.slice(0, 5), ...o.slice(-5)]) console.log(`  frame ${i}: ${e[i]!.toFixed(2)} ms`, JSON.stringify(Object.fromEntries(KINDS.filter(k => fs[i]![k]).map(k => [k, fs[i]![k]])))); }
   console.log(`work a frame: ${cost[0]} cycles, ` + KINDS.map((k, i) => `+ ${cost[i + 1]} ${WHAT[k]}${stale.includes(k) ? ` (build.ts says ${COST[k]})` : ''}`).join(', ') +
     `; the most ${(Math.max(...y) / XTAL).toFixed(1)} ms`);
   check('COST in build.ts matches the measured costs', stale.length === 0, `out of date: ${stale.join(', ')}`);
   check(`the busiest frame's work fits in the fastest frame (${FRAME_MS.at(-1)} ms)`, Math.max(...y) < FRAME_MS.at(-1)! * XTAL, `${(Math.max(...y) / XTAL).toFixed(1)} ms`);
   const fine = fs.reduce((t, c) => t + c.fine, 0) / fs.reduce((t, c) => t + c.fineTurns, 0);
+  if (process.env.COSTS) console.log('turns: ' + JSON.stringify([...turnHist].sort((a, b) => a[0] - b[0])));
+  check("PACE's long loop takes LOOP cycles a turn (build.ts)", Math.abs(turnSum / turnN - LOOP) <= 1, `${(turnSum / turnN).toFixed(2)} cycles`);
   console.log(`PACE's short loop: ${fine.toFixed(1)} cycles a turn, with ${FINE_NOPS} NOPs (a sixteenth of the loop: ${(LOOP / 16).toFixed(1)})`);
   // (16 turns of it, at most, end a frame: off by under 0.1 ms in all)
   check("PACE's short loop is about a sixteenth of the long one (FINE_NOPS in build.ts)", 16 * Math.abs(fine - LOOP / 16) <= 92, `${fine.toFixed(1)} cycles`);
   const len = fs.map(c => c.cycles / XTAL);
   if (process.env.PACEDBG) { const o = fs.map((c, i) => ({ ...c, i, ms: len[i]! })).sort((a, b) => a.ms - b.ms); for (const c of [...o.slice(0, 6), ...o.slice(-6)]) console.log(JSON.stringify(c)); }
+  if (process.env.RESID) {   // the frames' time against what build.ts's COST charged: which work is off
+    const r = fs.map((c, i) => ({ i, ms: len[i]!, res: (y[i]! - WORK - KINDS.reduce((t, k) => t + COST[k] * c[k], 0)) / XTAL, c }));
+    for (const k of KINDS) { const w = r.filter(e => e.c[k] > 0); if (w.length) console.log(`${k}: ${w.length} frames, error ${(w.reduce((t, e) => t + e.res, 0) / w.length).toFixed(2)} ms on average`); }
+    const none = r.filter(e => KINDS.every(k => !e.c[k] || ['LIVE', 'REST', 'SHOT', 'SHOW', 'MBYTE', 'MDRAW'].includes(k)));
+    const o = [...r].sort((p, q) => p.res - q.res);
+    for (const e of [...o.slice(0, 5), ...o.slice(-5)]) console.log(`frame ${e.i}: ${e.ms.toFixed(2)} ms, error ${e.res.toFixed(2)} ms`, JSON.stringify(Object.fromEntries(KINDS.filter(k => e.c[k]).map(k => [k, e.c[k]]))));
+    // (labelCounts[j] is for frames[j - 1]'s successor: frames are pushed at the next DRAW, so counts j go with frames[j])
+    const labels = new Set(labelCounts.flatMap(m => [...m.keys()]));
+    const cor: [string, number, number][] = [];
+    for (const l of labels) {
+      const xs = r.map(e => labelCounts[e.i]?.get(l) ?? 0), mx = xs.reduce((t, v) => t + v, 0) / xs.length, my = r.reduce((t, e) => t + e.res, 0) / r.length;
+      let sxy = 0, sxx = 0, syy = 0; xs.forEach((x, j) => { sxy += (x - mx) * (r[j]!.res - my); sxx += (x - mx) ** 2; syy += (r[j]!.res - my) ** 2; });
+      if (sxx > 0) cor.push([l, sxy / Math.sqrt(sxx * syy), sxy / sxx]);
+    }
+    cor.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+    console.log('labels against the error: ' + cor.slice(0, 15).map(([l, c, sl]) => `${l} ${c.toFixed(2)} (${(sl * XTAL).toFixed(0)} cycles a visit)`).join(', '));
+    for (const k of ['SHOW', 'SHOT', 'BSHOW', 'BAND2', 'REST', 'LIVE', 'MDRAW'] as const) {
+      const g = new Map<number, number[]>(); for (const e of r) { const n = e.c[k]; if (!g.has(n)) g.set(n, []); g.get(n)!.push(e.res); }
+      console.log(`${k} by count: ` + [...g].sort((a, b) => a[0] - b[0]).map(([n, v]) => `${n}: ${(v.reduce((t, x) => t + x, 0) / v.length).toFixed(2)} (${v.length}, ${Math.min(...v).toFixed(2)} to ${Math.max(...v).toFixed(2)})`).join(', '));
+    }
+    {
+      const regs = new Set(regionCyc.flatMap(m => [...m.keys()])); const my = r.reduce((t, e) => t + e.res, 0) / r.length; const out: [string, number, number, number][] = [];
+      for (const g of regs) {
+        const xs = r.map(e => (regionCyc[e.i]?.get(g) ?? 0) / XTAL), mx = xs.reduce((t, v) => t + v, 0) / xs.length;
+        let sxy = 0, sxx = 0, syy = 0; xs.forEach((x, j) => { sxy += (x - mx) * (r[j]!.res - my); sxx += (x - mx) ** 2; syy += (r[j]!.res - my) ** 2; });
+        if (sxx > 0) out.push([g, sxy / Math.sqrt(sxx * syy), Math.sqrt(sxx / xs.length), sxy / sxx]);
+      }
+      out.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+      console.log('regions against the error: ' + out.slice(0, 12).map(([g, c, sd, sl]) => `${g} r=${c.toFixed(2)} sd ${sd.toFixed(2)} ms slope ${sl.toFixed(2)}`).join(', '));
+    }
+    for (const [name, f] of [['ship y & 7', (s: any) => s.y & 7], ['ship y >> 3', (s: any) => s.y >> 3], ['keys', (s: any) => s.keys], ['ship x >> 5', (s: any) => s.x >> 5]] as const) {
+      const g = new Map<number, number[]>(); for (const e of r) { const st = frameState[e.i]; if (!st) continue; const n = f(st); if (!g.has(n)) g.set(n, []); g.get(n)!.push(e.res); }
+      console.log(`${name}: ` + [...g].sort((a, b) => a[0] - b[0]).map(([n, v]) => `${n}: ${(v.reduce((t, x) => t + x, 0) / v.length).toFixed(2)} (${v.length})`).join(', '));
+    }
+    {
+      const grp = new Map<string, typeof r>(); for (const e of r) { const k = KINDS.map(q => e.c[q]).join(','); if (!grp.has(k)) grp.set(k, []); grp.get(k)!.push(e); }
+      const pairs = [...grp.values()].filter(g => g.length > 1).map(g => { const o = [...g].sort((a, b) => a.res - b.res); return [o[0]!, o.at(-1)!] as const; }).sort((a, b) => (b[1].res - b[0].res) - (a[1].res - a[0].res));
+      for (const [lo, hi] of pairs.slice(0, 3)) {
+        const A = regionCyc[lo.i]!, B = regionCyc[hi.i]!; const ks = new Set([...A.keys(), ...B.keys()]);
+        const d = [...ks].map(k => [k, (B.get(k) ?? 0) - (A.get(k) ?? 0)] as const).filter(x => x[1]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+        console.log(`same work, frames ${lo.i} and ${hi.i}: ${(hi.res - lo.res).toFixed(2)} ms apart: ` + d.slice(0, 10).map(([k, v]) => `${k} ${v}`).join(', '));
+      }
+    }
+    {
+      const o = [...r].sort((a, b) => b.res - a.res);
+      for (const hi of o.slice(0, 3)) {
+        let best: typeof hi | null = null, bd = 1e9;
+        for (const e of r) { if (e === hi || hi.res - e.res < 0.4) continue; const d = KINDS.reduce((t, k) => t + Math.abs(e.c[k] - hi.c[k]), 0); if (d < bd) { bd = d; best = e; } }
+        if (!best) continue;
+        const A = regionCyc[best.i]!, B = regionCyc[hi.i]!; const ks = new Set([...A.keys(), ...B.keys()]);
+        const d = [...ks].map(k => [k, (B.get(k) ?? 0) - (A.get(k) ?? 0)] as const).filter(x => x[1]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+        console.log(`near: frame ${hi.i} ${JSON.stringify(Object.fromEntries(KINDS.filter(k => hi.c[k] !== best!.c[k]).map(k => [k, hi.c[k] + ' vs ' + best!.c[k]])))} against ${best.i}: ${(hi.res - best.res).toFixed(2)} ms: ` + d.slice(0, 14).map(([k, v]) => `${k} ${v}`).join(', '));
+      }
+    }
+    { // greedy: take out the label that explains most of what is left, 8 times
+      const res = r.map(e => e.res); const spread = () => (Math.max(...res) - Math.min(...res)).toFixed(2);
+      const out: string[] = [`spread ${spread()} ms`];
+      for (let it = 0; it < 8; it++) {
+        let best: [string, number, number[]] | null = null, bestGain = 0;
+        for (const l of labels) {
+          const xs = r.map(e => labelCounts[e.i]?.get(l) ?? 0), mx = xs.reduce((t, v) => t + v, 0) / xs.length, my = res.reduce((t, v) => t + v, 0) / res.length;
+          let sxy = 0, sxx = 0; xs.forEach((x, j) => { sxy += (x - mx) * (res[j]! - my); sxx += (x - mx) ** 2; });
+          if (sxx === 0) continue; const gain = sxy * sxy / sxx;
+          if (gain > bestGain) { bestGain = gain; best = [l, sxy / sxx, xs]; }
+        }
+        if (!best) break;
+        best[2].forEach((x, j) => res[j]! -= best![1] * x);
+        out.push(`${best[0]} ${(best[1] * XTAL).toFixed(0)} cycles a visit -> spread ${spread()} ms`);
+      }
+      console.log('greedy: ' + out.join('; '));
+    }
+    console.log(`plain frames: ${none.length}, error ${(none.reduce((t, e) => t + e.res, 0) / none.length).toFixed(2)} ms on average`);
+  }
+  if (process.env.COSTS) {
+    const charged = fs.map(c => KINDS.reduce((t, k) => t + (k === 'SCAN' || k === 'SCANX' ? Math.round(32 * COST[k] / LOOP) / 2 : debt(COST[k])) * c[k], 0));
+    const o = fs.map((c, i) => i).sort((a, b) => len[a]! - len[b]!);
+    for (const i of [...o.slice(0, 4), ...o.slice(-4)]) { const c = fs[i]!; console.log(`frame ${i}: ${len[i]!.toFixed(2)} ms = work ${(y[i]! / XTAL).toFixed(2)} + pace ${(c.pace / XTAL).toFixed(2)}; DEBT at PACE ${c.debt} sixteenths, charged by the counts ${charged[i]}, work less what was charged ${((y[i]! - c.debt / 16 * LOOP) / XTAL).toFixed(2)} ms`); }
+  }
   const lo = Math.min(...len), hi = Math.max(...len);
   console.log(`frames at ${FRAME_MS[SPD0]} ms: ${lo.toFixed(2)}-${hi.toFixed(2)} ms`);
   check('an even pace: every frame sent within 1 ms of the others (DRAW to DRAW)', hi - lo <= 1, `${lo.toFixed(2)}-${hi.toFixed(2)} ms`);

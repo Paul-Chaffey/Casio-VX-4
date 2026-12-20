@@ -1,8 +1,9 @@
 ;---------------------------------------------------------------
-; SCRAMBLE.S - a Scramble-style game for the VX-4 (HD61700), step 5:
+; SCRAMBLE.S - a Scramble-style game for the VX-4 (HD61700), step 6:
 ; a mountain range that scrolls from right to left without flicker,
 ; with missile launchers in its valleys that fire missiles straight up,
-; a ship to fly over it, a laser to shoot them with, a score and lives.
+; a ship to fly over it, a laser and bombs to destroy them with, a score
+; and lives.
 ;
 ; The screen is never cleared and never drawn in two steps. Each frame
 ; every column's final bytes go straight to the LCD controller, in its
@@ -48,6 +49,12 @@
 ; launcher's dots are taken out of the rings (its missile, if one is up,
 ; flies on), a mountain just stops it.
 ;
+; EXP drops a bomb (3 x 3, 2 in flight at most). It goes forward and
+; curves down (BDX, BDY: its path, frame by frame), and is drawn as the
+; shots are. When one of its dots meets a dot in the rings, it is gone:
+; a missile or launcher there is destroyed as a shot destroys it, and on a
+; mountain it bursts.
+;
 ; The pew is played in PACE's loop: each turn may flip the buzzer bits
 ; of port PD, as a table for this frame of the pew says, so the sound
 ; costs no time and the frames stay even.
@@ -59,8 +66,8 @@
 ; more at 5000. After the last, GAME OVER with the score and the best
 ; (HISC, kept from game to game): EXE plays again, BRK leaves.
 ;
-; Keys: A up, Z down, 0 left, . right (the ship), EXE fire; right arrow
-; faster, left arrow slower; BRK back to BASIC.
+; Keys: A up, Z down, 0 left, . right (the ship), EXE fire, EXP bomb;
+; right arrow faster, left arrow slower; BRK back to BASIC.
 ;
 ; build.ts fills in @ORG@, the tables (@BANDT@, @LTAB@, @MTAB@,
 ; @SPDTAB@), numbers (@SPD0@, @NSPDM1@, @HMIN4@, @HMAX4@,
@@ -71,7 +78,10 @@
 ; @DKL@, @DBU@, the sprite tables @SPRT@, the pew's @SNDT@, the score's
 ; @DPT@, @DDG@, @DLF@, @LIVES0@, the font and texts @FONT@, @GOP0@-@GOP3@)
 ; and the keys
-; (@SAMPLE@, @KB_xxx@: their bits in $25).
+; (@SAMPLE@, @KB_xxx@: their bits in $25; @ARROWS@, @KB_LEFT@ and
+; @KB_RIGHT@: the arrows, in $11). The bombs: @NBOMB@, @BOMBGAP@,
+; @BXEND@, @BYMAXB@, @BDX0@, @BDY0@, @BAGEMAX@, @DBS@, @DBH@, @DBT@, @DFU@, @DSF@, @DLR@, @DDR@, the path
+; @BPATH@.
 ; $30 = 1 and $31 = 0 throughout, as the ROM has them; $25 gathers the
 ; keys from one KEYS to the next, so nothing else may use it.
 ;---------------------------------------------------------------
@@ -137,6 +147,7 @@ LOOP:	CAL	SCROLL
 	CAL	MOVE
 	CAL	BURSTS
 	CAL	SHOTS
+	CAL	BOMBS
 	CAL	SOUND
 	CAL	PACE		;(here, so it pays this frame's DEBT: frames go out evenly)
 	CAL	OVLON
@@ -578,6 +589,7 @@ MD2:	LD	$9,$31
 ; launcher looked after) adds its time to DEBT, and PACE waits that
 ; much less, so every frame takes as long. PACE pays it all each frame.
 ; (uses $22, $23, $28, $29)
+SDEBT:	BIDW	$27		;(32nds to sixteenths)
 DEBTADD:LDW	$28,DEBT
 	LDW	$22,($28)
 	ADW	$22,$26
@@ -635,7 +647,7 @@ BAND2:	BIU	$0
 B2:	LDW	$26,@DB2@
 	JP	DEBTADD
 
-; OVLON: the ship, the shots and the bursts into the bytes DRAW sends
+; OVLON: the ship, the shots, the bursts and the bombs into the bytes DRAW sends
 ; next. Each goes in band by band (SPR, OVB): the 8 ring bytes at START
 ; + its x (DRAW reads exactly those) are kept in a record on OVSTK, then
 ; ORed with its dots. The ship goes first, so only it is checked against
@@ -687,6 +699,20 @@ ON4:	LDW	$0,3
 	LDW	$0,FIRECD	;(BTBL ends where FIRECD starts)
 	SBCW	$14,$0
 	JR	NZ,ON3
+	LDW	$14,BOMB	;the bombs: age, x, y
+ON5:	PRE	ix,$14
+	LD	$0,(ix+&H00)
+	ANC	$0,$0
+	JR	Z,ON6
+	LD	$8,(ix+&H01)
+	LD	$9,(ix+&H02)
+	LDW	$10,BOMBYT
+	CAL	SPR
+ON6:	LDW	$0,3
+	ADW	$14,$0
+	LDW	$0,BOMBCD	;(BOMB ends where BOMBCD starts)
+	SBCW	$14,$0
+	JR	NZ,ON5
 	RTN
 
 ; SPR: a sprite with its left-hand column at x $8, its top on row $9,
@@ -871,17 +897,22 @@ SF1:	LDW	$2,MOVEK
 	SBC	$8,@SHLIM@
 	RTN	NC		;(too near the right-hand edge)
 	LDW	$14,SHOT	;a free one?
+	LD	$24,$31		;(the time looking, in sixteenths)
 SF2:	PRE	iz,$14
 	LD	$0,(iz+&H00)
 	ANC	$0,$0
 	JR	Z,FIR
+SFX:	AD	$24,@DSF@
 	LDW	$0,3
 	ADW	$14,$0
 	LDW	$0,BTBL
 	SBCW	$14,$0
 	JR	NZ,SF2
-	RTN			;all up
-FIR:	LDW	$26,@DFI@	;its time, paid back in PACE
+SFU:	LDW	$26,@DFU@	;all up (the time looking, paid back in PACE)
+	AD	$26,$24
+	JP	DEBTADD
+FIR:	LDW	$26,@DFI@	;its time (and the looking), paid back in PACE
+	AD	$26,$24
 	CAL	DEBTADD
 	PRE	iz,$14
 	ST	$30,(iz+&H00)
@@ -938,18 +969,31 @@ SHTEST:	LD	$8,(iz+&H01)	;x
 SHO:	LDW	$26,@DSO@	;nothing there: drawn (its time paid back in PACE)
 	JP	DEBTADD
 ST1:	ST	$31,(iz+&H00)	;a hit: the shot ends
+	LD	$10,5		;its box: 6 columns, 1 row
+	LD	$21,$31
+;	(falls into HITAT)
+
+; HITAT: what is in the box at x $8, row $9, $10 + 1 columns wide and $21
+; + 1 rows high (where a shot or bomb met a dot)? A missile there is
+; rubbed out, or else a launcher there is taken out of the rings (each
+; with a burst, its points, and HITK = 1), or else it was a mountain.
+; Keeps $14, $15.
+HITAT:
 SHH:	LDW	$26,@DSH@	;the time to see what it hit, paid back in PACE
 	CAL	DEBTADD
 	LDW	$2,START
 	LD	$20,($2)
-	LDW	$26,&H0000	;(the search's time, paid back in PACE)
+	LDW	$26,&H0001	;(the search's time, in 32nds of a loop, rounded:
+	LDW	$4,@DSC@	;halved in SDEBT, and paid back in PACE)
+	LDW	$16,@DSX@
 	LDW	$12,LTBL	;a missile there?
 	LD	$11,@NLT@
 	LDW	$6,5		;(an entry's size)
-SM1:	AD	$26,@DSC@
+SM1:	ADW	$26,$4
 	LD	$0,($12)
 	ANC	$0,&H06
 	JR	Z,SM2		;no missile up
+SMX:	ADW	$26,$16	;(one looked at: more time)
 	PRE	iz,$12
 	LD	$1,(iz+&H01)	;its column 1 on screen: k - START + 1
 	SB	$1,$20
@@ -960,21 +1004,26 @@ SM3:	AD	$1,$30
 	AD	$2,$30
 	SBC	$2,$8
 	JR	C,SM2
-	LD	$2,$8		;its column 1 <= x + 5?
-	AD	$2,5
+	LD	$2,$8		;its column 1 <= the box's last?
+	AD	$2,$10
 	SBC	$2,$1
 	JR	C,SM2
-	LD	$2,$9		;its rows YY - 4 to YY - 1: y + 4 - YY <= 3
-	AD	$2,4
+	LD	$2,$9		;its rows YY - 4 to YY - 1 meet the box's:
+	AD	$2,4		;y + 4 + h - 1 - YY < h + 3
+	AD	$2,$21
 	LD	$3,(iz+&H03)
 	SB	$2,$3
-	SBC	$2,4
+	LD	$3,$21
+	AD	$3,4
+	SBC	$2,$3
 	JR	C,SMF
 SM2:	ADW	$12,$6
 	SB	$11,$30
 	JR	NZ,SM1
 	JR	SL0
-SMF:	CAL	DEBTADD		;shot down: the missile at $12
+SMF:	CAL	SDEBT		;shot down: the missile at $12
+	LDW	$2,HITK
+	ST	$30,($2)
 	LD	$16,&H50	;50 points
 	LD	$17,$31
 	LD	$18,$31
@@ -1006,10 +1055,11 @@ SM6:	ST	$30,(iz+&H00)	;its launcher idle, with a new wait
 	JP	WAIT
 SL0:	LDW	$12,LTBL	;a launcher there?
 	LD	$11,@NLT@
-SL1:	AD	$26,@DSC@
+SL1:	ADW	$26,$4
 	LD	$0,($12)
 	ANC	$0,&H03
 	JR	Z,SL2		;no launcher
+SLX:	ADW	$26,$16
 	PRE	iz,$12
 	LD	$1,(iz+&H01)	;its column 0 on screen
 	SB	$1,$20
@@ -1019,20 +1069,25 @@ SL3:	LD	$2,$1		;x <= its column 4?
 	AD	$2,4
 	SBC	$2,$8
 	JR	C,SL2
-	LD	$2,$8		;its column 0 <= x + 5?
-	AD	$2,5
+	LD	$2,$8		;its column 0 <= the box's last?
+	AD	$2,$10
 	SBC	$2,$1
 	JR	C,SL2
-	LD	$2,$9		;its rows top to top + 6: y - top <= 6
+	LD	$2,$9		;its rows top to top + 6 meet the box's:
+	AD	$2,$21		;y + h - 1 - top < h + 6
 	LD	$3,(iz+&H02)
 	SB	$2,$3
-	SBC	$2,7
+	LD	$3,$21
+	AD	$3,7
+	SBC	$2,$3
 	JR	C,SLF
 SL2:	ADW	$12,$6
 	SB	$11,$30
 	JR	NZ,SL1
-	JP	DEBTADD		;a mountain: nothing more
-SLF:	CAL	DEBTADD		;shot: the launcher at $12
+	JP	SDEBT		;a mountain: nothing more
+SLF:	CAL	SDEBT		;shot: the launcher at $12
+	LDW	$2,HITK
+	ST	$30,($2)
 	PRE	iz,$12
 	LD	$1,(iz+&H01)	;a burst on it
 	SB	$1,$20
@@ -1220,6 +1275,173 @@ PUTS:	LD	$4,($26)
 	JR	PUTS
 
 ;---------------------------------------------------------------
+; BOMBS: each bomb (BOMB: age, x, y) moves on along its path (BDX, BDY
+; at its age); past BXEND it is gone, else BTEST. Then EXP, gathered last
+; frame (MOVEK), drops one from under the ship, if one is free and
+; BOMBGAP frames have gone since the last.
+;---------------------------------------------------------------
+BOMBS:	LDW	$14,BOMB
+BM1:	PRE	iz,$14
+	LD	$0,(iz+&H00)
+	ANC	$0,$0
+	JR	Z,BMN
+	LD	$0,(iz+&H00)	;its path at its age (its time: in BTEST, below)
+	LD	$2,$0
+	LD	$3,$31
+	LDW	$4,BDX
+	ADW	$4,$2
+	LD	$6,($4)
+	LDW	$4,BDY
+	ADW	$4,$2
+	LD	$7,($4)
+	SBC	$0,@BAGEMAX@	;(older: the last step again)
+	JR	NC,BM2
+	AD	$0,$30
+	ST	$0,(iz+&H00)
+BM2:	LD	$8,(iz+&H01)
+	AD	$8,$6
+	ST	$8,(iz+&H01)
+	SBC	$8,@BXEND@
+	JR	C,BM3
+	ST	$31,(iz+&H00)	;off to the right: gone
+	LDW	$26,@DBH@	;(its time, about a hit's: paid back in PACE)
+	CAL	DEBTADD
+	JR	BMN
+BM3:	LD	$9,(iz+&H02)
+	AD	$9,$7
+	SBC	$9,@BYMAXB@
+	JR	C,BM4
+	LD	$9,@BYMAXB@	;(no lower: the ground is always there)
+BM4:	ST	$9,(iz+&H02)
+	CAL	BTEST
+BMN:	LDW	$0,3
+	ADW	$14,$0
+	LDW	$0,BOMBCD	;(BOMB ends where BOMBCD starts)
+	SBCW	$14,$0
+	JR	NZ,BM1
+	LDW	$2,BOMBCD	;drop one?
+	LD	$0,($2)
+	ANC	$0,$0
+	JR	Z,BF1
+	SB	$0,$30		;not yet
+	ST	$0,($2)
+	RTN
+BF1:	LDW	$2,MOVEK
+	LD	$0,($2)
+	ANC	$0,@KB_EXP@
+	RTN	Z
+	LDW	$2,SHIPX
+	LD	$8,($2)
+	AD	$8,@BDX0@	;from under the ship
+	SBC	$8,@BXEND@
+	RTN	NC		;(too near the right-hand edge)
+	LDW	$14,BOMB	;a free one?
+BF2:	PRE	iz,$14
+	LD	$0,(iz+&H00)
+	ANC	$0,$0
+	JR	Z,DRP
+	LDW	$0,3
+	ADW	$14,$0
+	LDW	$0,BOMBCD
+	SBCW	$14,$0
+	JR	NZ,BF2
+	RTN			;both down
+DRP:	LDW	$26,@DDR@	;its time, paid back in PACE
+	CAL	DEBTADD
+	PRE	iz,$14
+	ST	$30,(iz+&H00)	;age 1
+	ST	$8,(iz+&H01)
+	LDW	$2,SHIPY
+	LD	$9,($2)
+	AD	$9,@BDY0@
+	SBC	$9,@BYMAXB@
+	JR	C,DR2
+	LD	$9,@BYMAXB@
+DR2:	ST	$9,(iz+&H02)
+	LDW	$2,BOMBCD
+	LD	$0,@BOMBGAP@
+	ST	$0,($2)
+;	(falls into BTEST)
+
+; BTEST: does bomb IZ (at x $8, row $9) meet anything in the rings? Its
+; dots (BOMBYT, as OVLON draws it) against the ring bytes under it, band
+; by band. Nothing: drawn this frame. Something: it is gone, and HITAT
+; finds what it met; on a mountain, a burst. Keeps $14, $15.
+BTEST:	LD	$0,$9
+	BIU	$0
+	LD	$1,$31
+	LDW	$10,BOMBYT
+	ADW	$10,$0
+	LDW	$26,($10)	;its dots on this row
+	LDW	$28,($26)	;its first band's ring, from BB
+	LDW	$2,BB
+	ADW	$28,$2
+	LDW	$2,START
+	LD	$0,($2)
+	LD	$1,$31
+	ADW	$28,$0
+	LD	$0,$8
+	ADW	$28,$0		;the ring bytes under it
+	LDW	$0,2
+	ADW	$26,$0
+	LD	$10,($26)	;how many bands
+	ADW	$26,$30
+	PRE	ix,$28
+	LDM	$0,(ix+$31),8
+	PRE	ix,$26
+	LDM	$16,(ix+$31),8
+	ANCM	$0,$16,8
+	JR	NZ,BT1
+	SB	$10,$30
+	JR	Z,BTO		;in one band: nothing met
+BT2:	LD	$12,$26	;in two: the second looked at (its time, paid
+	LD	$13,$27		;back in PACE; DEBTADD's $26-$29 kept)
+	LD	$2,$28
+	LD	$3,$29
+	LDW	$26,@DBT@
+	CAL	DEBTADD
+	LD	$26,$12
+	LD	$27,$13
+	LD	$28,$2
+	LD	$29,$3
+	LDW	$4,384		;the next band
+	ADW	$28,$4
+	LDW	$4,8
+	ADW	$26,$4
+	PRE	ix,$28
+	LDM	$0,(ix+$31),8
+	PRE	ix,$26
+	LDM	$16,(ix+$31),8
+	ANCM	$0,$16,8
+	JR	NZ,BT1
+BTO:	LDW	$26,@DBS@	;nothing: drawn (its time, moved, looked at and
+	CAL	DEBTADD		;drawn, paid back in PACE, and its second band's)
+	LD	$0,$9
+	LDW	$10,BOMBYT
+	JP	BAND2
+BT1:	ST	$31,(iz+&H00)	;it met something: gone
+	LDW	$26,@DBH@	;(its time, moved and looked at, paid back in PACE)
+	CAL	DEBTADD
+	LDW	$2,HITK
+	ST	$31,($2)
+	LD	$10,2		;its box: 3 columns, 3 rows
+	LD	$21,2
+	CAL	HITAT
+	LDW	$2,HITK		;a missile or launcher: its burst is made
+	LD	$0,($2)
+	ANC	$0,$0
+	RTN	NZ
+BMB:	LD	$0,$8		;a mountain: a burst on the bomb
+	SB	$0,$30
+	JR	NC,BB1
+	LD	$0,$31
+BB1:	LD	$1,$9
+	SB	$1,$30
+	JR	NC,BB2
+	LD	$1,$31
+BB2:	JP	NEWBURST
+
+;---------------------------------------------------------------
 ; SOUND: the pew's table for this frame's PACE (SNDT: 0 silent, else
 ; the pew's frame 1 on), then the next frame of it
 ;---------------------------------------------------------------
@@ -1397,7 +1619,8 @@ GL1:	AD	$26,@DGL@
 	JR	NZ,GL1
 	CAL	DEBTADD
 	JR	GNP		;none: no launcher
-GL2:	CAL	DEBTADD
+GL2:	AD	$26,@DLR@	;(and reserving it)
+	CAL	DEBTADD
 	LD	$15,&H80
 	ST	$15,($12)	;reserved
 	ST	$12,(ix+&H06)	;LENT
@@ -1444,22 +1667,26 @@ RA2:	SB	$9,$30
 	RTN
 
 ;---------------------------------------------------------------
-; KEYS: BRK leaves; a press of right or left makes it faster or slower.
+; KEYS: BRK leaves; a press of right or left makes it faster or slower
+; (the arrows are read here, once a frame, into $11; the other keys are
+; gathered in $25: there are only 8 bits).
 ; The keys are looked at all through PACE's wait (SAMPLE), and $25
 ; gathers what was held, so a short press isn't missed while the frame
 ; is drawn: any press longer than the drawing (about 20 ms) counts.
 ;---------------------------------------------------------------
 KEYS:	CAL	SAMPLE		;and what is held now
-	LDW	$2,MOVEK	;the ship's keys, for MOVE
+	LDW	$2,MOVEK	;the ship's keys, for MOVE, SHOTS and BOMBS
 	ST	$25,($2)
 	ANC	$25,@KB_BRK@
 	JP	NZ,EXIT
-	LDW	$2,KLAST
-	LD	$11,($2)
-	ST	$25,($2)
-	XR	$11,&HFF
-	AN	$11,$25		;just pressed
 	LD	$25,$31		;gather afresh
+	LD	$11,$31		;the arrows, held now (they aren't gathered:
+@ARROWS@
+	LDW	$2,KLAST	;a press is longer than a frame)
+	LD	$10,($2)
+	ST	$11,($2)
+	XR	$10,&HFF
+	AN	$11,$10		;just pressed
 	LDW	$2,SPEED
 	LD	$0,($2)
 	ANC	$11,@KB_RIGHT@
@@ -1507,7 +1734,8 @@ PACE:	LDW	$2,SPEED
 	SBW	$12,$4
 	JR	C,PA0
 	JR	NZ,PAS
-PA0:	LD	$6,&H0F	;(more owed than the frame has: no wait at all)
+PA0:	LD	$6,&H0F	;(more owed than the frame has: no wait at all,
+	CAL	SAMPLE		;but the keys looked at)
 	JR	PAF
 PAS:	LDW	$2,SNDPTR	;the sound: this frame's table of flips (IZ),
 	LDW	$10,($2)	;where it is in it ($8), the port ($7)
@@ -1563,6 +1791,9 @@ TDONE:	NOP
 ; the font (build.ts): 4 bytes a glyph, digits first; the texts; the
 ; ship in reserve
 @FONT@
+; the bombs' path (build.ts): BDX, BDY: the columns and rows a bomb moves
+; at each age (1 on; the last again after that)
+@BPATH@
 BOFF:	DW	0		;each band's ring, from BB
 	DW	384
 	DW	768
@@ -1588,7 +1819,7 @@ GST:	DB	0,0,0,0,0,0	;H4, TGT4, STEP, FLAT, UP, LAUNCH
 LENT:	DB	0,0		;(GST + 6) the LTBL entry of the launcher to come
 START:	DB	0		;the left-hand column's place in BUF (0-191)
 SPEED:	DB	0		;0 (slowest) to NSPD - 1
-KLAST:	DB	0		;the keys held last frame (as $25)
+KLAST:	DB	0		;the arrows held last frame (as $11 in KEYS)
 DEBT:	DB	0,0		;PACE's loops owed, in sixteenths (DEBTADD)
 SHIPX:	DB	0		;the ship's left-hand column on the screen (0-XMAX)
 SHIPY:	DB	0		;its top row (0-YMAX)
@@ -1607,6 +1838,9 @@ SHOT:	DS	@SHOTSZ@	;(INIT clears SHOT to SNDT) the shots: state, x, y
 BTBL:	DS	@BTBLSZ@	;the bursts: frames left, x, y
 FIRECD:	DB	0		;frames before the next shot may go
 SNDT:	DB	0		;the pew's next frame (0: none)
+BOMB:	DS	@BOMBSZ@	;(INIT clears it and BOMBCD too) the bombs: age, x, y
+BOMBCD:	DB	0		;frames before the next bomb may drop
+HITK:	DB	0		;1: HITAT destroyed a missile or launcher
 SCORE:	DB	0,0,0		;BCD, the low byte first
 HISC:	DB	0,0,0		;the best (kept from game to game)
 LIVES:	DB	0		;the ship flying and those in reserve

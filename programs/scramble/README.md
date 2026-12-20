@@ -1,19 +1,22 @@
-# SCRAMBLE: the landscape, launchers, missiles, the ship, its laser, a score and lives
+# SCRAMBLE: the landscape, launchers, missiles, the ship, its laser and bombs, a score and lives
 
 The start of a Scramble-style game for the VX-4, in HD61700 machine code. So
 far it has the landscape: a mountain range that scrolls from right to left,
 one dot a frame, without flicker. Missile launchers stand in its valleys and
 fire missiles straight up. You fly the ship over it all and shoot them
-with its laser, to a pew from the buzzer; touch anything and you crash.
+with its laser, to a pew from the buzzer, or bomb them; touch anything and
+you crash.
 The score is at the top right and your ships in reserve at the top left.
 You have 3 lives, and get one more at 5000 points.
 
 ![The ship firing over the mountains, with the score (5090) at the top right and three ships in reserve at the top left: a launcher it has just shot is a burst, and a missile climbs on the left](screens/score.png)
 
+![Two bombs falling from the ship, one just dropped under it and one near the ground on the left, with three laser shots in flight and a missile climbing](screens/bombs.png)
+
 ![GAME OVER: the score, the best score, and EXE to play again or BRK to quit](screens/game-over.png)
 
 The pictures are the LCD controller's own memory in the emulator, taken by
-`test.ts --png`. (The best score in the second is one the test set.)
+`test.ts --png`. (The best score in the last is one the test set.)
 
 ## Keys
 
@@ -24,13 +27,16 @@ The pictures are the LCD controller's own memory in the emulator, taken by
 | 0 | Ship left |
 | . | Ship right |
 | EXE | Fire (and, after GAME OVER, play again) |
+| EXP | Drop a bomb |
 | → | Faster |
 | ← | Slower |
 | BRK | Back to BASIC |
 
 The ship moves a dot a frame while its key is held, and two keys at once
 (A and ., say) move it on a slant. Holding EXE fires a shot every 4
-frames, as long as fewer than 3 are in flight.
+frames, as long as fewer than 3 are in flight. Holding EXP drops a bomb
+every 5 frames, as long as fewer than 2 are falling. The arrows are read
+once a frame (the other keys all through the wait before it).
 
 There are four speeds, a frame each 100, 80, 67 or 56 ms. At one dot a
 frame that is 10 to 18 dots a second. It starts at the fastest, 56 ms (a
@@ -67,6 +73,14 @@ launcher shot down) takes up to 55 ms of work.
   it has already fired flies on. Either leaves a burst (5 × 5 dots) for 4
   frames, moving with the mountains. A shot that meets a mountain just
   stops.
+- **The bombs** (3 × 3 dots) drop from under the ship and loop down: first
+  forward, 2 dots a frame on the screen, then curving down until they fall
+  straight, 2 dots a frame. Up to 2 are falling at once. A bomb that meets
+  a missile or a launcher destroys it, just as a shot does (the same
+  points, the same burst); one that meets a mountain bursts there. One
+  that reaches the right-hand edge is gone. The path is `BOMB_PATH` in
+  `build.ts`: a step a frame, the last repeated (the build checks that no
+  step jumps over a dot).
 - **The pew** is a falling tone, 900 Hz down to 400 Hz over 6 frames, as
   each shot is fired.
 - **The score** is 6 digits at the top right: 50 for a missile shot down,
@@ -123,8 +137,8 @@ that ever reaches the LCD:
   slow response that shows as shimmer.
 - **Frames go out at an even pace.** Some frames have more to do than
   others: moving missiles, starting a new slope, looking after the
-  launchers on screen, moving and drawing shots and bursts, finding what a
-  shot hit. Each of those jobs adds its time to a debt, and the
+  launchers on screen, moving and drawing shots, bombs and bursts, finding
+  what they hit. Each of those jobs adds its time to a debt, and the
   wait before the frame is sent is that much shorter. So every frame is sent
   at the same interval, within 1 ms, however busy it was.
 
@@ -169,7 +183,9 @@ flicker; the arrows are there to find the speed that looks best.
   rings only ever hold the landscape, and the missiles' XOR stays exact.
 - **A shot** is tested against the rings each frame over the columns it
   has just crossed. If anything is there, `LTBL` is searched for the
-  missile or launcher it met (nothing found: a mountain). A launcher shot
+  missile or launcher it met (nothing found: a mountain). **A bomb** is
+  tested the same way, its 3 × 3 dots `ANCM`ed with the ring bytes under it
+  (in 1 or 2 bands), and `LTBL` searched with its box. A launcher shot
   down has its dots ANDed out of its 5 columns in the rings, both copies.
 - **The score** is kept in BCD (3 bytes, 6 digits), added with the CPU's
   decimal add (`ADBM`). Only the pairs of digits that change are drawn
@@ -184,6 +200,8 @@ flicker; the arrows are there to find the speed that looks best.
   The ROM's own idle state of PD is put back on BRK.
 - **The keys** are read all through the wait before each frame is sent,
   and gathered up, so a short press isn't lost while a frame is being drawn.
+  (The gathering has 8 bits, so the arrows, which step the speed, are read
+  just once a frame.)
   Each keyboard line is read once, masked and shifted to its own bits, with
   no jumps, so reading the keys takes as long whatever is held (else the
   frames would be longer with a key down).
@@ -196,20 +214,22 @@ These are the emulator's figures, at 921 kHz:
 
 | | Cycles | ms |
 |---|---|---|
-| A frame with nothing extra to do (the ship and the HUD included) | 21,940 | 23.8 |
-| + a missile moved | 1,162 | 1.3 |
-| + a new slope picked | 1,879 | 2.0 |
-| + a launcher on screen | 323 | 0.35 |
-| + a shot in flight (moved, tested, drawn and put back) | about 2,250 | 2.4 |
-| + a burst | about 1,640 | 1.8 |
-| + a launcher shot down | 3,487 | 3.8 |
-| + points scored (and 310 for each pair of digits drawn) | 972 | 1.1 |
-| the busiest frame seen (7 missiles up, two hits) | | just under 56 |
+| A frame with nothing extra to do (the ship and the HUD included) | 22,510 | 24.4 |
+| + a missile moved | 1,155 | 1.3 |
+| + a new slope picked | 1,836 | 2.0 |
+| + a launcher on screen | 320 | 0.35 |
+| + a shot in flight (moved, tested, drawn and put back) | about 2,100 | 2.3 |
+| + a bomb falling (moved, tested, drawn and put back) | about 2,400 | 2.6 |
+| + a burst | about 1,700 | 1.8 |
+| + a launcher shot down | 3,433 | 3.7 |
+| + points scored (and 567 for each pair of digits drawn) | 454 | 0.5 |
+| the busiest frame seen | | 54.1 |
 
 The fastest speed is 56 ms, so that even the busiest frame fits and the
 pace stays even. (A frame with more to do than that would be sent a little
 late, with no wait at all before it: a short stutter, not flicker.) The wait loop is paid down to a sixteenth
-of a turn (27 cycles), so frames are sent within about 1 ms of each other.
+of a turn (21 cycles), so frames are sent within about 1 ms of each other
+(0.7 ms in `test.ts`).
 
 ## Installing
 
@@ -224,9 +244,9 @@ choose `programs/scramble`, select `SCRAMBLE.BIN` and click **Load selected**.
 
 **From the command line:** `python3 programs/scramble/install.py`.
 
-P7 then holds the launcher, `1 REM SCRAMBLE` and `10 MODE110(51152)`. Start
-it with **S then 7** from CAL mode. The program and its buffers take 9.0 KB
-(&HC7D0–&HEBF4). Installing it again clears the best score.
+P7 then holds the launcher, `1 REM SCRAMBLE` and `10 MODE110(49888)`. Start
+it with **S then 7** from CAL mode. The program and its buffers take 10.3 KB
+(&HC2E0–&HEBFA). Installing it again clears the best score.
 
 ## Building and testing
 
@@ -235,24 +255,26 @@ next to this repository, or named in `$FX870P_EMU`.
 
 ```sh
 bun build.ts      # SCRAMBLE.BIN, SCRAMBLE.json (the package), SCRAMBLE.LST
-bun test.ts       # 71 checks, about 10 minutes (--png DIR for pictures)
-bun romtest.ts    # started from BASIC on the real ROM: S 7, the HUD, A, EXE, BRK, S 7 again
+bun test.ts       # 77 checks, about 10 minutes (--png DIR for pictures)
+bun romtest.ts    # started from BASIC on the real ROM: S 7, the HUD, A, EXE, EXP, BRK, S 7 again
 ```
 
 `build.ts` fills in the tables (the band bytes for each height, the
 launcher's dots for each floor height, the missile's dots for each row, the
-ship's, a shot's and a burst's for each row, the pew's tables, the font, the
+ship's, a shot's, a bomb's and a burst's for each row, the bomb's path, the pew's tables, the font, the
 GAME OVER texts and the HUD's part of the sending), the key reading (from the emulator's key matrix), the
 frame times and the debts. These come from figures `test.ts` measures:
 `WORK` (a frame with nothing extra to do), `LOOP` (one turn of the wait
 loop), `FINE_NOPS` (the short loop, a sixteenth of it) and `COST` (each
 extra job). `test.ts` fails if any of them is out of date, and prints the
-right ones. When the code changes, copy them into `build.ts`.
+right ones. When the code changes, copy them into `build.ts`. (`COSTS=1`
+prints the fit, and `RESID=1` shows which work the costs miss, by label and
+by stretch of code.)
 
 `test.ts` flies the ship with an autopilot all through its 600 frames: in
-the sky, following the ground, or down into the mountains, holding EXE most
-of the time, so it shoots missiles and launchers and crashes a few times,
-losing all its lives once. It checks:
+the sky, following the ground, or down into the mountains, holding EXE or
+EXP most of the time, so it shoots and bombs missiles and launchers and
+crashes a few times, losing all its lives a few times. It checks:
 - that it decodes the LCD controller's memory the way the ROM's DOTDS fills
   it;
 - every frame: the screen matches its model (the mountains from the heights,
@@ -274,7 +296,11 @@ losing all its lives once. It checks:
   frames at most, 3 at once at most; each moving 5 dots a frame and never
   passing through anything; each hit removing exactly the missile or
   launcher it met (or stopping at a mountain), with a burst where it was;
-- the pew: started by each shot, its 6 pitches in order, each within 5%,
+- the bombs: dropped from under the ship only with EXP held, one each 5
+  frames at most, 2 at once at most; each following its path and never
+  passing through anything; each that meets something gone, destroying the
+  missile or launcher it met, or else bursting on a mountain;
+- the pew: started by each shot, the buzzer flipped on its table's turns, its 6 pitches in order, each within 5%,
   and PD left as it was found;
 - the score: every change explained by what was shot and the distance
   flown; a life gone each crash and one more at 5000 (the test sets the
@@ -293,7 +319,6 @@ losing all its lives once. It checks:
 
 ## Not yet tried
 
-The score, lives and GAME OVER haven't run on the VX-4 yet (the steps
-before them have). The timings are the emulator's (the CPU at 921 kHz), and the pew's
+The bombs haven't run on the VX-4 yet (the steps before them have). The timings are the emulator's (the CPU at 921 kHz), and the pew's
 pitches are worked out from them; how loud the piezo is, and how the
 pitches sound, are still to hear.

@@ -1,4 +1,4 @@
-// build.ts - build SCRAMBLE (the scrolling mountains, launchers, missiles, the ship, the score) for the VX-4:
+// build.ts - build SCRAMBLE (the scrolling mountains, launchers, missiles, the ship, its laser and bombs, the score) for the VX-4:
 // fill in SCRAMBLE.S's tables, assemble it just under the monitor and write the
 // package the GUI installs.
 //
@@ -79,6 +79,25 @@ export const BURST = [
 ];
 export const NBURST = 3, BURSTN = 4;
 export const BXLIM = 191 - 8 + 1, BYLIM = 32 - BURST.length + 1;   // (8 columns are drawn: the last must be on screen)
+// ── The bombs ────────────────────────────────────────────────────────────────
+/** A bomb, 3 x 3, dropped (EXP) from under the ship: its top left starts
+ *  BDX0 columns right of the ship's and BDY0 rows down. At most NBOMB fall
+ *  at once, one each BOMBGAP + 1 frames while EXP is held. */
+export const BOMB = [
+  '##.',
+  '###',
+  '##.',
+];
+export const NBOMB = 2, BOMBGAP = 4, BDX0 = 2, BDY0 = 4;
+/** Its path: the columns and rows it moves on the screen in each frame of
+ *  its fall (the ground moves a column left a frame, so 0 columns is still
+ *  going forward over it); after the last, the last again. It must move
+ *  less than its size a frame (2 dots), or it could jump over a dot. */
+export const BOMB_PATH: [number, number][] = [[2, 0], [2, 1], [2, 1], [1, 1], [1, 1], [1, 2], [1, 2], [0, 2]];
+if (BOMB_PATH.some(([dx, dy]) => dx > BOMB[0]!.length - 1 || dy > BOMB.length - 1 || dx < 0 || dy < 0)) throw new Error('a bomb could jump over a dot');
+/** It is gone at x BXEND (8 columns are drawn: the last must be on screen),
+ *  and goes no lower than row BYMAXB (the ground is always under it). */
+export const BXEND = 191 - 8 + 1, BYMAXB = 32 - BOMB.length;
 /** The pew: the buzzer's pitch in each of its frames, in Hz. Played by
  *  PACE's loop, which can flip the buzzer once a turn, so the highest is
  *  half a turn's rate. */
@@ -168,8 +187,8 @@ export function bandByte(b: number, h: number): number {
 // A frame's work (WORK: SCROLL, MISS, DRAW, KEYS, with nothing extra to do),
 // then PACE's loop. test.ts measures both and fails if these are out of date.
 export const XTAL = 921;            // kHz, as the emulator runs the VX-4
-export const WORK = 21_940;         // cycles: a frame with nothing extra (SCROLL, MISS, DRAW, KEYS, PACE's own)
-export const LOOP = 471;            // cycles for one turn of PACE's loop (SAMPLE included)
+export const WORK = 22_510;         // cycles: a frame with nothing extra (SCROLL, MISS, DRAW, KEYS, PACE's own)
+export const LOOP = 339;            // cycles for one turn of PACE's loop (SAMPLE included)
 /** Frame times in ms, slowest first; SPD0 is the one it starts at. */
 export const FRAME_MS = [100, 80, 67, 56];
 export const SPD0 = 3;
@@ -182,18 +201,25 @@ export const loops = (ms: number) => Math.max(1, Math.round((ms * XTAL - WORK) /
 // (SHOT, at SHL), a shot drawn and put back (SHOW, at SHO), one fired
 // (FIRE, at FIR), what a shot hit found (SHHIT, at SHH), a launcher taken
 // out (KILL, at KIL), a burst moved, drawn and put back (BURST, at BUR and
-// BURN), a turn of the search for what a shot hit (SCAN, at SM1 and SL1),
+// BURN), a turn of the search for what a shot hit (SCAN, at SM1 and SL1;
+// SCANX more for an entry looked at, at SMX and SLX),
 // a sprite's second band drawn and put back (BAND2, at B2: the ship's and
 // the bursts', when their rows are in two bands), a record put back after
 // DRAW (REST, at ORS: it is paid for in the next frame's PACE, as it is in
 // that frame's time; SHOW, BURST and BAND2 are only the drawing), a byte
 // of the rings a missile changes (MBYTE, at MB0), points added (PTS, at
 // ADDPTS), a byte of the score's digits drawn (DIGITS, at PUT2), the life
-// more at 5000 (LIFE, at LIF).
+// more at 5000 (LIFE, at LIF), a bomb moved, looked at, drawn and put back
+// (BSHOW, at BTO), one moved and meeting something (BHIT, at BT1: more
+// than SHHIT), one in two bands looked at in the second (BTEST2, at BT2), one
+// dropped (DROP, at DRP), EXE held with every shot up (NOFIRE, at SFU), a
+// shot passed over looking for a free one (FSKIP, at SFX), a launcher's
+// entry reserved by GEN (LRES, at GL2).
+// (SCAN and SCANX are charged in 32nds of a loop, the rest in sixteenths.)
 // test.ts measures them too.
-export const COST = { MDRAW: 1162, GN5: 1879, WAIT: 881, LIVE: 323, LCOL: 333, SEARCH: 118,
-  SHOT: 207, SHOW: 1668, FIRE: 453, SHHIT: 1342, SCAN: 96, KILL: 3479, BURST: 1268, BAND2: 676, REST: 369, MBYTE: 85,
-  PTS: 977, DIGITS: 310, LIFE: 2274 };
+export const COST = { MDRAW: 1155, GN5: 1836, WAIT: 836, LIVE: 320, LCOL: 391, SEARCH: 80, 
+  SHOT: 211, SHOW: 1526, FIRE: 578, SHHIT: 1406, SCAN: 79, SCANX: 165, KILL: 3433, BURST: 1333, BAND2: 699, REST: 380, MBYTE: 91, 
+  PTS: 454, DIGITS: 567, LIFE: 2696, BSHOW: 2032, BHIT: 619, BTEST2: 485, DROP: 161, NOFIRE: 320, FSKIP: 119, LRES: 380 };
 export const debt = (cycles: number) => Math.round(16 * cycles / LOOP);   // in sixteenths of a loop
 /** Which of 32 turns of PACE's loop flip the buzzer, for a pitch of hz:
  *  as evenly spread as they can be. */
@@ -204,10 +230,10 @@ export function pewFlips(hz: number): boolean[] {
 }
 /** PACE's last, short loop: NOPs to make a turn of it a sixteenth of LOOP
  *  (test.ts measures it as FINE). */
-export const FINE_NOPS = 1;
+export const FINE_NOPS = 0;
 
 // ── The keys, from the emulator's own tables ─────────────────────────────────
-export const CALCKEY: Record<string, number> = { BRK: 67, LEFT: 10, RIGHT: 11, A: 14, Z: 35, ZERO: 78, DOT: 79, EXE: 81 };
+export const CALCKEY: Record<string, number> = { BRK: 67, LEFT: 10, RIGHT: 11, A: 14, Z: 35, ZERO: 78, DOT: 79, EXP: 80, EXE: 81 };
 /** The key's line (for IA) and its bits in KY. */
 export async function keyBits(name: string): Promise<{ line: number; ky: number }> {
   const kb = await import(`${emuDir}/src/emulator/keyboard.ts`);
@@ -220,12 +246,13 @@ export async function keyBits(name: string): Promise<{ line: number; ky: number 
 }
 
 /** SAMPLE: each key line read once (its keys' bits masked), shifted right
- *  until its bits are clear of the other lines', and ORed into $25. KEYBIT:
- *  each key's bit in $25 (and in MOVEK). */
-async function keyPlan() {
+ *  until its bits are clear of the other lines', and ORed into $25 (or,
+ *  for the arrows, into $11). KEYBIT: each key's bit in $25 (and in MOVEK),
+ *  or the arrows' in $11. */
+async function keyPlan(names: string[], to: string) {
   // a group: the keys of one line in one byte of KY ($0: the low, $1: the high)
   const groups = new Map<string, { line: number; reg: string; keys: { name: string; ky: number }[] }>();
-  for (const name of ['RIGHT', 'LEFT', 'BRK', 'A', 'Z', 'ZERO', 'DOT', 'EXE']) {
+  for (const name of names) {
     const { line, ky: k16 } = await keyBits(name);
     const [reg, ky] = k16 & 0xff ? ['$0', k16 & 0xff] : ['$1', k16 >> 8];
     const g = groups.get(`${line}${reg}`) ?? { line, reg, keys: [] };
@@ -242,13 +269,16 @@ async function keyPlan() {
     used |= m >> sh;
     for (const k of g.keys) bit[k.name] = k.ky >> sh;
     part.set(g.line, [...(part.get(g.line) ?? []), `\tAN\t${g.reg},&H${m.toString(16)}\t;${g.keys.map(k => k.name).join(', ')}`,
-      ...Array(sh).fill(`\tBID\t${g.reg}`), `\tOR\t$25,${g.reg}`]);
+      ...Array(sh).fill(`\tBID\t${g.reg}`), `\tOR\t${to},${g.reg}`]);
   }
   const code = [...part].flatMap(([line, lines]) => [`\tPST\tia,&H${line.toString(16)}`, '\tGRE\tky,$0', ...lines]);
   return { bit, code: code.join('\n') };
 }
-const plan = await keyPlan();
-export const KEYBIT = plan.bit;
+// gathered all through the frame: the ship's keys, EXE, EXP, BRK; read once
+// a frame (in KEYS): the arrows
+const plan = await keyPlan(['BRK', 'A', 'Z', 'ZERO', 'DOT', 'EXE', 'EXP'], '$25');
+const arrows = await keyPlan(['RIGHT', 'LEFT'], '$11');
+export const KEYBIT = { ...plan.bit, ...arrows.bit };
 
 // ── The source ───────────────────────────────────────────────────────────────
 const hex = (b: number) => `&H${b.toString(16).toUpperCase().padStart(2, '0')}`;
@@ -263,13 +293,13 @@ async function source(): Promise<string> {
     ltab.push(`${h ? '' : `LTAB${j}:`}\tDB\t${bandsOf(launcherCol(j, h)).map(hex).join(',')}\t;column ${j}, floor ${h}`);
   const mtab = ['MTAB:'];
   for (let yy = 0; yy < 32; yy++) mtab.push(`\tDB\t${bandsOf(missileCol(yy)).map(hex).join(',')}\t;YY ${yy}`);
-  src = src.replace(/^@SAMPLE@$/m, plan.code);
+  src = src.replace(/^@SAMPLE@$/m, plan.code).replace(/^@ARROWS@$/m, arrows.code);
   for (const [k, b] of Object.entries(KEYBIT)) src = src.replaceAll(`@KB_${k}@`, `&H${b.toString(16).toUpperCase()}`);
   // the sprites: for each row its top can be on, NAMERy: its first band's
   // ring (from BB), how many bands it is in, then its 8 bytes in that band
   // and its 8 in the next
   const sprt: string[] = [];
-  for (const [name, pic] of [['SHIP', SHIP], ['SHOT', SHOT], ['BURST', BURST]] as const) {
+  for (const [name, pic] of [['SHIP', SHIP], ['SHOT', SHOT], ['BURST', BURST], ['BOMB', BOMB]] as const) {
     const ys = 33 - pic.length;
     sprt.push(`${name}YT:\tDW\t${name}R0`, ...Array.from({ length: ys - 1 }, (_, y) => `\tDW\t${name}R${y + 1}`));
     for (let y = 0; y < ys; y++) {
@@ -297,6 +327,7 @@ async function source(): Promise<string> {
   GOTEXT.forEach((t, i) => font.push(`GOT${i}:\tDB\t${[...t].map(ch => { const g = GLYPHS.indexOf(ch); if (g < 0) throw new Error(`no glyph for ${ch}`); return String(g); }).join(',')},&HFF\t;${t}`));
   font.push(`ICON:\tDB\t${Array.from({ length: ICON_W }, (_, c) => hex(glyphByte(ICON, c))).join(',')}`);
   src = src.replace(/^@FONT@$/m, font.join('\n'));
+  src = src.replace(/^@BPATH@$/m, [`BDX:\tDB\t0,${BOMB_PATH.map(p => p[0]).join(',')}`, `BDY:\tDB\t0,${BOMB_PATH.map(p => p[1]).join(',')}`].join('\n'));
   GOTEXT.forEach((_, i) => { src = src.replaceAll(`@GOP${i}@`, String(384 * i + goX(i))); });
   // the pew: for each of its frames, which of 32 turns of PACE's loop flip the buzzer
   const sndt = ['SNDP:\tDW\tSNDQ', ...PEW_HZ.map((_, i) => `\tDW\tSNDT${i + 1}`), 'SNDQ:\tDB\t' + Array(32).fill('0').join(',')];
@@ -315,10 +346,13 @@ async function source(): Promise<string> {
     .replaceAll('@NSHOT@', String(NSHOT)).replaceAll('@SHV@', String(SHV)).replaceAll('@SHLIM@', String(SHLIM)).replaceAll('@SHDY@', String(SHDY))
     .replaceAll('@FIREGAP@', String(FIREGAP)).replaceAll('@NBURST@', String(NBURST)).replaceAll('@BURSTN@', String(BURSTN))
     .replaceAll('@BXLIM@', String(BXLIM)).replaceAll('@BYLIM@', String(BYLIM)).replaceAll('@NPEW1@', String(PEW_HZ.length + 1))
-    .replaceAll('@SHOTSZ@', String(3 * NSHOT)).replaceAll('@BTBLSZ@', String(3 * NBURST)).replaceAll('@CLRN@', String(3 * NSHOT + 3 * NBURST + 2))
-    .replaceAll('@OVSZ@', String(10 * 2 * (1 + NSHOT + NBURST)))
+    .replaceAll('@SHOTSZ@', String(3 * NSHOT)).replaceAll('@BTBLSZ@', String(3 * NBURST)).replaceAll('@CLRN@', String(3 * NSHOT + 3 * NBURST + 2 + 3 * NBOMB + 1))
+    .replaceAll('@OVSZ@', String(10 * 2 * (1 + NSHOT + NBURST + NBOMB)))
+    .replaceAll('@NBOMB@', String(NBOMB)).replaceAll('@BOMBSZ@', String(3 * NBOMB)).replaceAll('@BOMBGAP@', String(BOMBGAP))
+    .replaceAll('@BXEND@', String(BXEND)).replaceAll('@BYMAXB@', String(BYMAXB)).replaceAll('@BDX0@', String(BDX0)).replaceAll('@BDY0@', String(BDY0))
+    .replaceAll('@BAGEMAX@', String(BOMB_PATH.length)).replaceAll('@DBS@', String(debt(COST.BSHOW))).replaceAll('@DBH@', String(debt(COST.BHIT))).replaceAll('@DBT@', String(debt(COST.BTEST2))).replaceAll('@DFU@', String(debt(COST.NOFIRE))).replaceAll('@DSF@', String(debt(COST.FSKIP))).replaceAll('@DLR@', String(debt(COST.LRES))).replaceAll('@DDR@', String(debt(COST.DROP)))
     .replaceAll('@DSL@', String(debt(COST.SHOT))).replaceAll('@DSO@', String(debt(COST.SHOW))).replaceAll('@DFI@', String(debt(COST.FIRE)))
-    .replaceAll('@DSH@', String(debt(COST.SHHIT))).replaceAll('@DSC@', String(debt(COST.SCAN))).replaceAll('@DB2@', String(debt(COST.BAND2))).replaceAll('@DOR@', String(debt(COST.REST))).replaceAll('@DMB@', String(debt(COST.MBYTE))).replaceAll('@DKL@', String(debt(COST.KILL))).replaceAll('@DBU@', String(debt(COST.BURST)))
+    .replaceAll('@DSH@', String(debt(COST.SHHIT))).replaceAll('@DSC@', String(Math.round(32 * COST.SCAN / LOOP))).replaceAll('@DSX@', String(Math.round(32 * COST.SCANX / LOOP))).replaceAll('@DB2@', String(debt(COST.BAND2))).replaceAll('@DOR@', String(debt(COST.REST))).replaceAll('@DMB@', String(debt(COST.MBYTE))).replaceAll('@DKL@', String(debt(COST.KILL))).replaceAll('@DBU@', String(debt(COST.BURST)))
     .replaceAll('@DPT@', String(debt(COST.PTS))).replaceAll('@DDG@', String(debt(COST.DIGITS))).replaceAll('@DLF@', String(debt(COST.LIFE)))
     .replaceAll('@LIVES0@', String(LIVES0))
     .replace(/^PA2:\t@FINE@.*$/m, ['PA2:', ...Array(FINE_NOPS).fill('\tNOP')].join('\n'));
@@ -375,7 +409,7 @@ if (import.meta.main) {
   writeFileSync(resolve(here, 'SCRAMBLE.json'), JSON.stringify({
     format: 'vx4 machine code 1',
     name: 'SCRAMBLE',
-    description: 'Scramble, step 5: scrolling mountains, launchers firing missiles, the ship, its laser, a score and lives',
+    description: 'Scramble, step 6: scrolling mountains, launchers firing missiles, the ship, its laser and bombs, a score and lives',
     load: org, size: bin.length, entry: org, ramtop: org - 1,
     launcher: 'P7',
   }, null, 1) + '\n');
