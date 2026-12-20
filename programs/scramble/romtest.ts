@@ -1,0 +1,93 @@
+// romtest.ts - SCRAMBLE started as it is on the calculator: the ROM booted
+// (ALL RESET), the package put in memory as the GUI installs it (the bytes,
+// RAMTOP lowered, the launcher "1 REM SCRAMBLE / 10 MODE110(entry)" in P7),
+// then S and 7 from BASIC, a few seconds of scrolling (mountains, launchers,
+// missiles), BRK back to BASIC,
+// and S 7 again.
+//
+//   bun romtest.ts
+//
+// test.ts checks the frames in detail from a stand-in for MODE110; this
+// checks the real way in and out (as PCALC's romtest.ts does).
+
+import { build, emuDir } from './build.ts';
+
+const { bin, org, sym } = await build();
+const S = (n: string) => sym.get(n)!;
+const H = await import(`${emuDir}/tests/emu-harness.ts`);
+const def = await import(`${emuDir}/src/emulator/def.ts`);
+const lcd = await import(`${emuDir}/src/emulator/lcd.ts`);
+const { tokenize } = await import('../monitor/basic.ts');
+const MS = def.XTAL;
+
+// tokenize first: the ROM tokenizer shares the emulator's state with boot()
+const launcher = await tokenize(`1 REM SCRAMBLE\n10 MODE110(${org})\n`);
+
+const ram = (): Uint8Array => def.memdef[2].data;
+const w = (a: number) => ram()[a]! | ram()[a + 1]! << 8;
+// area i (P0-P9, then the files) gets these bytes; everything above it moves up
+function writeArea(i: number, b: Uint8Array) {
+  const r = ram(), T = 0x18a7, N = 21;
+  const ptr = Array.from({ length: N }, (_, k) => w(T + k * 2));
+  const delta = b.length - (ptr[i + 1]! - ptr[i]!);
+  r.copyWithin(ptr[i + 1]! + delta, ptr[i + 1]!, ptr[N - 1]!);
+  r.set(b, ptr[i]!);
+  for (let k = i + 1; k < N; k++) { const v = ptr[k]! + delta; r[T + k * 2] = v & 255; r[T + k * 2 + 1] = v >> 8; }
+}
+
+let failures = 0;
+function check(name: string, ok: boolean, detail = '') {
+  console.log(`${ok ? 'pass' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
+  failures += ok ? 0 : 1;
+}
+const inGame = () => def.pc >= org && def.pc < org + bin.length;
+const run = (ms: number) => H.runCycles(ms * MS);
+// the LCD controller's memory: band b, column x (0-190)
+const lcdByte = (b: number, x: number) => {
+  const m = lcd.lcdmem as Uint8Array, i = (x < 96 ? 0 : 768) + b * 192 + 2 * (x < 96 ? x : x - 96);
+  return (m[i]! << 4) | m[i + 1]!;
+};
+// every mountain dot (the heights in BUF) is lit; launchers and missiles add more
+const mountainsShow = () => {
+  const start = ram()[S('START')]!, buf = S('BUF');
+  for (let x = 0; x < 191; x++) {
+    const h = ram()[buf + start + x]!;
+    for (let b = 0; b < 4; b++) {
+      const n = Math.max(0, Math.min(8, h - 24 + 8 * b)), m = (1 << n) - 1;
+      if ((lcdByte(b, x) & m) !== m) return false;
+    }
+  }
+  return true;
+};
+const live = () => Array.from({ length: 12 }, (_, i) => ram()[S('LTBL') + 5 * i]!).filter(v => v === 1 || v === 2).length;
+
+H.boot();
+H.pressKey(1); run(5000);                          // ALL RESET
+if (def.CpuSleep) { def.cpuWakeUp(false); def.setCpuStop(false); run(3000); }
+H.pressKey(67); run(3000);                         // BRK
+ram().set(bin, org);
+ram()[0x18d1] = (org - 1) & 255; ram()[0x18d2] = (org - 1) >> 8;
+writeArea(7, launcher);
+check('installed: RAMTOP below SCRAMBLE, P7 above the programs', w(0x18d1) === org - 1 && w(0x18a7 + 2 * 21 - 2) < org - 64);
+
+H.pressKey(13); run(300); H.pressKey(63); run(1000);   // S, then 7
+check('S 7: SCRAMBLE is running', inGame(), `PC &H${def.pc.toString(16)}`);
+const s0 = ram()[S('START')]!;
+run(3000);
+const s1 = ram()[S('START')]!;
+const moved = (s1 - s0 + 192) % 192;
+check('3 s at 50 ms a frame: about 60 columns scrolled', moved >= 55 && moved <= 62, `${moved}`);
+// once a frame is sent: in KEYS itself (SAMPLE is also called from PACE,
+// after START has moved on but before DRAW)
+const sent = () => def.pc >= S('KEYS') && def.pc < S('SAMPLE');
+for (let i = 0; i < 5000 && !sent(); i++) H.runCycles(60);
+check('the LCD shows the mountains in BUF', sent() && mountainsShow());
+check('launchers on screen', live() > 0, `${live()}`);
+H.pressKey(67); run(1500);                         // BRK
+check('BRK: back in BASIC', !inGame(), `PC &H${def.pc.toString(16)}`);
+H.pressKey(13); run(300); H.pressKey(63); run(1000);   // S, then 7 again
+check('S 7 again: running', inGame(), `PC &H${def.pc.toString(16)}`);
+H.pressKey(67); run(1500);
+check('BRK: back in BASIC again', !inGame());
+console.log(failures ? `${failures} FAILED` : 'all passed');
+process.exit(failures ? 1 : 0);

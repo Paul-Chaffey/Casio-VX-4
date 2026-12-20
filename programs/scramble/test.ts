@@ -1,0 +1,420 @@
+// test.ts - SCRAMBLE (the scrolling mountains, launchers and missiles) in the
+// headless emulator.
+//
+//   bun test.ts            all the checks
+//   bun test.ts --png DIR  also pictures of the screen (PNG, 4x)
+//   TRACE=1                on a crash, the last 40 instructions
+//
+// What is checked is the LCD controller's own memory, not LEDTP: the program
+// never touches LEDTP, it talks to the controller directly. The checks:
+//  - the decoding of the controller's memory, against the ROM's DOTDS;
+//  - every frame: the screen is the model (the heights in BUF, the launchers
+//    and the missiles in LTBL), dot for dot; the heights stay between HMIN
+//    and HMAX; the mountains have moved one column left and only the
+//    right-hand column is new;
+//  - the launchers: in valleys, on flat floors, about half the valleys;
+//  - the missiles: fired only by a launcher all on screen, one at a time
+//    each, starting in the tube, a dot up a frame, only ever over sky;
+//  - flicker: from one frame to the next, after every instruction, each
+//    column's byte in each band is either what it was or what it will be
+//    (nothing is cleared first or drawn twice), changes at most once, and the
+//    display stays switched on;
+//  - the frame times, at every speed;
+//  - the keys: right faster, left slower, both stopping at the ends, BRK back
+//    to BASIC.
+
+import { writeFileSync, mkdirSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
+import { build, emuDir, bandOf, launcherCol, missileCol, LAUNCHER, MCOL, MW, MSTART, NLT, COST, HMIN, HMAX, FRAME_MS, SPD0, XTAL, WORK, LOOP, loops } from './build.ts';
+
+const args = process.argv.slice(2);
+const pngDir = args.includes('--png') ? args[args.indexOf('--png') + 1]! : '';
+
+const { bin, org, sym } = await build();
+const S = (name: string) => { const a = sym.get(name); if (a === undefined) throw new Error(`no symbol ${name}`); return a; };
+const { assemble } = await import(`${emuDir}/tools/compiler/assembler.ts`);
+const { EmulatorSession } = await import(`${emuDir}/tools/emu-debugger/session.ts`);
+const def = await import(`${emuDir}/src/emulator/def.ts`);
+const kb = await import(`${emuDir}/src/emulator/keyboard.ts`);
+const port = await import(`${emuDir}/src/emulator/port.ts`);
+const lcd = await import(`${emuDir}/src/emulator/lcd.ts`);
+
+const END = 0x3523, LEDTP = 0x123c;
+const sess = new EmulatorSession({ mode: 'snapshot' });
+sess.loadBinary(org, bin);
+const asm = (lines: [string, string][], at: number) => {
+  const out = assemble([{ mnemonic: 'ORG', operands: `&H${at.toString(16)}` }, ...lines.map(([mnemonic, operands]) => ({ mnemonic, operands }))]);
+  if (out.errors?.length) throw new Error(JSON.stringify(out.errors));
+  return new Uint8Array(out.binary);
+};
+// MODE110's start (as PCALC's test): its frame on the stack, then the entry
+const START = 0x2000, CALL = 0x2100;
+sess.loadBinary(START, asm([['PST', 'ua,&H55'], ['LD', '$0,&H0B'], ['LD', '$1,&H34'], ['LD', '$2,&H12'], ['PHSM', '$2,3'],
+  ['LDW', '$0,&H5312'], ['PHSW', '$1'], ['PST', 'ie,&H00'], ['JP', `&H${org.toString(16)}`]], START));
+sess.loadBinary(0x1895, Uint8Array.from([0xd0, 0x1c]));   // IOBF and P0, as after All Reset
+sess.loadBinary(0x18a7, Uint8Array.from([0xd0, 0x3c]));
+for (const n of [END, S('FRAME'), S('TDONE'), S('BEGUN')]) sess.addBreakpoint(n);
+
+let stopped = 0;
+/** Run until a breakpoint (one other than where it stands), or the cycles run out; the cycles run. */
+function run(cycles: number) {
+  let left = cycles;
+  const from = def.pc;
+  stopped = 0;
+  while (left > 0) {
+    const r = sess.run({ maxCycles: Math.min(left, port.SerialRate), trace: !!process.env.TRACE });
+    left -= Math.max(1, r.cyclesExecuted);
+    port.onSerialTick();
+    if (r.reason === 'breakpoint') {
+      if (r.breakpointHit === from && r.instructionsExecuted <= 1) continue;   // the one it started on
+      stopped = r.breakpointHit; return cycles - left;
+    }
+    if (r.reason !== 'max-cycles') {
+      if (process.env.TRACE) {
+        const names = [...sym.entries()].sort((a, b) => a[1] - b[1]);
+        const near = (pc: number) => { let n = ''; for (const [k, v] of names) { if (v > pc) break; n = `${k}+${pc - v}`; } return n; };
+        for (const t of sess.getTrace().slice(-40)) console.log(`  &H${t.pc.toString(16)} ${near(t.pc)} ${t.mnemonic}`);
+      }
+      throw new Error(`stopped: ${r.reason} at &H${def.pc.toString(16)}`);
+    }
+  }
+  return cycles;
+}
+const ms = (n: number) => Math.round(XTAL * n);
+let ss0 = -1;
+function enter(at: number) {
+  if (ss0 < 0) ss0 = def.ss;
+  def.setSs(ss0); def.setIe(0); def.setIb(0);
+  def.setUa(0x55); def.setDelayedUa(0x55);
+  sess.setEntry(at);
+}
+const rd = (a: number, n = 1) => sess.getMemory(a, n) as Uint8Array;
+const wr = (a: number, b: number[] | Uint8Array) => sess.loadBinary(a, Uint8Array.from(b));
+
+let failures = 0, passes = 0, shots = 0;
+function check(name: string, ok: boolean, detail = '') {
+  if (ok) { passes++; if (args.includes('-v')) console.log(`pass  ${name}`); return; }
+  failures++;
+  console.log(`FAIL  ${name}${detail ? `  (${detail})` : ''}`);
+}
+
+// ── The LCD controller's memory ──────────────────────────────────────────────
+// Two chips (banks of 768 nibbles): columns 0-95 and 96-190. In a bank, band
+// b's column c is nibbles b*192 + 2c (the high half) and 2c + 1 (the low half).
+type Bands = number[][];       // [band][column 0-190]: the 8 dots, bit 7 at the top
+function lcdBands(): Bands {
+  const m = lcd.lcdmem as Uint8Array;
+  return Array.from({ length: 4 }, (_, b) => Array.from({ length: 191 }, (_, x) => {
+    const bank = x < 96 ? 0 : 1, c = x < 96 ? x : x - 96, i = bank * 768 + b * 192 + 2 * c;
+    return (m[i]! << 4) | m[i + 1]!;
+  }));
+}
+const visible = () => (lcd.exportLcdState() as { Visible: boolean }).Visible;
+type Pic = number[][];
+const pic = (bands: Bands): Pic => Array.from({ length: 32 }, (_, y) => Array.from({ length: 191 }, (_, x) => (bands[y >> 3]![x]! >> (7 - (y & 7))) & 1));
+const show = (p: Pic) => { const out: string[] = []; for (let y = 0; y < 32; y += 2) out.push(p[y]!.map((a, x) => a && p[y + 1]![x] ? '█' : a ? '▀' : p[y + 1]![x] ? '▄' : ' ').join('')); return out.join('\n'); };
+const same = (a: Bands, b: Bands) => a.every((row, i) => row.every((v, x) => v === b[i]![x]));
+/** The 191 heights on screen: from BUF + START. */
+const heights = () => Array.from(rd(S('BUF') + rd(S('START'))[0]!, 191));
+
+// ── 1. The decoding, against the ROM's DOTDS ─────────────────────────────────
+// A pattern in LEDTP, sent by DOTDS: lcdBands() must read it back.
+{
+  const pat = Array.from({ length: 768 }, (_, i) => (i * 37 + (i >> 3) * 11) & 0xff);
+  wr(LEDTP, pat);
+  sess.loadBinary(CALL, asm([['PST', 'ua,&H55'], ['PST', 'ie,&H00'], ['LD', '$30,&H01'], ['LD', '$31,&H00'], ['JP', `&H${S('TDOTDS').toString(16)}`]], CALL));
+  enter(CALL);
+  run(ms(200));
+  check('DOTDS came back', stopped === S('TDONE'));
+  const got = lcdBands();
+  let bad = 0;
+  for (let b = 0; b < 4; b++) for (let x = 0; x < 191; x++) if (got[b]![x] !== pat[b * 192 + x]) bad++;
+  check('the LCD memory decodes as DOTDS sends LEDTP', bad === 0, `${bad} bytes differ`);
+}
+
+// ── 2. The frames ────────────────────────────────────────────────────────────
+// The model: column a (counted from the first one made) is its mountain, the
+// launchers standing on it and the missiles in it. Screen column x of frame
+// f is column f + x. Launchers are learnt from LTBL as they appear (and kept
+// after their entry is freed); missiles are the entries with one up.
+type Ent = { i: number; state: number; k: number; top: number; yy: number; wait: number };
+const entries = (): Ent[] => {
+  const t = rd(S('LTBL'), 5 * NLT);
+  return Array.from({ length: NLT }, (_, i) => ({ i, state: t[5 * i]!, k: t[5 * i + 1]!, top: t[5 * i + 2]!, yy: t[5 * i + 3]!, wait: t[5 * i + 4]! }));
+};
+const xOf = (k: number) => (k - rd(S('START'))[0]! + 192) % 192;
+const launchers = new Map<number, number>();         // its column 0 -> its top row
+const H = new Map<number, number>();                  // column -> its height
+let frameNo = 0;
+let badLaunch = 0;
+function learn() {                                     // the launchers in LTBL now
+  for (const e of entries()) if (e.state === 1 || e.state === 2) {
+    const a = frameNo + xOf(e.k);
+    if (launchers.has(a) && launchers.get(a) !== e.top) badLaunch++;
+    launchers.set(a, e.top);
+  }
+}
+function model(): { bands: Bands; overlap: number } {
+  const bands: Bands = [0, 1, 2, 3].map(() => new Array(191).fill(0));
+  const col = new Array(191).fill(0), mis = new Array(191).fill(0);
+  for (let x = 0; x < 191; x++) {
+    const a = frameNo + x;
+    let m = 0;
+    for (let n = 0; n < H.get(a)!; n++) m |= 1 << n;                    // the mountain: the bottom h dots (bit 0: row 31)
+    for (let j = 0; j < 5; j++) if (launchers.has(a - j)) m |= launcherCol(j, 32 - LAUNCHER.length - launchers.get(a - j)!);
+    col[x] = m >>> 0;
+  }
+  for (const e of entries()) if (e.state === 2) {
+    const x0 = xOf(e.k) + MCOL;
+    for (let c = 0; c < MW; c++) if (x0 + c < 191) mis[x0 + c] |= missileCol(e.yy);
+  }
+  let overlap = 0;
+  for (let x = 0; x < 191; x++) {
+    if ((col[x] & mis[x]) !== 0) overlap++;
+    const m = (col[x] | mis[x]) >>> 0;
+    for (let b = 0; b < 4; b++) bands[b]![x] = bandOf(m, b);
+  }
+  return { bands, overlap };
+}
+// Start as MODE110 does, with something else on the screen (DOTDS's pattern),
+// up to the end of INIT: the first screenful is columns 0-190.
+enter(START);
+run(ms(1000));
+check('INIT is done', stopped === S('BEGUN'));
+heights().forEach((h, x) => H.set(x, h));
+learn();
+run(ms(1000));
+check('the first frame comes', stopped === S('FRAME'));
+frameNo = 1;
+H.set(frameNo + 190, heights()[190]!);
+learn();
+let prev = lcdBands();
+{
+  const m = model();
+  check('frame 1: the screen is the model', same(prev, m.bands), `\n${show(pic(prev))}\n want:\n${show(pic(m.bands))}`);
+}
+check('it runs with the display on', visible());
+if (pngDir) png('frame-1', pic(prev));
+
+const FRAMES = 600;
+type Count = { cycles: number; pace: number; MDRAW: number; GN5: number; WAIT: number; LIVE: number; LCOL: number; SEARCH: number };
+const frames: Count[] = [];
+let worstChanges = 0, between = 0, blank = 0, badScreens = 0, badScroll = 0, outOfRange = 0, overlaps = 0;
+let launches = 0, flights = 0, badFlight = 0, earlyFire = 0, twice = 0, mostLaunchers = 0, mostMissiles = 0;
+let shotMissile = false;
+let prevH = heights();
+let prevE = entries();
+for (let f = 2; f <= FRAMES; f++) {
+  // step by step to the next frame, the LCD looked at after every instruction
+  const changes = Array.from({ length: 4 }, () => new Array(191).fill(0));
+  let last = prev, n = 0;
+  const startPc = def.pc;
+  const cnt = { cycles: 0, pace: 0, MDRAW: 0, GN5: 0, WAIT: 0, LIVE: 0, LCOL: 0, SEARCH: 0 };
+  let inPace = false;
+  for (;;) {
+    const pc = def.pc;
+    if (pc === S('PA1')) inPace = true;
+    if (pc === S('DRAW')) inPace = false;
+    if (pc === S('MDRAW')) cnt.MDRAW++;
+    if (pc === S('GN5')) cnt.GN5++;
+    if (pc === S('WAIT')) cnt.WAIT++;
+    if (pc === S('MSL')) cnt.LIVE++;
+    if (pc === S('PUL')) cnt.LCOL++;
+    if (pc === S('GL1')) cnt.SEARCH++;
+    const r = sess.step();
+    cnt.cycles += r.cyclesExecuted;
+    if (inPace) cnt.pace += r.cyclesExecuted;
+    port.onSerialTick();
+    n++;
+    if (r.reason === 'breakpoint' && r.breakpointHit === S('FRAME') && !(n <= 1 && startPc === S('FRAME'))) break;
+    if (r.reason !== 'max-instructions' && r.reason !== 'breakpoint') throw new Error(`stopped: ${r.reason} at &H${def.pc.toString(16)}`);
+    if (n > 200_000) throw new Error('no next frame');
+    if (!visible()) blank++;
+    const now = lcdBands();
+    for (let b = 0; b < 4; b++) for (let x = 0; x < 191; x++) if (now[b]![x] !== last[b]![x]) changes[b]![x]++;
+    last = now;
+  }
+  frameNo = f;
+  frames.push(cnt);
+  const h = heights();
+  H.set(frameNo + 190, h[190]!);
+  learn();
+  const cur = lcdBands();
+  // every byte that changed went straight from the old value to the new one
+  for (let b = 0; b < 4; b++) for (let x = 0; x < 191; x++) {
+    const c = changes[b]![x]!;
+    worstChanges = Math.max(worstChanges, c);
+    if (c === 1 && (prev[b]![x] === cur[b]![x])) between++;     // changed once, yet ended as it was: impossible
+  }
+  const m = model();
+  overlaps += m.overlap;
+  if (!same(cur, m.bands)) { if (!badScreens++) console.log(`frame ${f}:\n${show(pic(cur))}\n want:\n${show(pic(m.bands))}`); }
+  if (h.slice(0, 190).some((v, x) => v !== prevH[x + 1])) badScroll++;
+  if (h.some(v => v < HMIN || v > HMAX)) outOfRange++;
+  // the launchers and their missiles, entry by entry
+  const es = entries();
+  const live = es.filter(e => e.state === 1 || e.state === 2);
+  mostLaunchers = Math.max(mostLaunchers, live.length);
+  mostMissiles = Math.max(mostMissiles, es.filter(e => e.state === 2).length);
+  if (new Set(live.map(e => e.k)).size !== live.length) twice++;
+  for (const e of es) {
+    const p = prevE[e.i]!;
+    if (e.state === 2 && p.state === 1 && p.k === e.k) {        // fired
+      launches++;
+      if (e.yy !== e.top + MSTART) badFlight++;
+      if (xOf(e.k) > 186) earlyFire++;
+      if (pngDir && !shotMissile && e.top < 20) { shotMissile = true; }
+    }
+    if (e.state === 2 && p.state === 2 && e.yy !== p.yy - 1) badFlight++;       // up a dot a frame
+    if (e.state === 1 && p.state === 2 && p.k === e.k) { flights++; if (p.yy !== 1 || e.yy !== 0) badFlight++; }   // off the top
+  }
+  if (pngDir && (f === 100 || (shotMissile && f % 8 === 0 && shots < 6))) png(`frame-${f}`, pic(cur));
+  prev = cur; prevH = h; prevE = es;
+}
+check(`${FRAMES} frames: each screen is the model (mountains, launchers, missiles), dot for dot`, badScreens === 0, `${badScreens} wrong`);
+check(`${FRAMES} frames: the mountains move one column left, only the right-hand column new`, badScroll === 0, `${badScroll} wrong`);
+check(`heights stay ${HMIN}-${HMAX}`, outOfRange === 0, `${outOfRange} frames out of range`);
+check('flicker: no byte on the LCD changes more than once a frame', worstChanges <= 1, `up to ${worstChanges} changes`);
+check('flicker: nothing is cleared and drawn again within a frame', between === 0, `${between}`);
+check('flicker: the display is never switched off', blank === 0, `off after ${blank} instructions`);
+
+// ── 3. What the range looks like, the launchers, the missiles ────────────────
+{
+  const cols = [...H.keys()].sort((a, b) => a - b);
+  const allH = cols.map(a => H.get(a)!);
+  const slopes = allH.slice(1).map((v, i) => v - allH[i]!);
+  const steep = Math.max(...slopes.map(Math.abs));
+  let peaks = 0, valleys = 0, dir = 0;
+  for (const s of slopes) { if (s > 0 && dir < 0) valleys++; if (s < 0 && dir > 0) peaks++; if (s) dir = Math.sign(s); }
+  const lo = Math.min(...allH), hi = Math.max(...allH);
+  console.log(`range: ${allH.length} columns, heights ${lo}-${hi}, ${peaks} peaks, ${valleys} valleys, steepest ${steep} dots a column`);
+  console.log(`launchers: ${launchers.size} (up to ${mostLaunchers} at once), ${launches} missiles fired, ${flights} off the top, up to ${mostMissiles} at once`);
+  check('the range has peaks and valleys (a peak every 8-40 columns)', peaks > allH.length / 40 && peaks < allH.length / 8, `${peaks}`);
+  check('no cliff: at most 3 dots a column', steep <= 3, `${steep}`);
+  check(`it uses the height: ${HMIN} at the lowest, ${HMAX} (half the screen) at the highest`, lo === HMIN && hi === HMAX, `${lo}-${hi}`);
+  // launchers: in valleys, on a flat floor (2 columns of it on the left, 1 on the right)
+  let notFlat = 0, notValley = 0;
+  for (const [a, top] of launchers) {
+    const floor = 32 - LAUNCHER.length - top;
+    if (!H.has(a - 3) || !H.has(a + 6)) continue;
+    for (let c = a - 2; c <= a + 5; c++) if (H.get(c) !== floor) notFlat++;
+    // a valley floor: the nearest ground of another height, on each side, is higher
+    let l = a - 3, r = a + 6;
+    while (H.get(l) === floor) l--;
+    while (H.get(r) === floor) r++;
+    if (H.has(l) && H.has(r) && !(H.get(l)! > floor && H.get(r)! > floor)) notValley++;
+  }
+  check('launchers: there are some (about half the valleys)', launchers.size >= valleys / 4 && launchers.size <= valleys, `${launchers.size} in ${valleys} valleys`);
+  check('launchers: each on a flat floor, 2 columns clear on the left and 1 on the right', notFlat === 0, `${notFlat}`);
+  check('launchers: each in a valley (higher ground on both sides)', notValley === 0, `${notValley}`);
+  check('launchers: each keeps its place and height', badLaunch === 0, `${badLaunch}`);
+  check('launchers: no two entries for one', twice === 0, `${twice}`);
+  check('missiles: launchers fire', launches >= 5, `${launches}`);
+  check('missiles: each starts in its tube and goes up a dot a frame, off the top', badFlight === 0, `${badFlight}`);
+  check('missiles: none fired before its launcher is all on screen', earlyFire === 0, `${earlyFire}`);
+  check('missiles: only ever over sky (rubbing them out takes nothing else away)', overlaps === 0, `${overlaps}`);
+  check('missiles: several up at once (from different launchers)', mostMissiles >= 2, `${mostMissiles}`);
+}
+
+// ── 3b. An even pace ─────────────────────────────────────────────────────────
+// The work of each frame (all but PACE's loop), fitted to the calls that only
+// some frames make: the costs build.ts's COST should hold. Then the frames
+// themselves: all as long, whatever is going on.
+{
+  const fs = frames.slice(1);                 // (the first began part-way)
+  const KINDS = ['MDRAW', 'GN5', 'WAIT', 'LIVE', 'LCOL', 'SEARCH'] as const;
+  const WHAT = { MDRAW: 'a missile moved', GN5: 'a slope picked', WAIT: 'a wait drawn', LIVE: 'a launcher', LCOL: "a launcher's column", SEARCH: 'a turn of the search' };
+  const N = KINDS.length + 1;
+  const X = fs.map(c => [1, ...KINDS.map(k => c[k])]), y = fs.map(c => c.cycles - c.pace);
+  const A = [...Array(N).keys()].map(i => [...Array(N).keys()].map(j => X.reduce((t, r) => t + r[i]! * r[j]!, 0)));
+  const v = [...Array(N).keys()].map(i => X.reduce((t, r, k) => t + r[i]! * y[k]!, 0));
+  for (let i = 0; i < N; i++) for (let k = i + 1; k < N; k++) { const q = A[k]![i]! / A[i]![i]!; for (let j = i; j < N; j++) A[k]![j]! -= q * A[i]![j]!; v[k]! -= q * v[i]!; }
+  const sol = new Array(N).fill(0);
+  for (let i = N - 1; i >= 0; i--) { let t = v[i]!; for (let j = i + 1; j < N; j++) t -= A[i]![j]! * sol[j]!; sol[i] = t / A[i]![i]!; }
+  const cost = sol.map(Math.round) as number[];
+  const stale = KINDS.filter((k, i) => Math.abs(cost[i + 1]! - COST[k]) > Math.max(25, COST[k] * 0.05));
+  console.log(`work a frame: ${cost[0]} cycles, ` + KINDS.map((k, i) => `+ ${cost[i + 1]} ${WHAT[k]}${stale.includes(k) ? ` (build.ts says ${COST[k]})` : ''}`).join(', ') +
+    `; the most ${(Math.max(...y) / XTAL).toFixed(1)} ms`);
+  check('COST in build.ts matches the measured costs', stale.length === 0, `out of date: ${stale.join(', ')}`);
+  check(`the busiest frame's work fits in the fastest frame (${FRAME_MS.at(-1)} ms)`, Math.max(...y) < FRAME_MS.at(-1)! * XTAL, `${(Math.max(...y) / XTAL).toFixed(1)} ms`);
+  const len = fs.map(c => c.cycles / XTAL);
+  if (process.env.PACEDBG) { const o = fs.map((c, i) => ({ ...c, i, ms: len[i]! })).sort((a, b) => a.ms - b.ms); for (const c of [...o.slice(0, 6), ...o.slice(-6)]) console.log(JSON.stringify(c)); }
+  const lo = Math.min(...len), hi = Math.max(...len);
+  console.log(`frames at ${FRAME_MS[SPD0]} ms: ${lo.toFixed(2)}-${hi.toFixed(2)} ms`);
+  check('an even pace: every frame within 1 ms of the others', hi - lo <= 1, `${lo.toFixed(2)}-${hi.toFixed(2)} ms`);
+}
+
+// ── 4. Frame times ───────────────────────────────────────────────────────────
+// SPEED set directly; the time from one frame to the next, the mean of 8
+// (a frame where a new slope is picked takes up to 2 ms more).
+{
+  const frame = () => { run(ms(5000)); if (stopped !== S('FRAME')) throw new Error('no frame'); return run(ms(5000)); };
+  const got: number[] = [];
+  for (let s = 0; s < FRAME_MS.length; s++) {
+    wr(S('SPEED'), [s]);
+    frame();
+    let sum = 0, most = 0;
+    for (let i = 0; i < 8; i++) { const c = frame(); sum += c; most = Math.max(most, c); }
+    const c = sum / 8;
+    got.push(c);
+    const t = c / XTAL;
+    check(`speed ${s}: a frame each ${FRAME_MS[s]} ms`, Math.abs(t - FRAME_MS[s]!) <= FRAME_MS[s]! * 0.02, `${t.toFixed(2)} ms`);
+    if (process.env.TIMES) console.log(`speed ${s}: ${t.toFixed(2)} ms, the longest ${(most / XTAL).toFixed(2)} ms`);
+  }
+  // from the slowest and the fastest: the work and the loop's cycles
+  const [a, b] = [0, FRAME_MS.length - 1];
+  const loopC = (got[a]! - got[b]!) / (loops(FRAME_MS[a]!) - loops(FRAME_MS[b]!));
+  const work = got[b]! - loops(FRAME_MS[b]!) * loopC;
+  console.log(`frame: ${Math.round(work)} cycles of work (${(work / XTAL).toFixed(1)} ms; build.ts says ${WORK}), ` +
+    `${loopC.toFixed(2)} cycles a pace loop (says ${LOOP}); fastest possible ${(1000 * XTAL / work).toFixed(0)} frames/s`);
+  wr(S('SPEED'), [SPD0]);
+}
+
+// ── 5. The keys ──────────────────────────────────────────────────────────────
+{
+  const CODE: Record<string, number> = { BRK: 67, LEFT: 10, RIGHT: 11 };
+  const speed = () => rd(S('SPEED'))[0]!;
+  const frames = (n: number) => { for (let i = 0; i < n; i++) { run(ms(500)); if (stopped !== S('FRAME')) throw new Error(`no frame (at &H${def.pc.toString(16)})`); } };
+  const hold = (k: string, n: number) => { kb.setKeyCode1(CODE[k]!); frames(n); kb.setKeyCode1(0); frames(2); };
+  wr(S('SPEED'), [1]);
+  const s0 = speed();
+  hold('RIGHT', 1);
+  check('right: one faster', speed() === s0 + 1, `${s0} -> ${speed()}`);
+  hold('RIGHT', 10);
+  check('right held: still only one faster', speed() === s0 + 2, `${speed()}`);
+  hold('LEFT', 1);
+  check('left: one slower', speed() === s0 + 1, `${speed()}`);
+  for (let i = 0; i < FRAME_MS.length + 2; i++) hold('RIGHT', 1);
+  check('right stops at the fastest', speed() === FRAME_MS.length - 1, `${speed()}`);
+  for (let i = 0; i < FRAME_MS.length + 2; i++) hold('LEFT', 1);
+  check('left stops at the slowest', speed() === 0, `${speed()}`);
+  kb.setKeyCode1(CODE.BRK!);
+  run(ms(500));
+  kb.setKeyCode1(0);
+  check('BRK goes back to BASIC', stopped === END, `at &H${def.pc.toString(16)}`);
+  check('BRK puts IE back', def.ie === 0x0b, `IE &H${def.ie.toString(16)}`);
+}
+
+// ── Pictures ─────────────────────────────────────────────────────────────────
+function png(name: string, p: Pic) {
+  mkdirSync(pngDir, { recursive: true });
+  const Z = 4, B = 6, W = 191 * Z + 2 * B, H = 32 * Z + 2 * B;       // 4x, an LCD-coloured border
+  const raw = Buffer.alloc((W * 3 + 1) * H);
+  for (let y = 0; y < H; y++) {
+    raw[y * (W * 3 + 1)] = 0;
+    for (let x = 0; x < W; x++) {
+      const px = Math.floor((x - B) / Z), py = Math.floor((y - B) / Z);
+      const on = px >= 0 && px < 191 && py >= 0 && py < 32 && p[py]![px] === 1;
+      const o = y * (W * 3 + 1) + 1 + x * 3;
+      [raw[o], raw[o + 1], raw[o + 2]] = on ? [40, 44, 36] : [168, 180, 150];
+    }
+  }
+  const crc = (b: Buffer) => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1)); } return ~c >>> 0; };
+  const chunk = (t: string, d: Buffer) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(W, 0); ihdr.writeUInt32BE(H, 4); ihdr[8] = 8; ihdr[9] = 2;
+  writeFileSync(`${pngDir}/${String(++shots).padStart(2, '0')}-${name}.png`,
+    Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
+}
+
+console.log(`${passes} passed, ${failures} failed`);
+if (failures) process.exit(1);
