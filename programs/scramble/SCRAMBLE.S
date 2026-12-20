@@ -1,9 +1,9 @@
 ;---------------------------------------------------------------
-; SCRAMBLE.S - a Scramble-style game for the VX-4 (HD61700), step 6:
+; SCRAMBLE.S - a Scramble-style game for the VX-4 (HD61700), step 7:
 ; a mountain range that scrolls from right to left without flicker,
 ; with missile launchers in its valleys that fire missiles straight up,
-; a ship to fly over it, a laser and bombs to destroy them with, a score
-; and lives.
+; enemies that fly in from the right, a ship to fly over it, a laser and
+; bombs to destroy them with, a score and lives.
 ;
 ; The screen is never cleared and never drawn in two steps. Each frame
 ; every column's final bytes go straight to the LCD controller, in its
@@ -55,6 +55,16 @@
 ; a missile or launcher there is destroyed as a shot destroys it, and on a
 ; mountain it bursts.
 ;
+; The enemies (7 x 5 saucers, ETBL) come in at the right-hand edge and
+; fly left, EV dots a frame, along a wave (EWAVE) centred on the row the
+; ship was on when they came. They are drawn first, before the ship, so
+; the ship meeting one is a crash like any other; one meeting the land
+; (or a missile) as it is drawn bursts in the next frame. A shot or bomb
+; whose box meets an enemy's destroys it: a burst, 200 points. How many
+; may fly at once (NEMAX), and how many valleys get a launcher (LTHR),
+; go with the game's time (GTIME): 1 and a quarter for the first minute,
+; 2 and a half to 3 minutes, then 3 and three quarters.
+;
 ; The pew is played in PACE's loop: each turn may flip the buzzer bits
 ; of port PD, as a table for this frame of the pew says, so the sound
 ; costs no time and the frames stay even.
@@ -74,6 +84,10 @@
 ; @NLT@, @MSTART@, the debts @DMD@, @DGN@, @DWT@, @DLV@, @DLC@, @DGL@,
 ; the ship's @SX0@, @SY0@, @XMAX@, @YMAX@, @CRWAIT@, PACE's @FINE@, the shots'
 ; and bursts' @NSHOT@, @SHV@, @SHLIM@, @SHDY@, @FIREGAP@, @NBURST@, @BURSTN@,
+; the enemies' @NENEMY@, @EV@, @EX0@, @EAMP@, @ECYMAX@, @EWMASK@, @EWM1@,
+; @EHM1@, @EGAP@, @EGAPMIN@, @EGAP0@, @T2@, @T3@, @LTH1@-@LTH3@, the debts
+; @DEM@, @DEO@, @DED@, @DES@, @DEK@, @DEX@, @DB2N@, the tables @EWAVE@,
+; @SPDTICK@, ETEST's box tests @ETESTU@ and ETBL's entries @ETBLD@,
 ; @BXLIM@, @BYLIM@, the pew's @NPEW1@, the debts @DSL@, @DSO@, @DFI@, @DSH@,
 ; @DKL@, @DBU@, the sprite tables @SPRT@, the pew's @SNDT@, the score's
 ; @DPT@, @DDG@, @DLF@, @LIVES0@, the font and texts @FONT@, @GOP0@-@GOP3@)
@@ -140,12 +154,21 @@ NEWGAME:PRE	ix,SCORE	;a new game: no score, @LIVES0@ lives
 	LDW	$12,SCORE	;its digits in HUDR
 	LDW	$28,HUDR
 	CAL	DIGITS
+	LDW	$2,GTIME	;the game's time from 0: stage 1
+	LDW	$4,&H0000
+	STW	$4,($2)
+	LDW	$2,NEMAX
+	ST	$30,($2)
+	LDW	$2,LTHR
+	LD	$0,@LTH1@
+	ST	$0,($2)
 RESTART:CAL	INIT
 BEGUN:	CAL	DRAW		;(test.ts: the first screenful is made)
 LOOP:	CAL	SCROLL
 	CAL	MISS
 	CAL	MOVE
 	CAL	BURSTS
+	CAL	ENEMIES
 	CAL	SHOTS
 	CAL	BOMBS
 	CAL	SOUND
@@ -340,12 +363,15 @@ IN0:	ST	$31,($2)
 	LDW	$2,SHIPY
 	LD	$0,@SY0@
 	ST	$0,($2)
-	LDW	$2,SHOT		;no shots, no bursts, no pew
+	LDW	$2,SHOT		;no shots, bursts, pew, bombs or enemies
 	LD	$0,@CLRN@
 IN2:	ST	$31,($2)
 	ADW	$2,$30
 	SB	$0,$30
 	JR	NZ,IN2
+	LDW	$2,ECD		;the first enemy a while after the start
+	LD	$0,@EGAP0@
+	ST	$0,($2)
 	LDW	$10,&H0000	;columns 0-190
 IN1:	CAL	GEN
 	CAL	PUTCOL
@@ -646,12 +672,26 @@ BAND2:	BIU	$0
 	RTN	NZ
 B2:	LDW	$26,@DB2@
 	JP	DEBTADD
+; BAND2N: the same time given back (a sprite charged for, then not drawn)
+BAND2N:	BIU	$0
+	LD	$1,$31
+	ADW	$10,$0
+	LDW	$26,($10)
+	LDW	$0,2
+	ADW	$26,$0
+	LD	$0,($26)
+	SBC	$0,2
+	RTN	NZ
+B2N:	LDW	$26,@DB2N@
+	JP	DEBTADD
 
-; OVLON: the ship, the shots, the bursts and the bombs into the bytes DRAW sends
-; next. Each goes in band by band (SPR, OVB): the 8 ring bytes at START
-; + its x (DRAW reads exactly those) are kept in a record on OVSTK, then
-; ORed with its dots. The ship goes first, so only it is checked against
-; what is there: HIT = 1 if any of its dots meets one.
+; OVLON: the enemies, the ship, the shots, the bursts and the bombs into
+; the bytes DRAW sends next. Each goes in band by band (SPR, OVB): the 8
+; ring bytes at START + its x (DRAW reads exactly those) are kept in a
+; record on OVSTK, then ORed with its dots. The enemies go first, each
+; checked against the land (meeting it: state 2, for ENEMIES to burst it
+; next frame); then the ship, checked against all that: HIT = 1 if any of
+; its dots meets one.
 OVLON:	LDW	$2,OVLP
 	LDW	$4,OVSTK
 	STW	$4,($2)
@@ -662,6 +702,26 @@ OVLON:	LDW	$2,OVLP
 	ADW	$4,$2
 	LDW	$2,OVBASE
 	STW	$4,($2)
+	LDW	$14,ETBL	;the enemies: state, x, y
+EO1:	PRE	ix,$14
+	LD	$0,(ix+&H00)
+	ANC	$0,$0
+	JR	Z,EO2
+	LD	$8,(ix+&H01)
+	LD	$9,(ix+&H02)
+	LDW	$10,ENEMYYT
+	LD	$24,$31
+	CAL	SPR
+	ANC	$24,$24
+	JR	Z,EO2
+	PRE	ix,$14		;it met the land: burst next frame
+	LD	$0,&H02
+	ST	$0,(ix+&H00)
+EO2:	LDW	$0,5
+	ADW	$14,$0
+	LDW	$0,ECD		;(ETBL ends where ECD starts)
+	SBCW	$14,$0
+	JR	NZ,EO1
 	LD	$24,$31		;nothing hit yet
 	LDW	$2,SHIPX
 	LD	$8,($2)
@@ -928,13 +988,21 @@ FIR:	LDW	$26,@DFI@	;its time (and the looking), paid back in PACE
 	ST	$30,($2)
 ;	(falls into SHTEST)
 
-; SHTEST: does shot IZ (at x, y) meet anything in the rings, under its 6
-; columns on its row? Nothing: it is drawn this frame. Something: the
+; SHTEST: does shot IZ (at x, y) meet an enemy (ETEST), or anything in
+; the rings, under its 6 columns on its row? Nothing: it is drawn this frame. Something: the
 ; shot ends, and a missile there is rubbed out, or else a launcher there
 ; is taken out of the rings, or else it was a mountain. Keeps $14, $15.
 SHTEST:	LD	$8,(iz+&H01)	;x
 	LD	$9,(iz+&H02)	;y
-	LD	$0,$9		;its band's ring
+	LD	$10,5		;an enemy in its box (6 columns, 1 row)?
+	LD	$21,$31
+	CAL	ETEST
+	ANC	$0,$0
+	JR	Z,STR
+	PRE	iz,$14		;the shot ends on it
+	ST	$31,(iz+&H00)
+	RTN
+STR:	LD	$0,$9		;its band's ring
 	BID	$0
 	BID	$0
 	BID	$0
@@ -1363,11 +1431,20 @@ DR2:	ST	$9,(iz+&H02)
 	ST	$0,($2)
 ;	(falls into BTEST)
 
-; BTEST: does bomb IZ (at x $8, row $9) meet anything in the rings? Its
+; BTEST: does bomb IZ (at x $8, row $9) meet an enemy (ETEST), or
+; anything in the rings? Its
 ; dots (BOMBYT, as OVLON draws it) against the ring bytes under it, band
 ; by band. Nothing: drawn this frame. Something: it is gone, and HITAT
 ; finds what it met; on a mountain, a burst. Keeps $14, $15.
-BTEST:	LD	$0,$9
+BTEST:	LD	$10,2		;an enemy in its box (3 x 3)?
+	LD	$21,2
+	CAL	ETEST
+	ANC	$0,$0
+	JR	Z,BTR
+	PRE	iz,$14		;the bomb ends on it
+	ST	$31,(iz+&H00)
+	RTN
+BTR:	LD	$0,$9
 	BIU	$0
 	LD	$1,$31
 	LDW	$10,BOMBYT
@@ -1440,6 +1517,177 @@ BB1:	LD	$1,$9
 	JR	NC,BB2
 	LD	$1,$31
 BB2:	JP	NEWBURST
+
+;---------------------------------------------------------------
+; ENEMIES: the game's time (GTIME, 4 ms ticks, the frame's from SPDTICK)
+; and its stage (NEMAX, LTHR); then each enemy (ETBL: state, x, y, its
+; wave's top row, its place in the wave). Flying: EV dots left (at the
+; left-hand edge it is gone) and a step on along its wave (EWAVE). Met
+; the land as it was drawn (state 2, from OVLON): a burst, and it is gone.
+; Then, once ECD has run down, if fewer than NEMAX fly, a new one comes
+; in at the right-hand edge, its wave centred on the ship's row; ECD
+; waits EGAP-EGAP+31 frames before the next (EGAPMIN, while all fly).
+;---------------------------------------------------------------
+ENEMIES:LDW	$2,SPEED	;the time
+	LD	$0,($2)
+	LD	$1,$31
+	LDW	$2,SPDTICK
+	ADW	$2,$0
+	LD	$0,($2)
+	LDW	$2,GTIME
+	LDW	$4,($2)
+	ADW	$4,$0
+	LDW	$6,@T3@
+	SBCW	$4,$6
+	JR	C,EG1
+	LD	$4,$6		;(no further: stage 3 for good)
+	LD	$5,$7
+EG1:	STW	$4,($2)
+	LD	$0,3		;the stage
+	LD	$1,@LTH3@
+	SBCW	$4,$6
+	JR	NC,EG2
+	LD	$0,2
+	LD	$1,@LTH2@
+	LDW	$6,@T2@
+	SBCW	$4,$6
+	JR	NC,EG2
+	LD	$0,1
+	LD	$1,@LTH1@
+EG2:	LDW	$2,NEMAX
+	ST	$0,($2)
+	LDW	$2,LTHR
+	ST	$1,($2)
+	LD	$20,$31		;how many fly
+	LDW	$12,&H0000	;a free entry (0: none seen yet)
+	LDW	$14,ETBL
+EN1:	PRE	iz,$14
+	LD	$0,(iz+&H00)
+	ANC	$0,$0
+	JR	Z,ENF
+	SBC	$0,&H02
+	JR	NZ,EML
+EDL:	LDW	$26,@DED@	;it met the land: a burst on it, and it is gone
+	CAL	DEBTADD		;(its time, paid back in PACE)
+	PRE	iz,$14
+	ST	$31,(iz+&H00)
+	LD	$0,(iz+&H01)
+	AD	$0,$30
+	LD	$1,(iz+&H02)
+	CAL	NEWBURST
+	JR	ENF
+EML:	LD	$0,(iz+&H01)	;EV dots left
+	SBC	$0,@EV@
+	JR	NC,EM1
+EOL:	LDW	$26,@DEO@	;off the left: gone (its time, paid back in PACE)
+	CAL	DEBTADD
+	PRE	iz,$14
+	ST	$31,(iz+&H00)
+	JR	ENF
+EM1:	SB	$0,@EV@
+	ST	$0,(iz+&H01)
+	LD	$2,(iz+&H04)	;a step on along its wave
+	AD	$2,$30
+	AN	$2,@EWMASK@
+	ST	$2,(iz+&H04)
+	LD	$3,$31
+	LDW	$4,EWAVE
+	ADW	$4,$2
+	LD	$0,($4)
+	LD	$1,(iz+&H03)
+	AD	$0,$1
+	ST	$0,(iz+&H02)
+	AD	$20,$30		;one more flying
+EMD:	LDW	$26,@DEM@	;its time (moved, drawn, put back), paid back in PACE
+	CAL	DEBTADD
+	LDW	$10,ENEMYYT	;(and its second band's, if any)
+	CAL	BAND2
+	JR	ENN
+ENF:	ANC	$13,$13		;free: the first one is noted
+	JR	NZ,ENN
+	LD	$12,$14
+	LD	$13,$15
+ENN:	LDW	$0,5
+	ADW	$14,$0
+	LDW	$0,ECD		;(ETBL ends where ECD starts)
+	SBCW	$14,$0
+	JR	NZ,EN1
+	LDW	$2,ECD		;a new one?
+	LD	$0,($2)
+	ANC	$0,$0
+	JR	Z,ES1
+	SB	$0,$30		;not yet
+	ST	$0,($2)
+	RTN
+ES1:	LDW	$4,NEMAX
+	LD	$1,($4)
+	SBC	$20,$1
+	JR	C,ESP
+	LD	$0,@EGAPMIN@	;all there: a pause before the next, once one goes
+	ST	$0,($2)
+	RTN
+ESP:	LDW	$26,@DES@	;its time, paid back in PACE
+	CAL	DEBTADD
+	PRE	iz,$12
+	ST	$30,(iz+&H00)
+	LD	$0,@EX0@	;at the right-hand edge
+	ST	$0,(iz+&H01)
+	ST	$31,(iz+&H04)	;its wave from the start
+	LDW	$2,SHIPY	;centred on the ship's row
+	LD	$1,($2)
+	SB	$1,@EAMP@
+	JR	NC,ES4
+	LD	$1,$31
+ES4:	SBC	$1,@ECYMAX@
+	JR	C,ES5
+	LD	$1,@ECYMAX@
+ES5:	ST	$1,(iz+&H03)
+	LDW	$4,EWAVE
+	LD	$0,($4)
+	AD	$0,$1
+	ST	$0,(iz+&H02)
+	CAL	RAND		;(uses $4-$9) the next in EGAP-EGAP+31 frames
+	AN	$8,&H1F
+	AD	$8,@EGAP@
+	LDW	$2,ECD
+	ST	$8,($2)
+	LDW	$10,ENEMYYT
+	JP	BAND2
+
+; ETEST: does the box at x $8, row $9, $10 + 1 columns wide and $21 + 1
+; rows high meet a flying enemy's (7 x 5)? Then it is destroyed (a burst
+; on it, 200 points) and $0 = 1; else $0 = 0. Keeps $14, $15, IZ, and
+; with $0 = 0 also $8, $9, $10, $21. (uses $0-$7, $11, $24, $26-$29, IX)
+ETEST:	PRE	ix,ETBL		;(each entry written out: build.ts)
+	LD	$24,$31		;(the time looking, in sixteenths)
+@ETESTU@
+	ANC	$24,$24		;nothing (the time looking, if any, paid back in PACE)
+	JR	Z,ET0
+	LD	$26,$24
+	LD	$27,$31
+	CAL	DEBTADD
+ET0:	LD	$0,$31
+	RTN
+ETH:	PRE	ix,$6
+	ST	$31,(ix+&H00)	;destroyed
+EKL:	LD	$26,$24	;its time, paid back in PACE: the looking, and
+	LD	$27,$31		;the rest (less than nothing: now it won't be
+	LDW	$2,@DEK@	;drawn, which ENEMIES counted)
+	ADW	$26,$2
+	CAL	DEBTADD
+	LD	$0,(ix+&H02)	;(and its second band's, if any, given back)
+	LDW	$10,ENEMYYT
+	CAL	BAND2N
+	LD	$0,(ix+&H01)	;a burst on it
+	AD	$0,$30
+	LD	$1,(ix+&H02)
+	CAL	NEWBURST
+	LD	$16,$31		;200 points
+	LD	$17,&H02
+	LD	$18,$31
+	CAL	ADDPTS
+	LD	$0,$30
+	RTN
 
 ;---------------------------------------------------------------
 ; SOUND: the pew's table for this frame's PACE (SNDT: 0 silent, else
@@ -1524,7 +1772,8 @@ CMD:	LD	$3,$31
 ; FLAT (flat columns still to come), UP (1: this slope goes up),
 ; LAUNCH (1: this flat run has a launcher), then LENT (its LTBL entry).
 ;
-; In a valley, half the time (while LTBL has room), the flat run is 7
+; In a valley, a quarter, half or three quarters of the time (LTHR, by
+; the stage; while LTBL has room), the flat run is 7
 ; columns with a launcher on columns 2-6 of the floor: the floor is the
 ; column that reached the valley, then the 7, so the launcher has 2
 ; flat columns on its left and 1 on its right.
@@ -1604,8 +1853,12 @@ GN5:	LDW	$26,@DGN@	;its time, paid back in PACE
 	XR	$1,$30		;the other way
 	ST	$1,(ix+&H04)
 	JR	Z,GN6
-	ANC	$8,&H80		;up, so this is a valley: a launcher, half the time
-	JR	Z,GNP
+	LD	$12,$8		;up, so this is a valley: a launcher, as often as
+	AN	$12,&HC0	;the stage has them (RAND's top 2 bits under LTHR)
+	LDW	$14,LTHR
+	LD	$13,($14)
+	SBC	$12,$13
+	JR	NC,GNP
 	LDW	$12,LTBL	;a free entry?
 	LD	$14,@NLT@
 	LDW	$16,5
@@ -1781,7 +2034,7 @@ TDONE:	NOP
 @LTAB@
 ; the missile (build.ts): for each YY, its dots in bands 0-3
 @MTAB@
-; the sprites (build.ts): the ship, the shot, the burst: for each row
+; the sprites (build.ts): the ship, the shot, the burst, the bomb, the enemy: for each row
 ; its top can be on, where its dots are
 @SPRT@
 ; the pew (build.ts): for each of its frames, 32 bytes, &HC0 on the turns
@@ -1794,6 +2047,10 @@ TDONE:	NOP
 ; the bombs' path (build.ts): BDX, BDY: the columns and rows a bomb moves
 ; at each age (1 on; the last again after that)
 @BPATH@
+; the enemies' wave (build.ts): each step's row, from the wave's top
+@EWAVE@
+; the game's time a frame takes, in 4 ms ticks, at each speed
+@SPDTICK@
 BOFF:	DW	0		;each band's ring, from BB
 	DW	384
 	DW	768
@@ -1840,12 +2097,19 @@ FIRECD:	DB	0		;frames before the next shot may go
 SNDT:	DB	0		;the pew's next frame (0: none)
 BOMB:	DS	@BOMBSZ@	;(INIT clears it and BOMBCD too) the bombs: age, x, y
 BOMBCD:	DB	0		;frames before the next bomb may drop
+; (INIT clears ETBL and ECD too) the enemies: state (1 flying, 2 met the
+; land), x, y, its wave's top, its step
+@ETBLD@
+ECD:	DB	0		;frames before the next enemy may come
 HITK:	DB	0		;1: HITAT destroyed a missile or launcher
 SCORE:	DB	0,0,0		;BCD, the low byte first
 HISC:	DB	0,0,0		;the best (kept from game to game)
 LIVES:	DB	0		;the ship flying and those in reserve
 XTRA:	DB	0		;1: the life more at 5000 given
 DIST:	DB	0		;columns flown since the last 10 points (0-190)
+GTIME:	DB	0,0		;the game's time, in 4 ms ticks (no more than T3)
+NEMAX:	DB	0		;enemies flying at once, at most, at this stage
+LTHR:	DB	0		;a valley gets a launcher when RAND's top 2 bits are under this
 HUDL:	DS	24		;band 0, columns 0-23: the ships in reserve
 HUDR:	DS	24		;band 0, columns 168-190 (and one unsent): the score
 LTBL:	DS	@LTBLSZ@	;the launchers: NLT entries of 5 bytes

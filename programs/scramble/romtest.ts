@@ -2,7 +2,7 @@
 // (ALL RESET), the package put in memory as the GUI installs it (the bytes,
 // RAMTOP lowered, the launcher "1 REM SCRAMBLE / 10 MODE110(entry)" in P7),
 // then S and 7 from BASIC, a few seconds of scrolling (mountains, launchers,
-// missiles, the ship, the score), A to move the ship, EXE to fire, EXP to bomb, BRK back to BASIC,
+// missiles, the ship, the score, an enemy), A to move the ship, EXE to fire, EXP to bomb, BRK back to BASIC,
 // and S 7 again.
 //
 //   bun romtest.ts
@@ -10,7 +10,7 @@
 // test.ts checks the frames in detail from a stand-in for MODE110; this
 // checks the real way in and out (as PCALC's romtest.ts does).
 
-import { build, emuDir, shipCol, bandOf, SHIP, SX0, SY0, CALCKEY, FRAME_MS, SPD0, HUDR_X, ICON_X, ICON_W, ICON, FONT, glyphByte, LIVES0, NBOMB } from './build.ts';
+import { build, emuDir, shipCol, bandOf, SHIP, SX0, SY0, CALCKEY, FRAME_MS, SPD0, HUDR_X, ICON_X, ICON_W, ICON, FONT, glyphByte, LIVES0, NBOMB, NENEMY } from './build.ts';
 
 const { bin, org, sym } = await build();
 const S = (n: string) => sym.get(n)!;
@@ -120,6 +120,9 @@ check('EXE: a shot fired, the pew playing', shots >= 1 && ram()[S('SNDT')]! > 0,
 kb.setKeyCode1(CALCKEY.EXP!); run(120); kb.setKeyCode1(0);
 const bombs = Array.from({ length: NBOMB }, (_, i) => ram()[S('BOMB') + 3 * i]!).filter(v => v).length;
 check('EXP: a bomb dropped', bombs >= 1, `${bombs} bombs`);
+let enemy = 0;                                     // (the first comes in a few seconds after the start)
+for (let i = 0; i < 60 && !enemy; i++) { run(100); enemy = Array.from({ length: NENEMY }, (_, i) => ram()[S('ETBL') + 5 * i]!).filter(v => v === 1).length; }
+check('an enemy flying in', enemy >= 1, `${enemy}`);
 H.pressKey(67); run(1500);                         // BRK
 check('BRK: back in BASIC', !inGame(), `PC &H${def.pc.toString(16)}`);
 H.pressKey(13); run(300); H.pressKey(63); run(1000);   // S, then 7 again

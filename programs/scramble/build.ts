@@ -1,4 +1,4 @@
-// build.ts - build SCRAMBLE (the scrolling mountains, launchers, missiles, the ship, its laser and bombs, the score) for the VX-4:
+// build.ts - build SCRAMBLE (the scrolling mountains, launchers, missiles, enemies, the ship, its laser and bombs, the score) for the VX-4:
 // fill in SCRAMBLE.S's tables, assemble it just under the monitor and write the
 // package the GUI installs.
 //
@@ -77,7 +77,7 @@ export const BURST = [
   '.###.',
   '#.#.#',
 ];
-export const NBURST = 3, BURSTN = 4;
+export const NBURST = 4, BURSTN = 4;
 export const BXLIM = 191 - 8 + 1, BYLIM = 32 - BURST.length + 1;   // (8 columns are drawn: the last must be on screen)
 // ── The bombs ────────────────────────────────────────────────────────────────
 /** A bomb, 3 x 3, dropped (EXP) from under the ship: its top left starts
@@ -98,6 +98,37 @@ if (BOMB_PATH.some(([dx, dy]) => dx > BOMB[0]!.length - 1 || dy > BOMB.length - 
 /** It is gone at x BXEND (8 columns are drawn: the last must be on screen),
  *  and goes no lower than row BYMAXB (the ground is always under it). */
 export const BXEND = 191 - 8 + 1, BYMAXB = 32 - BOMB.length;
+// ── The enemies ──────────────────────────────────────────────────────────────
+/** An enemy, a 7 x 5 saucer, top row first. */
+export const ENEMY = [
+  '..###..',
+  '.#####.',
+  '##.#.##',
+  '#######',
+  '.#...#.',
+];
+/** At most NENEMY fly at once (fewer in the early stages). Each comes in
+ *  with its left-hand column at EX0 (8 columns are drawn: the last must be
+ *  on screen) and flies left EV dots a frame on the screen, along a wave
+ *  EAMP rows each way of the row the ship was on when it came, a step a
+ *  frame, EWAVE_N steps a wave. */
+export const NENEMY = 3, EX0 = 191 - 8 + 1, EV = 2, EAMP = 4, EWAVE_N = 32;
+export const EWAVE = Array.from({ length: EWAVE_N }, (_, i) => EAMP - Math.round(EAMP * Math.sin(2 * Math.PI * i / EWAVE_N)));
+export const EYMAX = 32 - ENEMY.length, ECYMAX = EYMAX - 2 * EAMP;
+if (EWAVE_N & (EWAVE_N - 1)) throw new Error('EWAVE_N must be a power of 2');
+if (EWAVE.some((w, i) => Math.abs(w - EWAVE[(i + 1) % EWAVE_N]!) > 1)) throw new Error('the wave moves more than a row a frame');
+/** Frames before the first enemy of a life, between enemies (EGAP plus
+ *  0-31 at random), and after one goes while all NEMAX fly. */
+export const EGAP0 = 40, EGAP = 12, EGAPMIN = 10;
+/** The stages: from these times (ms of play) on, NEMAX enemies at once and
+ *  launchers in this share of the valleys (in quarters: RAND's top 2 bits). */
+export const STAGES = [
+  { from: 0, enemies: 1, quarters: 1 },
+  { from: 60_000, enemies: 2, quarters: 2 },
+  { from: 180_000, enemies: 3, quarters: 3 },
+];
+/** The game's time is kept in ticks of 4 ms (to 180 s: 45000, in 16 bits). */
+export const TICK_MS = 4;
 /** The pew: the buzzer's pitch in each of its frames, in Hz. Played by
  *  PACE's loop, which can flip the buzzer once a turn, so the highest is
  *  half a turn's rate. */
@@ -107,9 +138,9 @@ export const PEW_HZ = [900, 760, 640, 540, 460, 400];
 /** Lives at the start, and the score (once a game) that gives one more. */
 export const LIVES0 = 3, XTRA_AT = 5000;
 /** Points: a missile, a launcher, a screen width (191 columns) flown. */
-export const PTS = { missile: 50, launcher: 100, distance: 10 };
+export const PTS = { missile: 50, launcher: 100, enemy: 200, distance: 10 };
 // (SCRAMBLE.S has these written in, as BCD: change them there too)
-if (XTRA_AT !== 5000 || PTS.missile !== 50 || PTS.launcher !== 100 || PTS.distance !== 10) throw new Error('change the points in SCRAMBLE.S too');
+if (XTRA_AT !== 5000 || PTS.missile !== 50 || PTS.launcher !== 100 || PTS.enemy !== 200 || PTS.distance !== 10) throw new Error('change the points in SCRAMBLE.S too');
 /** The HUD, ORed into band 0 as it is sent: HUDL is columns 0-23 (the ships
  *  in reserve, from column 1, 6 apart), HUDR columns HUDR_X on (the score's
  *  6 digits, 4 apart). Each is 3 chunks of DRAW's 8 columns. */
@@ -187,7 +218,7 @@ export function bandByte(b: number, h: number): number {
 // A frame's work (WORK: SCROLL, MISS, DRAW, KEYS, with nothing extra to do),
 // then PACE's loop. test.ts measures both and fails if these are out of date.
 export const XTAL = 921;            // kHz, as the emulator runs the VX-4
-export const WORK = 22_510;         // cycles: a frame with nothing extra (SCROLL, MISS, DRAW, KEYS, PACE's own)
+export const WORK = 24_190;         // cycles: a frame with nothing extra (SCROLL, MISS, DRAW, KEYS, PACE's own)
 export const LOOP = 339;            // cycles for one turn of PACE's loop (SAMPLE included)
 /** Frame times in ms, slowest first; SPD0 is the one it starts at. */
 export const FRAME_MS = [100, 80, 67, 56];
@@ -214,12 +245,18 @@ export const loops = (ms: number) => Math.max(1, Math.round((ms * XTAL - WORK) /
 // than SHHIT), one in two bands looked at in the second (BTEST2, at BT2), one
 // dropped (DROP, at DRP), EXE held with every shot up (NOFIRE, at SFU), a
 // shot passed over looking for a free one (FSKIP, at SFX), a launcher's
-// entry reserved by GEN (LRES, at GL2).
+// entry reserved by GEN (LRES, at GL2), an enemy moved, drawn and put back
+// (EMOVE, at EMD), one gone off the left (EOFF, at EOL), one that met the
+// land burst (EDIE, at EDL), one come in (ESPAWN, at ESP), one destroyed by
+// a shot or bomb (EKILL, at EKL: less than nothing, as it then isn't drawn,
+// which EMOVE counted), one looked at for a shot or bomb (EBOX,
+// at ETX).
 // (SCAN and SCANX are charged in 32nds of a loop, the rest in sixteenths.)
 // test.ts measures them too.
-export const COST = { MDRAW: 1155, GN5: 1836, WAIT: 836, LIVE: 320, LCOL: 391, SEARCH: 80, 
-  SHOT: 211, SHOW: 1526, FIRE: 578, SHHIT: 1406, SCAN: 79, SCANX: 165, KILL: 3433, BURST: 1333, BAND2: 699, REST: 380, MBYTE: 91, 
-  PTS: 454, DIGITS: 567, LIFE: 2696, BSHOW: 2032, BHIT: 619, BTEST2: 485, DROP: 161, NOFIRE: 320, FSKIP: 119, LRES: 380 };
+export const COST = { MDRAW: 1175, GN5: 1836, WAIT: 836, LIVE: 324, LCOL: 385, SEARCH: 95, 
+  SHOT: 255, SHOW: 1735, FIRE: 590, SHHIT: 1100, SCAN: 104, SCANX: 150, KILL: 3380, BURST: 1333, BAND2: 690, REST: 390, MBYTE: 89, 
+  PTS: 650, DIGITS: 720, LIFE: 2200, BSHOW: 2285, BHIT: 690, BTEST2: 482, DROP: 155, NOFIRE: 240, FSKIP: 150, LRES: 300,
+  EMOVE: 1325, EOFF: 150, EDIE: 375, ESPAWN: 1910, EKILL: -260, EBOX: 255 };
 export const debt = (cycles: number) => Math.round(16 * cycles / LOOP);   // in sixteenths of a loop
 /** Which of 32 turns of PACE's loop flip the buzzer, for a pitch of hz:
  *  as evenly spread as they can be. */
@@ -299,7 +336,7 @@ async function source(): Promise<string> {
   // ring (from BB), how many bands it is in, then its 8 bytes in that band
   // and its 8 in the next
   const sprt: string[] = [];
-  for (const [name, pic] of [['SHIP', SHIP], ['SHOT', SHOT], ['BURST', BURST], ['BOMB', BOMB]] as const) {
+  for (const [name, pic] of [['SHIP', SHIP], ['SHOT', SHOT], ['BURST', BURST], ['BOMB', BOMB], ['ENEMY', ENEMY]] as const) {
     const ys = 33 - pic.length;
     sprt.push(`${name}YT:\tDW\t${name}R0`, ...Array.from({ length: ys - 1 }, (_, y) => `\tDW\t${name}R${y + 1}`));
     for (let y = 0; y < ys; y++) {
@@ -327,6 +364,28 @@ async function source(): Promise<string> {
   GOTEXT.forEach((t, i) => font.push(`GOT${i}:\tDB\t${[...t].map(ch => { const g = GLYPHS.indexOf(ch); if (g < 0) throw new Error(`no glyph for ${ch}`); return String(g); }).join(',')},&HFF\t;${t}`));
   font.push(`ICON:\tDB\t${Array.from({ length: ICON_W }, (_, c) => hex(glyphByte(ICON, c))).join(',')}`);
   src = src.replace(/^@FONT@$/m, font.join('\n'));
+  // ETEST, each enemy's box test written out (IX: ETBL; on a hit, $6: its entry)
+  src = src.replace(/^@ETESTU@$/m, Array.from({ length: NENEMY }, (_, i) => {
+    const o = (n: number) => `&H${(5 * i + n).toString(16).toUpperCase().padStart(2, '0')}`;
+    return [`\tLD\t$0,(ix+${o(0)})`, '\tSBC\t$0,$30\t;flying?', `\tJR\tNZ,ETN${i}`, `ETX${i}:\tAD\t$24,@DEX@`,
+      `\tLD\t$1,(ix+${o(1)})\t;x <= its last column?`, '\tLD\t$2,$1', '\tAD\t$2,@EWM1@', '\tSBC\t$2,$8', `\tJR\tC,ETN${i}`,
+      '\tLD\t$2,$8\t\t;its column 0 <= the box\'s last?', '\tAD\t$2,$10', '\tSBC\t$2,$1', `\tJR\tC,ETN${i}`,
+      `\tLD\t$1,(ix+${o(2)})\t;and so its rows`, '\tLD\t$2,$1', '\tAD\t$2,@EHM1@', '\tSBC\t$2,$9', `\tJR\tC,ETN${i}`,
+      '\tLD\t$2,$9', '\tAD\t$2,$21', '\tSBC\t$2,$1', `\tJR\tC,ETN${i}`, `\tLDW\t$6,${i ? `ETB${i}` : 'ETBL'}`, '\tJP\tETH', `ETN${i}:`].join('\n');
+  }).join('\n'));
+  src = src.replace(/^@ETBLD@$/m, Array.from({ length: NENEMY }, (_, i) => `${i ? `ETB${i}` : 'ETBL'}:\tDS\t5`).join('\n'));
+  src = src.replace(/^@EWAVE@$/m, `EWAVE:\tDB\t${EWAVE.join(',')}`);
+  src = src.replace(/^@SPDTICK@$/m, `SPDTICK:\tDB\t${FRAME_MS.map(ms => Math.round(ms / TICK_MS)).join(',')}`);
+  const tk = (ms: number) => String(Math.round(ms / TICK_MS)), lth = (q: number) => hex(0x40 * q);
+  src = src.replaceAll('@T2@', tk(STAGES[1]!.from)).replaceAll('@T3@', tk(STAGES[2]!.from))
+    .replaceAll('@LTH1@', lth(STAGES[0]!.quarters)).replaceAll('@LTH2@', lth(STAGES[1]!.quarters)).replaceAll('@LTH3@', lth(STAGES[2]!.quarters))
+    .replaceAll('@NENEMY@', String(NENEMY)).replaceAll('@EV@', String(EV)).replaceAll('@EX0@', String(EX0)).replaceAll('@EAMP@', String(EAMP))
+    .replaceAll('@ECYMAX@', String(ECYMAX)).replaceAll('@EWMASK@', hex(EWAVE_N - 1)).replaceAll('@EWM1@', String(ENEMY[0]!.length - 1))
+    .replaceAll('@EHM1@', String(ENEMY.length - 1)).replaceAll('@EGAP@', String(EGAP)).replaceAll('@EGAPMIN@', String(EGAPMIN)).replaceAll('@EGAP0@', String(EGAP0))
+    .replaceAll('@ETBLSZ@', String(5 * NENEMY))
+    .replaceAll('@DEM@', String(debt(COST.EMOVE))).replaceAll('@DEO@', String(debt(COST.EOFF))).replaceAll('@DED@', String(debt(COST.EDIE)))
+    .replaceAll('@DES@', String(debt(COST.ESPAWN))).replaceAll('@DEK@', String((debt(COST.EKILL) + 0x10000) & 0xffff)).replaceAll('@DEX@', String(debt(COST.EBOX)));
+  if (STAGES.some((st, i) => st.enemies !== i + 1) || STAGES[2]!.from / TICK_MS > 0xffff) throw new Error('the stages: 1, 2, 3 enemies, the last within 16 bits of ticks');
   src = src.replace(/^@BPATH@$/m, [`BDX:\tDB\t0,${BOMB_PATH.map(p => p[0]).join(',')}`, `BDY:\tDB\t0,${BOMB_PATH.map(p => p[1]).join(',')}`].join('\n'));
   GOTEXT.forEach((_, i) => { src = src.replaceAll(`@GOP${i}@`, String(384 * i + goX(i))); });
   // the pew: for each of its frames, which of 32 turns of PACE's loop flip the buzzer
@@ -346,13 +405,13 @@ async function source(): Promise<string> {
     .replaceAll('@NSHOT@', String(NSHOT)).replaceAll('@SHV@', String(SHV)).replaceAll('@SHLIM@', String(SHLIM)).replaceAll('@SHDY@', String(SHDY))
     .replaceAll('@FIREGAP@', String(FIREGAP)).replaceAll('@NBURST@', String(NBURST)).replaceAll('@BURSTN@', String(BURSTN))
     .replaceAll('@BXLIM@', String(BXLIM)).replaceAll('@BYLIM@', String(BYLIM)).replaceAll('@NPEW1@', String(PEW_HZ.length + 1))
-    .replaceAll('@SHOTSZ@', String(3 * NSHOT)).replaceAll('@BTBLSZ@', String(3 * NBURST)).replaceAll('@CLRN@', String(3 * NSHOT + 3 * NBURST + 2 + 3 * NBOMB + 1))
-    .replaceAll('@OVSZ@', String(10 * 2 * (1 + NSHOT + NBURST + NBOMB)))
+    .replaceAll('@SHOTSZ@', String(3 * NSHOT)).replaceAll('@BTBLSZ@', String(3 * NBURST)).replaceAll('@CLRN@', String(3 * NSHOT + 3 * NBURST + 2 + 3 * NBOMB + 1 + 5 * NENEMY + 1))
+    .replaceAll('@OVSZ@', String(10 * 2 * (1 + NSHOT + NBURST + NBOMB + NENEMY)))
     .replaceAll('@NBOMB@', String(NBOMB)).replaceAll('@BOMBSZ@', String(3 * NBOMB)).replaceAll('@BOMBGAP@', String(BOMBGAP))
     .replaceAll('@BXEND@', String(BXEND)).replaceAll('@BYMAXB@', String(BYMAXB)).replaceAll('@BDX0@', String(BDX0)).replaceAll('@BDY0@', String(BDY0))
     .replaceAll('@BAGEMAX@', String(BOMB_PATH.length)).replaceAll('@DBS@', String(debt(COST.BSHOW))).replaceAll('@DBH@', String(debt(COST.BHIT))).replaceAll('@DBT@', String(debt(COST.BTEST2))).replaceAll('@DFU@', String(debt(COST.NOFIRE))).replaceAll('@DSF@', String(debt(COST.FSKIP))).replaceAll('@DLR@', String(debt(COST.LRES))).replaceAll('@DDR@', String(debt(COST.DROP)))
     .replaceAll('@DSL@', String(debt(COST.SHOT))).replaceAll('@DSO@', String(debt(COST.SHOW))).replaceAll('@DFI@', String(debt(COST.FIRE)))
-    .replaceAll('@DSH@', String(debt(COST.SHHIT))).replaceAll('@DSC@', String(Math.round(32 * COST.SCAN / LOOP))).replaceAll('@DSX@', String(Math.round(32 * COST.SCANX / LOOP))).replaceAll('@DB2@', String(debt(COST.BAND2))).replaceAll('@DOR@', String(debt(COST.REST))).replaceAll('@DMB@', String(debt(COST.MBYTE))).replaceAll('@DKL@', String(debt(COST.KILL))).replaceAll('@DBU@', String(debt(COST.BURST)))
+    .replaceAll('@DSH@', String(debt(COST.SHHIT))).replaceAll('@DSC@', String(Math.round(32 * COST.SCAN / LOOP))).replaceAll('@DSX@', String(Math.round(32 * COST.SCANX / LOOP))).replaceAll('@DB2@', String(debt(COST.BAND2))).replaceAll('@DB2N@', String((0x10000 - debt(COST.BAND2)) & 0xffff)).replaceAll('@DOR@', String(debt(COST.REST))).replaceAll('@DMB@', String(debt(COST.MBYTE))).replaceAll('@DKL@', String(debt(COST.KILL))).replaceAll('@DBU@', String(debt(COST.BURST)))
     .replaceAll('@DPT@', String(debt(COST.PTS))).replaceAll('@DDG@', String(debt(COST.DIGITS))).replaceAll('@DLF@', String(debt(COST.LIFE)))
     .replaceAll('@LIVES0@', String(LIVES0))
     .replace(/^PA2:\t@FINE@.*$/m, ['PA2:', ...Array(FINE_NOPS).fill('\tNOP')].join('\n'));
@@ -409,7 +468,7 @@ if (import.meta.main) {
   writeFileSync(resolve(here, 'SCRAMBLE.json'), JSON.stringify({
     format: 'vx4 machine code 1',
     name: 'SCRAMBLE',
-    description: 'Scramble, step 6: scrolling mountains, launchers firing missiles, the ship, its laser and bombs, a score and lives',
+    description: 'Scramble, step 7: scrolling mountains, launchers firing missiles, enemies, the ship, its laser and bombs, a score and lives',
     load: org, size: bin.length, entry: org, ramtop: org - 1,
     launcher: 'P7',
   }, null, 1) + '\n');
