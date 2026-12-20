@@ -58,16 +58,44 @@ export const SHIP = [
 ];
 /** Where it starts (its top left dot), and the furthest it can go. */
 export const SX0 = 16, SY0 = 6, XMAX = 191 - SHIP[0]!.length, YMAX = 32 - SHIP.length;
+// ── The laser ────────────────────────────────────────────────────────────────
+/** A shot: a dash SHOT_W x 1, fired from the ship's nose (row SHDY of the
+ *  ship), SHV dots a frame to the right. It must be longer than it moves
+ *  against the mountains in a frame (SHV + 1), or it could jump over a dot. */
+export const SHOT_W = 6, SHV = 5, SHDY = 2, NSHOT = 3;
+if (SHOT_W < SHV + 1) throw new Error('a shot could jump over a dot');
+/** Its reach: the right-hand end of a shot goes no further than column
+ *  REACH, so a launcher it meets has all its columns made. */
+export const REACH = 185, SHLIM = REACH - SHOT_W + 2;
+/** Frames between shots while EXE is held: one each FIREGAP + 1. */
+export const FIREGAP = 3;
+/** The burst where a shot hits, and the frames it is shown. */
+export const BURST = [
+  '#.#.#',
+  '.###.',
+  '##.##',
+  '.###.',
+  '#.#.#',
+];
+export const NBURST = 3, BURSTN = 4;
+export const BXLIM = 191 - 8 + 1, BYLIM = 32 - BURST.length + 1;   // (8 columns are drawn: the last must be on screen)
+/** The pew: the buzzer's pitch in each of its frames, in Hz. Played by
+ *  PACE's loop, which can flip the buzzer once a turn, so the highest is
+ *  half a turn's rate. */
+export const PEW_HZ = [900, 760, 640, 540, 460, 400];
+
 /** The pause between the flashes after a crash. */
 export const CRASH_MS = 120;
 /** The ship's first band (0-2) with its top on row y: it is in that band and the next. */
 export const shipBand = (y: number) => Math.min(y >> 3, 2);
-/** The ship's column c (0-7) with its top on row y, as a column number. */
-export function shipCol(c: number, y: number): number {
+/** A sprite's column c with its top on row y, as a column number. */
+export function spriteCol(pic: string[], c: number, y: number): number {
   let m = 0;
-  SHIP.forEach((row, r) => { if (row[c] === '#') m |= rowsMask(y + r, 1); });
+  pic.forEach((row, r) => { if (row[c] === '#') m |= rowsMask(y + r, 1); });
   return m >>> 0;
 }
+export const shipCol = (c: number, y: number) => spriteCol(SHIP, c, y);
+export const SHOT = ['#'.repeat(SHOT_W)];
 
 /** A 32-dot column as a number: bit 31 is the top row (row 0). */
 const rowsMask = (from: number, n: number) => { let m = 0; for (let r = from; r < from + n; r++) if (r >= 0 && r < 32) m |= 1 << (31 - r); return m >>> 0; };
@@ -94,25 +122,43 @@ export function bandByte(b: number, h: number): number {
 // A frame's work (WORK: SCROLL, MISS, DRAW, KEYS, with nothing extra to do),
 // then PACE's loop. test.ts measures both and fails if these are out of date.
 export const XTAL = 921;            // kHz, as the emulator runs the VX-4
-export const WORK = 20_980;         // cycles: a frame with nothing extra (SCROLL, MISS, DRAW, KEYS, PACE's own)
-export const LOOP = 336;            // cycles for one turn of PACE's loop (SAMPLE included)
+export const WORK = 21_390;         // cycles: a frame with nothing extra (SCROLL, MISS, DRAW, KEYS, PACE's own)
+export const LOOP = 473;            // cycles for one turn of PACE's loop (SAMPLE included)
 /** Frame times in ms, slowest first; SPD0 is the one it starts at. */
-export const FRAME_MS = [100, 80, 67, 50, 40];
+export const FRAME_MS = [100, 80, 67, 56];
 export const SPD0 = 3;
 export const loops = (ms: number) => Math.max(1, Math.round((ms * XTAL - WORK) / LOOP));
 // Work only some frames do is paid back out of PACE's wait (DEBTADD), so
 // every frame takes as long: cycles a missile moved (MDRAW), a slope picked
 // (GN5), a missile's wait drawn (WAIT), a launcher on screen looked after
 // (LIVE, at MSL), a launcher's column made (LCOL, at PUL), a turn of the
-// search for a free LTBL entry (SEARCH, at GL1). test.ts measures them too.
-export const COST = { MDRAW: 1528, GN5: 1850, WAIT: 727, LIVE: 324, LCOL: 379, SEARCH: 150 };
+// search for a free LTBL entry (SEARCH, at GL1), a shot moved and looked at
+// (SHOT, at SHL), a shot drawn and put back (SHOW, at SHO), one fired
+// (FIRE, at FIR), what a shot hit found (SHHIT, at SHH), a launcher taken
+// out (KILL, at KIL), a burst moved, drawn and put back (BURST, at BUR and
+// BURN), a turn of the search for what a shot hit (SCAN, at SM1 and SL1),
+// a sprite's second band drawn and put back (BAND2, at B2: the ship's and
+// the bursts', when their rows are in two bands), a record put back after
+// DRAW (REST, at ORS: it is paid for in the next frame's PACE, as it is in
+// that frame's time; SHOW, BURST and BAND2 are only the drawing), a byte
+// of the rings a missile changes (MBYTE, at MB0).
+// test.ts measures them too.
+export const COST = { MDRAW: 1483, GN5: 1882, WAIT: 882, LIVE: 323, LCOL: 332, SEARCH: 119,
+  SHOT: 215, SHOW: 1660, FIRE: 457, SHHIT: 1470, SCAN: 125, KILL: 4626, BURST: 1269, BAND2: 680, REST: 367, MBYTE: 85 };
 export const debt = (cycles: number) => Math.round(16 * cycles / LOOP);   // in sixteenths of a loop
+/** Which of 32 turns of PACE's loop flip the buzzer, for a pitch of hz:
+ *  as evenly spread as they can be. */
+export function pewFlips(hz: number): boolean[] {
+  const r = 2 * hz * LOOP / (XTAL * 1000);          // flips a turn
+  if (r > 1) throw new Error(`${hz} Hz is too high for PACE's loop`);
+  return Array.from({ length: 32 }, (_, i) => Math.floor((i + 1) * r + 0.5) > Math.floor(i * r + 0.5));
+}
 /** PACE's last, short loop: NOPs to make a turn of it a sixteenth of LOOP
  *  (test.ts measures it as FINE). */
-export const FINE_NOPS = 0;
+export const FINE_NOPS = 1;
 
 // ── The keys, from the emulator's own tables ─────────────────────────────────
-export const CALCKEY: Record<string, number> = { BRK: 67, LEFT: 10, RIGHT: 11, A: 14, Z: 35, ZERO: 78, DOT: 79 };
+export const CALCKEY: Record<string, number> = { BRK: 67, LEFT: 10, RIGHT: 11, A: 14, Z: 35, ZERO: 78, DOT: 79, EXE: 81 };
 /** The key's line (for IA) and its bits in KY. */
 export async function keyBits(name: string): Promise<{ line: number; ky: number }> {
   const kb = await import(`${emuDir}/src/emulator/keyboard.ts`);
@@ -128,24 +174,28 @@ export async function keyBits(name: string): Promise<{ line: number; ky: number 
  *  until its bits are clear of the other lines', and ORed into $25. KEYBIT:
  *  each key's bit in $25 (and in MOVEK). */
 async function keyPlan() {
-  const byLine = new Map<number, { name: string; ky: number }[]>();
-  for (const name of ['RIGHT', 'LEFT', 'BRK', 'A', 'Z', 'ZERO', 'DOT']) {
-    const { line, ky } = await keyBits(name);
-    if (ky > 0xff) throw new Error(`${name}: in KY's high byte`);
-    byLine.set(line, [...(byLine.get(line) ?? []), { name, ky }]);
+  // a group: the keys of one line in one byte of KY ($0: the low, $1: the high)
+  const groups = new Map<string, { line: number; reg: string; keys: { name: string; ky: number }[] }>();
+  for (const name of ['RIGHT', 'LEFT', 'BRK', 'A', 'Z', 'ZERO', 'DOT', 'EXE']) {
+    const { line, ky: k16 } = await keyBits(name);
+    const [reg, ky] = k16 & 0xff ? ['$0', k16 & 0xff] : ['$1', k16 >> 8];
+    const g = groups.get(`${line}${reg}`) ?? { line, reg, keys: [] };
+    g.keys.push({ name, ky });
+    groups.set(`${line}${reg}`, g);
   }
-  const bit: Record<string, number> = {}, code: string[] = [];
+  const bit: Record<string, number> = {}, part = new Map<number, string[]>();
   let used = 0;
-  // (the lines with the most keys first: they have the least room to move)
-  for (const [line, keys] of [...byLine].sort((p, q) => q[1].length - p[1].length)) {
-    const m = keys.reduce((t, k) => t | k.ky, 0);
+  // (the groups with the most keys first: they have the least room to move)
+  for (const g of [...groups.values()].sort((p, q) => q.keys.length - p.keys.length)) {
+    const m = g.keys.reduce((t, k) => t | k.ky, 0);
     let sh = 0;
     while (((m >> sh) & used) || ((m >> sh) << sh) !== m) if (++sh > 7) throw new Error('the keys do not fit in a byte');
     used |= m >> sh;
-    for (const k of keys) bit[k.name] = k.ky >> sh;
-    code.push(`\tPST\tia,&H${line.toString(16)}\t;${keys.map(k => k.name).join(', ')}`, '\tGRE\tky,$0',
-      `\tAN\t$0,&H${m.toString(16)}`, ...Array(sh).fill('\tBID\t$0'), '\tOR\t$25,$0');
+    for (const k of g.keys) bit[k.name] = k.ky >> sh;
+    part.set(g.line, [...(part.get(g.line) ?? []), `\tAN\t${g.reg},&H${m.toString(16)}\t;${g.keys.map(k => k.name).join(', ')}`,
+      ...Array(sh).fill(`\tBID\t${g.reg}`), `\tOR\t$25,${g.reg}`]);
   }
+  const code = [...part].flatMap(([line, lines]) => [`\tPST\tia,&H${line.toString(16)}`, '\tGRE\tky,$0', ...lines]);
   return { bit, code: code.join('\n') };
 }
 const plan = await keyPlan();
@@ -166,14 +216,26 @@ async function source(): Promise<string> {
   for (let yy = 0; yy < 32; yy++) mtab.push(`\tDB\t${bandsOf(missileCol(yy)).map(hex).join(',')}\t;YY ${yy}`);
   src = src.replace(/^@SAMPLE@$/m, plan.code);
   for (const [k, b] of Object.entries(KEYBIT)) src = src.replaceAll(`@KB_${k}@`, `&H${b.toString(16).toUpperCase()}`);
-  // SHIPYT: for each row its top can be on, SHIPRy: its first band's ring (from BB), then its 8
-  // bytes in that band and its 8 in the next
-  const shipt = ['SHIPYT:\tDW\tSHIPR0', ...Array.from({ length: YMAX }, (_, y) => `\tDW\tSHIPR${y + 1}`)];
-  for (let y = 0; y <= YMAX; y++) {
-    const b = shipBand(y), cols = SHIP[0]!.split('').map((_, c) => shipCol(c, y));
-    shipt.push(`SHIPR${y}:\tDW\t${384 * b}`, `\tDB\t${[...cols.map(m => bandOf(m, b)), ...cols.map(m => bandOf(m, b + 1))].map(hex).join(',')}`);
+  // the sprites: for each row its top can be on, NAMERy: its first band's
+  // ring (from BB), how many bands it is in, then its 8 bytes in that band
+  // and its 8 in the next
+  const sprt: string[] = [];
+  for (const [name, pic] of [['SHIP', SHIP], ['SHOT', SHOT], ['BURST', BURST]] as const) {
+    const ys = 33 - pic.length;
+    sprt.push(`${name}YT:\tDW\t${name}R0`, ...Array.from({ length: ys - 1 }, (_, y) => `\tDW\t${name}R${y + 1}`));
+    for (let y = 0; y < ys; y++) {
+      const b = shipBand(y), cols = Array.from({ length: 8 }, (_, c) => spriteCol(pic, c, y));
+      const two = cols.some(m => bandOf(m, b + 1));
+      sprt.push(`${name}R${y}:\tDW\t${384 * b}`, `\tDB\t${[two ? 2 : 1, ...cols.map(m => bandOf(m, b)), ...cols.map(m => bandOf(m, b + 1))].map(hex).join(',')}`);
+    }
   }
-  src = src.replace(/^@SHIPT@$/m, shipt.join('\n'));
+  src = src.replace(/^@SPRT@$/m, sprt.join('\n'));
+  const send = (n: number) => [...Array(n >> 3).fill('\tLDIM\t$0,(ix+$31),8\n\tSTLM\t$0,8'), ...(n & 7 ? [`\tLDIM\t$0,(ix+$31),${n & 7}\n\tSTLM\t$0,${n & 7}`] : [])].join('\n');
+  src = src.replace(/^@SEND96@$/m, send(96)).replace(/^@SEND95@$/m, send(95));
+  // the pew: for each of its frames, which of 32 turns of PACE's loop flip the buzzer
+  const sndt = ['SNDP:\tDW\tSNDQ', ...PEW_HZ.map((_, i) => `\tDW\tSNDT${i + 1}`), 'SNDQ:\tDB\t' + Array(32).fill('0').join(',')];
+  PEW_HZ.forEach((hz, i) => sndt.push(`SNDT${i + 1}:\tDB\t${pewFlips(hz).map(f => f ? '&HC0' : '0').join(',')}\t;${hz} Hz`));
+  src = src.replace(/^@SNDT@$/m, sndt.join('\n'));
   return src.replace(/^@BANDT@$/m, bandt.join('\n')).replace(/^@SPDTAB@$/m, spd.join('\n'))
     .replace(/^@LTAB@$/m, ltab.join('\n')).replace(/^@MTAB@$/m, mtab.join('\n'))
     .replaceAll('@NLT@', String(NLT))
@@ -184,6 +246,13 @@ async function source(): Promise<string> {
     .replaceAll('@HMIN4@', String(4 * HMIN)).replaceAll('@HMAX4@', String(4 * HMAX))
     .replaceAll('@SX0@', String(SX0)).replaceAll('@SY0@', String(SY0)).replaceAll('@XMAX@', String(XMAX)).replaceAll('@YMAX@', String(YMAX))
     .replaceAll('@CRWAIT@', String(Math.round(CRASH_MS * XTAL / LOOP)))
+    .replaceAll('@NSHOT@', String(NSHOT)).replaceAll('@SHV@', String(SHV)).replaceAll('@SHLIM@', String(SHLIM)).replaceAll('@SHDY@', String(SHDY))
+    .replaceAll('@FIREGAP@', String(FIREGAP)).replaceAll('@NBURST@', String(NBURST)).replaceAll('@BURSTN@', String(BURSTN))
+    .replaceAll('@BXLIM@', String(BXLIM)).replaceAll('@BYLIM@', String(BYLIM)).replaceAll('@NPEW1@', String(PEW_HZ.length + 1))
+    .replaceAll('@SHOTSZ@', String(3 * NSHOT)).replaceAll('@BTBLSZ@', String(3 * NBURST)).replaceAll('@CLRN@', String(3 * NSHOT + 3 * NBURST + 2))
+    .replaceAll('@OVSZ@', String(10 * 2 * (1 + NSHOT + NBURST)))
+    .replaceAll('@DSL@', String(debt(COST.SHOT))).replaceAll('@DSO@', String(debt(COST.SHOW))).replaceAll('@DFI@', String(debt(COST.FIRE)))
+    .replaceAll('@DSH@', String(debt(COST.SHHIT))).replaceAll('@DSC@', String(debt(COST.SCAN))).replaceAll('@DB2@', String(debt(COST.BAND2))).replaceAll('@DOR@', String(debt(COST.REST))).replaceAll('@DMB@', String(debt(COST.MBYTE))).replaceAll('@DKL@', String(debt(COST.KILL))).replaceAll('@DBU@', String(debt(COST.BURST)))
     .replace(/^PA2:\t@FINE@.*$/m, ['PA2:', ...Array(FINE_NOPS).fill('\tNOP')].join('\n'));
 }
 
@@ -238,7 +307,7 @@ if (import.meta.main) {
   writeFileSync(resolve(here, 'SCRAMBLE.json'), JSON.stringify({
     format: 'vx4 machine code 1',
     name: 'SCRAMBLE',
-    description: 'Scramble, step 3: scrolling mountains, launchers firing missiles, the ship',
+    description: 'Scramble, step 4: scrolling mountains, launchers firing missiles, the ship and its laser',
     load: org, size: bin.length, entry: org, ramtop: org - 1,
     launcher: 'P7',
   }, null, 1) + '\n');

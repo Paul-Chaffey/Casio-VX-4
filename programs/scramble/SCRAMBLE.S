@@ -1,7 +1,8 @@
 ;---------------------------------------------------------------
-; SCRAMBLE.S - step 2 of a Scramble-style game for the VX-4 (HD61700):
+; SCRAMBLE.S - a Scramble-style game for the VX-4 (HD61700), step 4:
 ; a mountain range that scrolls from right to left without flicker,
-; with missile launchers in its valleys that fire missiles straight up.
+; with missile launchers in its valleys that fire missiles straight up,
+; a ship to fly over it, and a laser to shoot them with.
 ;
 ; The screen is never cleared and never drawn in two steps. Each frame
 ; every column's final bytes go straight to the LCD controller, in its
@@ -40,13 +41,27 @@
 ; mountain, launcher or missile: a crash. Then everything stops, the
 ; ship flashes, and after a pause a new range begins.
 ;
-; Keys: A up, Z down, 0 left, . right (the ship); right arrow faster,
-; left arrow slower; BRK back to BASIC.
+; EXE fires the laser: a 6 x 1 dash from the ship's nose, 5 dots a frame
+; to the right, up to 3 at once. Shots and the bursts where they hit are
+; drawn as the ship is (OVLON before DRAW, OVLOFF after, a record each
+; band). A shot meeting a dot stops: a missile it meets is rubbed out, a
+; launcher's dots are taken out of the rings (its missile, if one is up,
+; flies on), a mountain just stops it.
+;
+; The pew is played in PACE's loop: each turn may flip the buzzer bits
+; of port PD, as a table for this frame of the pew says, so the sound
+; costs no time and the frames stay even.
+;
+; Keys: A up, Z down, 0 left, . right (the ship), EXE fire; right arrow
+; faster, left arrow slower; BRK back to BASIC.
 ;
 ; build.ts fills in @ORG@, the tables (@BANDT@, @LTAB@, @MTAB@,
 ; @SPDTAB@), numbers (@SPD0@, @NSPDM1@, @HMIN4@, @HMAX4@,
 ; @NLT@, @MSTART@, the debts @DMD@, @DGN@, @DWT@, @DLV@, @DLC@, @DGL@,
-; the ship's @SX0@, @SY0@, @XMAX@, @YMAX@, @CRWAIT@, PACE's @FINE@) and the keys
+; the ship's @SX0@, @SY0@, @XMAX@, @YMAX@, @CRWAIT@, PACE's @FINE@, the shots'
+; and bursts' @NSHOT@, @SHV@, @SHLIM@, @SHDY@, @FIREGAP@, @NBURST@, @BURSTN@,
+; @BXLIM@, @BYLIM@, the pew's @NPEW1@, the debts @DSL@, @DSO@, @DFI@, @DSH@,
+; @DKL@, @DBU@, the sprite tables @SPRT@, the pew's @SNDT@) and the keys
 ; (@SAMPLE@, @KB_xxx@: their bits in $25).
 ; $30 = 1 and $31 = 0 throughout, as the ROM has them; $25 gathers the
 ; keys from one KEYS to the next, so nothing else may use it.
@@ -83,16 +98,27 @@ MAIN:	PPSW	$2
 	ST	$31,($2)
 	LDW	$2,NCRASH
 	ST	$31,($2)
+	GPO	$0		;the buzzer: PD kept for the exit, then its bits
+	LDW	$2,PDSAVE	;7-6 = 01, as MUSIC and SPRTEST have them
+	ST	$0,($2)
+	AN	$0,&H3F
+	OR	$0,&H40
+	PST	pd,$0
+	LDW	$2,PDV
+	ST	$0,($2)
 	LD	$25,$31		;no keys gathered yet
 RESTART:CAL	INIT
 BEGUN:	CAL	DRAW		;(test.ts: the first screenful is made)
 LOOP:	CAL	SCROLL
 	CAL	MISS
 	CAL	MOVE
+	CAL	BURSTS
+	CAL	SHOTS
+	CAL	SOUND
 	CAL	PACE		;(here, so it pays this frame's DEBT: frames go out evenly)
-	CAL	SHIPON
+	CAL	OVLON
 	CAL	DRAW
-	CAL	SHIPOFF
+	CAL	OVLOFF
 FRAME:	NOP			;(test.ts: a frame is on the LCD)
 	CAL	KEYS
 	LDW	$2,HIT
@@ -110,21 +136,33 @@ CRASH:	LDW	$2,NCRASH
 	LD	$0,($2)
 	AD	$0,$30
 	ST	$0,($2)
-	LD	$15,&H04	;4 flashes
+	LD	$0,&H04	;4 flashes
+	CAL	CRSET
 CR1:	CAL	DRAW		;off (the rings hold no ship)
 	CAL	CWAIT
-	CAL	SHIPON		;on
+	CAL	OVLON		;on
 	CAL	DRAW
-	CAL	SHIPOFF
+	CAL	OVLOFF
 	CAL	CWAIT
-	SB	$15,$30
+	CAL	CRDEC
 	JR	NZ,CR1
 	CAL	DRAW		;gone
-	LD	$15,&H05
+	LD	$0,&H05
+	CAL	CRSET
 CR2:	CAL	CWAIT
-	SB	$15,$30
+	CAL	CRDEC
 	JR	NZ,CR2
 	JP	RESTART
+; CRSET, CRDEC: CRN, the crash's count (in memory: OVLON and DRAW use
+; every register there is)
+CRSET:	LDW	$2,CRN
+	ST	$0,($2)
+	RTN
+CRDEC:	LDW	$2,CRN
+	LD	$0,($2)
+	SB	$0,$30
+	ST	$0,($2)
+	RTN
 
 ; CWAIT: about 120 ms, looking at the keys: BRK leaves
 CWAIT:	LDW	$12,@CRWAIT@
@@ -136,7 +174,10 @@ CW1:	CAL	SAMPLE
 	RTN
 
 ; EXIT: back to BASIC through END
-EXIT:	LDW	$2,CLS
+EXIT:	LDW	$2,PDSAVE	;the buzzer's port as it was
+	LD	$0,($2)
+	PST	pd,$0
+	LDW	$2,CLS
 	CAL	ROMCALL
 	LDW	$0,SAVEIE
 	LD	$0,($0)
@@ -185,6 +226,12 @@ IN0:	ST	$31,($2)
 	LDW	$2,SHIPY
 	LD	$0,@SY0@
 	ST	$0,($2)
+	LDW	$2,SHOT		;no shots, no bursts, no pew
+	LD	$0,@CLRN@
+IN2:	ST	$31,($2)
+	ADW	$2,$30
+	SB	$0,$30
+	JR	NZ,IN2
 	LDW	$10,&H0000	;columns 0-190
 IN1:	CAL	GEN
 	CAL	PUTCOL
@@ -283,7 +330,8 @@ WAIT:	LDW	$26,@DWT@	;its time, paid back in PACE
 
 ;---------------------------------------------------------------
 ; MISS: the launchers and their missiles. LTBL entry: state (0 free, 1
-; idle, 2 a missile up, 3 reserved by GEN), k (its column 0's place),
+; idle, 2 a missile up, 4 a missile up whose launcher was shot, &H80
+; reserved by GEN), k (its column 0's place),
 ; its top row, the missile's YY (its rows are YY - 4 to YY - 1) and the
 ; frames to wait before it fires. A launcher's x on screen is k - START
 ; (192 added when that is below 0). Each frame:
@@ -293,7 +341,8 @@ WAIT:	LDW	$26,@DWT@	;its time, paid back in PACE
 ; - idle: the wait counts down; at 0, once the launcher is all on
 ;   screen (x <= 186), it fires: the missile starts in its tube;
 ; - a missile up: it moves up a dot; once it is off the top the
-;   launcher is idle again, with a new wait.
+;   launcher is idle again, with a new wait (or, shot, the entry is
+;   freed).
 ;---------------------------------------------------------------
 MISS:	LDW	$2,START
 	LD	$15,($2)
@@ -303,7 +352,7 @@ MS1:	PRE	iz,$12
 	LD	$0,(iz+&H00)
 	ANC	$0,$0
 	JR	Z,MSN		;free
-	SBC	$0,&H03
+	SBC	$0,&H80
 	JR	Z,MSN		;reserved: not made yet
 MSL:	LDW	$26,@DLV@	;a launcher's time, paid back in PACE
 	CAL	DEBTADD
@@ -314,16 +363,16 @@ MSL:	LDW	$26,@DLV@	;a launcher's time, paid back in PACE
 	AD	$2,192
 MS2:	SBC	$2,191
 	JR	NZ,MS4
-	SBC	$0,&H02		;gone off the left
-	JR	NZ,MS3
+	ANC	$0,&H06		;gone off the left: a missile up?
+	JR	Z,MS3
 	LD	$3,(iz+&H03)
 	LD	$4,$31
 	CAL	MDRAW		;its missile rubbed out
 MS3:	PRE	iz,$12
 	ST	$31,(iz+&H00)	;free
 	JR	MSN
-MS4:	SBC	$0,&H02
-	JR	Z,MS6
+MS4:	ANC	$0,&H06
+	JR	NZ,MS6		;a missile up
 	LD	$3,(iz+&H04)	;idle: wait
 	ANC	$3,$3
 	JR	Z,MS5
@@ -349,7 +398,12 @@ MS6:	LD	$3,(iz+&H03)	;a missile up: up a dot
 	LD	$4,(iz+&H03)
 	ANC	$4,$4
 	JR	NZ,MSN
-	ST	$30,(iz+&H00)	;off the top: idle again
+	LD	$0,(iz+&H00)	;off the top
+	SBC	$0,&H04
+	JR	NZ,MS7
+	ST	$31,(iz+&H00)	;its launcher shot: free
+	JR	MSN
+MS7:	ST	$30,(iz+&H00)	;idle again
 	CAL	WAIT
 MSN:	LDW	$2,5
 	ADW	$12,$2
@@ -362,9 +416,9 @@ MSN:	LDW	$2,5
 ; together, and in its columns (places k + 1 and k + 2, less 192 past
 ; 191) each band's byte is XORed with them, in both copies: the old
 ; missile goes, the new one comes. Bands with nothing changing are
-; skipped. Only sky is ever under a missile (test.ts checks), so
-; nothing else is touched. Keeps $1, $3, $4, $12-$15 and $25 (uses $2,
-; $6-$11, $16-$19, $26-$29).
+; skipped (each byte changed is paid for: DEBT). Only sky is ever under a
+; missile (test.ts checks), so nothing else is touched. Keeps $1, $3, $4,
+; $12-$15 and $25 (uses $2, $6-$11, $16-$19, $22-$24, $26-$29).
 MDRAW:	LDW	$26,@DMD@	;its time, paid back in PACE
 	CAL	DEBTADD
 	LDW	$6,MTAB		;the old missile's dots: $16-$19
@@ -387,9 +441,13 @@ MDRAW:	LDW	$26,@DMD@	;its time, paid back in PACE
 	XR	$18,$8
 	XR	$19,$9
 	LDW	$28,384
+	LD	$24,$31		;(the bytes changed: their time, below)
 	LD	$8,$1
 	CAL	MD1		;column k + 1
-;	(then k + 2: falls into MD1)
+	CAL	MD1		;column k + 2
+	LD	$26,$24		;the bytes' time, paid back in PACE
+	LD	$27,$31
+	JP	DEBTADD
 MD1:	AD	$8,$30
 	SBC	$8,192
 	JR	C,MD2
@@ -408,6 +466,7 @@ MD2:	LD	$9,$31
 ; MDB: XOR $10 into the byte at $26,$27 and its copy, then $26 a band on
 MDB:	ANC	$10,$10
 	JR	Z,MB1
+MB0:	AD	$24,@DMB@
 	PRE	ix,$26
 	LD	$2,(ix+$31)
 	XR	$2,$10
@@ -459,78 +518,499 @@ MV3:	ANC	$10,@KB_DOT@	;right
 	AD	$0,$30
 MV4:	ST	$0,($2)
 	ST	$1,($4)
-	RTN
+	LD	$0,$1		;(its rows in two bands: more to draw)
+	LDW	$10,SHIPYT
+;	(falls into BAND2)
 
-; SHIPON: the ship into the bytes DRAW sends next: for its 8 columns,
-; in the two bands it is in, the ring bytes at START + its x (DRAW
-; reads exactly those) are kept in SAVE, checked against the ship's
-; dots (HIT = 1 if any meet), and ORed with them. SHIPT has, for each
-; row the ship's top can be on, where its first band's ring is in BB
-; (band 0-2 times 384), then its 8 bytes in that band and its 8 in the
-; next.
-SHIPON:	LDW	$2,SHIPY
-	LD	$0,($2)
-	BIU	$0
+; BAND2: a sprite with its top on row $0, from the table at $10,$11: if
+; it is in two bands, the second one's drawing and putting back is paid
+; for (DEBT). (uses $0, $1, $10, $11, $22, $23, $26-$29)
+BAND2:	BIU	$0
 	LD	$1,$31
-	LDW	$2,SHIPYT
-	ADW	$2,$0
-	LDW	$26,($2)	;its dots at this height
-	LDW	$0,($26)	;its first band's ring, from BB
-	LDW	$28,BB
-	ADW	$28,$0
+	ADW	$10,$0
+	LDW	$26,($10)
 	LDW	$0,2
 	ADW	$26,$0
-	LDW	$10,384
-	LDW	$2,START
-	LD	$0,($2)
-	LD	$1,$31
-	ADW	$28,$0
-	LDW	$2,SHIPX
-	LD	$0,($2)
-	ADW	$28,$0		;the bytes under its column 0
-	LDW	$2,SHIPP
-	STW	$28,($2)	;(for SHIPOFF)
+	LD	$0,($26)
+	SBC	$0,2
+	RTN	NZ
+B2:	LDW	$26,@DB2@
+	JP	DEBTADD
+
+; OVLON: the ship, the shots and the bursts into the bytes DRAW sends
+; next. Each goes in band by band (SPR, OVB): the 8 ring bytes at START
+; + its x (DRAW reads exactly those) are kept in a record on OVSTK, then
+; ORed with its dots. The ship goes first, so only it is checked against
+; what is there: HIT = 1 if any of its dots meets one.
+OVLON:	LDW	$2,OVLP
+	LDW	$4,OVSTK
+	STW	$4,($2)
+	LDW	$2,START	;BB + START: the bytes DRAW sends start there
+	LD	$4,($2)
+	LD	$5,$31
+	LDW	$2,BB
+	ADW	$4,$2
+	LDW	$2,OVBASE
+	STW	$4,($2)
 	LD	$24,$31		;nothing hit yet
-	LDW	$12,SAVE
-	CAL	SOB		;the first band
-	ADW	$28,$10
-	CAL	SOB		;the next
+	LDW	$2,SHIPX
+	LD	$8,($2)
+	LDW	$2,SHIPY
+	LD	$9,($2)
+	LDW	$10,SHIPYT
+	CAL	SPR
 	LDW	$2,HIT
 	ST	$24,($2)
+	LDW	$14,SHOT	;the shots: state, x, y
+ON1:	PRE	ix,$14
+	LD	$0,(ix+&H00)
+	ANC	$0,$0
+	JR	Z,ON2
+	LD	$8,(ix+&H01)
+	LD	$9,(ix+&H02)
+	LDW	$10,SHOTYT
+	CAL	SPR
+ON2:	LDW	$0,3
+	ADW	$14,$0
+	LDW	$0,BTBL		;(SHOT ends where BTBL starts)
+	SBCW	$14,$0
+	JR	NZ,ON1
+	LDW	$14,BTBL	;the bursts: frames left, x, y
+ON3:	PRE	ix,$14
+	LD	$0,(ix+&H00)
+	ANC	$0,$0
+	JR	Z,ON4
+	LD	$8,(ix+&H01)
+	LD	$9,(ix+&H02)
+	LDW	$10,BURSTYT
+	CAL	SPR
+ON4:	LDW	$0,3
+	ADW	$14,$0
+	LDW	$0,FIRECD	;(BTBL ends where FIRECD starts)
+	SBCW	$14,$0
+	JR	NZ,ON3
 	RTN
-; SOB: 8 ring bytes at $28 kept at $12, met by and ORed with the ship's
-; 8 at $26 ($12 and $26 move on 8; $24 = 1 if any dots meet)
-SOB:	PRE	ix,$28
+
+; SPR: a sprite with its left-hand column at x $8, its top on row $9,
+; from the table at $10,$11 (for each row: where its first band's ring is
+; in BB, how many bands it is in (1 or 2), then its 8 bytes in that band
+; and its 8 in the next). Keeps $14, $15, $24 ($24 = 1 if any of its dots
+; meets one).
+SPR:	LD	$0,$9
+	BIU	$0
+	LD	$1,$31
+	ADW	$10,$0
+	LDW	$26,($10)	;its dots at this height
+	LDW	$28,($26)	;its first band's ring, from BB
+	LDW	$2,OVBASE
+	LDW	$0,($2)
+	ADW	$28,$0
+	LD	$0,$8
+	LD	$1,$31
+	ADW	$28,$0		;the bytes under its column 0
+	LDW	$0,2
+	ADW	$26,$0
+	LD	$0,($26)	;how many bands
+	ADW	$26,$30
+	SB	$0,$30
+	JR	Z,OVB		;one: only the first
+	CAL	OVB		;the first band
+	LDW	$0,384
+	ADW	$28,$0
+;	(the next: falls into OVB)
+; OVB: one band of a sprite: the 8 ring bytes at $28 kept in a record at
+; OVLP (where they are, then the bytes), met by and ORed with its 8 at
+; $26 ($24 = 1 if any dots meet); $26 moves on 8, OVLP on 10
+OVB:	LDW	$2,OVLP
+	LDW	$12,($2)
+	STW	$28,($12)
+	LDW	$4,2
+	ADW	$12,$4
+	PRE	ix,$28
 	LDM	$16,(ix+$31),8
 	PRE	iz,$12
 	STM	$16,(iz+$31),8
+	LDW	$4,8
+	ADW	$12,$4
+	STW	$12,($2)
 	PRE	iz,$26
 	LDM	$0,(iz+$31),8
 	ANCM	$16,$0,8	;(Z only if no byte has a dot of both)
-	JR	Z,SB1
+	JR	Z,OB1
 	LD	$24,$30		;a hit
-SB1:	ORM	$16,$0,8
+OB1:	ORM	$16,$0,8
 	STM	$16,(ix+$31),8
-	LDW	$2,8
-	ADW	$12,$2
-	ADW	$26,$2
+	LDW	$4,8		;(its dots came in over $4)
+	ADW	$26,$4
 	RTN
 
-; SHIPOFF: the ring bytes under the ship put back (from SAVE)
-SHIPOFF:LDW	$2,SHIPP
+; OVLOFF: the ring bytes under the sprites put back, the last first,
+; each record's time paid for (DEBT)
+OVLOFF:	LDW	$2,OVLP
+	LDW	$12,($2)
+	LDW	$14,OVSTK
+OF1:	SBCW	$12,$14
+	RTN	Z
+	LDW	$0,10
+	SBW	$12,$0
+	LDW	$28,($12)
+	LDW	$0,2
+	ADW	$0,$12
+	PRE	iz,$0
+	LDM	$16,(iz+$31),8
+	PRE	ix,$28
+	STM	$16,(ix+$31),8
+ORS:	LDW	$26,@DOR@	;its time, paid back in the next PACE (before
+	CAL	DEBTADD		;the next DRAW: in the same frame's time)
+	JR	OF1
+
+;---------------------------------------------------------------
+; BURSTS: each burst (BTBL: frames left, x, y) moves left with the
+; mountains and its time runs down; at 0, or at the left-hand edge, it
+; is gone.
+;---------------------------------------------------------------
+BURSTS:	LDW	$14,BTBL
+BU1:	PRE	iz,$14
+	LD	$0,(iz+&H00)
+	ANC	$0,$0
+	JR	Z,BUN
+	SB	$0,$30
+	ST	$0,(iz+&H00)
+	ANC	$0,$0
+	JR	Z,BUN		;its time is up
+	LD	$1,(iz+&H01)
+	ANC	$1,$1
+	JR	NZ,BU2
+	ST	$31,(iz+&H00)	;at the left-hand edge: gone
+	JR	BUN
+BU2:	SB	$1,$30		;with the mountains
+	ST	$1,(iz+&H01)
+BUR:	LDW	$26,@DBU@	;its time (and its drawing's), paid back in PACE
+	CAL	DEBTADD
+	LD	$0,(iz+&H02)
+	LDW	$10,BURSTYT
+	CAL	BAND2
+BUN:	LDW	$0,3
+	ADW	$14,$0
+	LDW	$0,FIRECD	;(BTBL ends where FIRECD starts)
+	SBCW	$14,$0
+	JR	NZ,BU1
+	RTN
+
+; NEWBURST: a burst with its top left at x $0, row $1 (kept on the
+; screen), if BTBL has room. Keeps $8, $9, $12-$15.
+NEWBURST:SBC	$0,@BXLIM@
+	JR	C,NB0
+	LD	$0,@BXLIM@
+	SB	$0,$30
+NB0:	SBC	$1,@BYLIM@
+	JR	C,NB1
+	LD	$1,@BYLIM@
+	SB	$1,$30
+NB1:	LDW	$2,BTBL
+	LD	$4,@NBURST@
+	LDW	$6,3
+NB2:	LD	$5,($2)
+	ANC	$5,$5
+	JR	Z,NB3
+	ADW	$2,$6
+	SB	$4,$30
+	JR	NZ,NB2
+	RTN			;no room: no burst
+NB3:	LD	$5,@BURSTN@
+	ST	$5,($2)
+	ADW	$2,$30
+	ST	$0,($2)
+	ADW	$2,$30
+	ST	$1,($2)
+BURN:	LDW	$26,@DBU@
+	CAL	DEBTADD
+	LD	$0,$1
+	LDW	$10,BURSTYT
+	JR	BAND2
+
+;---------------------------------------------------------------
+; SHOTS: each shot (SHOT: state, x, y) moves on SHV dots; past the reach
+; (x >= SHLIM) it is gone, else SHTEST. Then EXE, gathered last frame
+; (MOVEK), fires one from the ship's nose, if one is free and FIREGAP
+; frames have gone since the last; the pew starts.
+;---------------------------------------------------------------
+SHOTS:	LDW	$14,SHOT
+SH1:	PRE	iz,$14
+	LD	$0,(iz+&H00)
+	ANC	$0,$0
+	JR	Z,SHN
+SHL:	LDW	$26,@DSL@	;its time, paid back in PACE
+	CAL	DEBTADD
+	PRE	iz,$14
+	LD	$0,(iz+&H01)
+	AD	$0,@SHV@
+	ST	$0,(iz+&H01)
+	SBC	$0,@SHLIM@
+	JR	C,SH2
+	ST	$31,(iz+&H00)	;out of reach: gone
+	JR	SHN
+SH2:	CAL	SHTEST
+SHN:	LDW	$0,3
+	ADW	$14,$0
+	LDW	$0,BTBL		;(SHOT ends where BTBL starts)
+	SBCW	$14,$0
+	JR	NZ,SH1
+	LDW	$2,FIRECD	;fire?
+	LD	$0,($2)
+	ANC	$0,$0
+	JR	Z,SF1
+	SB	$0,$30		;not yet
+	ST	$0,($2)
+	RTN
+SF1:	LDW	$2,MOVEK
+	LD	$0,($2)
+	ANC	$0,@KB_EXE@
+	RTN	Z
+	LDW	$2,SHIPX
+	LD	$8,($2)
+	AD	$8,8		;from its nose
+	SBC	$8,@SHLIM@
+	RTN	NC		;(too near the right-hand edge)
+	LDW	$14,SHOT	;a free one?
+SF2:	PRE	iz,$14
+	LD	$0,(iz+&H00)
+	ANC	$0,$0
+	JR	Z,FIR
+	LDW	$0,3
+	ADW	$14,$0
+	LDW	$0,BTBL
+	SBCW	$14,$0
+	JR	NZ,SF2
+	RTN			;all up
+FIR:	LDW	$26,@DFI@	;its time, paid back in PACE
+	CAL	DEBTADD
+	PRE	iz,$14
+	ST	$30,(iz+&H00)
+	ST	$8,(iz+&H01)
+	LDW	$2,SHIPY
+	LD	$0,($2)
+	AD	$0,@SHDY@
+	ST	$0,(iz+&H02)
+	LDW	$2,FIRECD
+	LD	$0,@FIREGAP@
+	ST	$0,($2)
+	LDW	$2,SNDT		;pew
+	ST	$30,($2)
+;	(falls into SHTEST)
+
+; SHTEST: does shot IZ (at x, y) meet anything in the rings, under its 6
+; columns on its row? Nothing: it is drawn this frame. Something: the
+; shot ends, and a missile there is rubbed out, or else a launcher there
+; is taken out of the rings, or else it was a mountain. Keeps $14, $15.
+SHTEST:	LD	$8,(iz+&H01)	;x
+	LD	$9,(iz+&H02)	;y
+	LD	$0,$9		;its band's ring
+	BID	$0
+	BID	$0
+	BID	$0
+	BIU	$0
+	LD	$1,$31
+	LDW	$2,BOFF
+	ADW	$2,$0
 	LDW	$28,($2)
-	LDW	$2,SAVE
-	PRE	iz,$2
-	LDM	$16,(iz+$31),8
+	LDW	$0,BB
+	ADW	$28,$0
+	LDW	$2,START
+	LD	$20,($2)
+	LD	$0,$20
+	LD	$1,$31
+	ADW	$28,$0
+	LD	$0,$8
+	ADW	$28,$0		;the bytes under it
+	LD	$0,$9		;its dot in them
+	AN	$0,&H07
+	LDW	$2,BITM
+	ADW	$2,$0
+	LD	$10,($2)
 	PRE	ix,$28
-	STM	$16,(ix+$31),8
-	LDW	$10,384
-	ADW	$28,$10
-	LDW	$2,SAVE2
-	PRE	iz,$2
-	LDM	$16,(iz+$31),8
+	LDM	$16,(ix+$31),6
+	OR	$16,$17
+	OR	$16,$18
+	OR	$16,$19
+	OR	$16,$20
+	OR	$16,$21
+	AN	$16,$10
+	JR	NZ,ST1
+SHO:	LDW	$26,@DSO@	;nothing there: drawn (its time paid back in PACE)
+	JP	DEBTADD
+ST1:	ST	$31,(iz+&H00)	;a hit: the shot ends
+SHH:	LDW	$26,@DSH@	;the time to see what it hit, paid back in PACE
+	CAL	DEBTADD
+	LDW	$2,START
+	LD	$20,($2)
+	LDW	$26,&H0000	;(the search's time, paid back in PACE)
+	LDW	$12,LTBL	;a missile there?
+	LD	$11,@NLT@
+SM1:	AD	$26,@DSC@
+	PRE	iz,$12
+	LD	$0,(iz+&H00)
+	ANC	$0,&H06
+	JR	Z,SM2		;no missile up
+	LD	$1,(iz+&H01)	;its column 1 on screen: k - START + 1
+	SB	$1,$20
+	JR	NC,SM3
+	AD	$1,192
+SM3:	AD	$1,$30
+	LD	$2,$1		;x <= its column 2?
+	AD	$2,$30
+	SBC	$2,$8
+	JR	C,SM2
+	LD	$2,$8		;its column 1 <= x + 5?
+	AD	$2,5
+	SBC	$2,$1
+	JR	C,SM2
+	LD	$2,$9		;its rows YY - 4 to YY - 1: y + 4 - YY <= 3
+	AD	$2,4
+	LD	$3,(iz+&H03)
+	SB	$2,$3
+	SBC	$2,4
+	JR	C,SMF
+SM2:	LDW	$0,5
+	ADW	$12,$0
+	SB	$11,$30
+	JR	NZ,SM1
+	JR	SL0
+SMF:	CAL	DEBTADD		;shot down: the missile at $12
+	PRE	iz,$12
+	LD	$1,(iz+&H01)	;a burst where it was
+	SB	$1,$20
+	JR	NC,SM4
+	AD	$1,192
+SM4:	LD	$0,$1
+	LD	$1,(iz+&H03)
+	SB	$1,5
+	JR	NC,SM5
+	LD	$1,$31
+SM5:	CAL	NEWBURST
+	PRE	iz,$12
+	LD	$1,(iz+&H01)
+	LD	$3,(iz+&H03)
+	LD	$4,$31
+	CAL	MDRAW		;rubbed out
+	PRE	iz,$12
+	ST	$31,(iz+&H03)
+	LD	$0,(iz+&H00)
+	SBC	$0,&H04
+	JR	NZ,SM6
+	ST	$31,(iz+&H00)	;(its launcher shot before: free)
+	RTN
+SM6:	ST	$30,(iz+&H00)	;its launcher idle, with a new wait
+	JP	WAIT
+SL0:	LDW	$12,LTBL	;a launcher there?
+	LD	$11,@NLT@
+SL1:	AD	$26,@DSC@
+	PRE	iz,$12
+	LD	$0,(iz+&H00)
+	ANC	$0,&H03
+	JR	Z,SL2		;no launcher
+	LD	$1,(iz+&H01)	;its column 0 on screen
+	SB	$1,$20
+	JR	NC,SL3
+	AD	$1,192
+SL3:	LD	$2,$1		;x <= its column 4?
+	AD	$2,4
+	SBC	$2,$8
+	JR	C,SL2
+	LD	$2,$8		;its column 0 <= x + 5?
+	AD	$2,5
+	SBC	$2,$1
+	JR	C,SL2
+	LD	$2,$9		;its rows top to top + 6: y - top <= 6
+	LD	$3,(iz+&H02)
+	SB	$2,$3
+	SBC	$2,7
+	JR	C,SLF
+SL2:	LDW	$0,5
+	ADW	$12,$0
+	SB	$11,$30
+	JR	NZ,SL1
+	JP	DEBTADD		;a mountain: nothing more
+SLF:	CAL	DEBTADD		;shot: the launcher at $12
+	PRE	iz,$12
+	LD	$1,(iz+&H01)	;a burst on it
+	SB	$1,$20
+	JR	NC,SL4
+	AD	$1,192
+SL4:	LD	$0,$1
+	LD	$1,(iz+&H02)
+	AD	$1,$30
+	CAL	NEWBURST
+KIL:	LDW	$26,@DKL@	;its time, paid back in PACE
+	CAL	DEBTADD
+	PRE	iz,$12
+	LD	$0,(iz+&H00)	;1: free; 2: its missile flies on alone
+	SBC	$0,&H02
+	JR	Z,KL0
+	LD	$0,$31
+KL0:	AD	$0,$0
+	ST	$0,(iz+&H00)
+	LD	$10,(iz+&H01)	;its 5 columns: each band's byte, both copies,
+	LD	$4,25		;without its dots (LTAB: on a floor 25 - top
+	LD	$2,(iz+&H02)	;high). Only sky and floor are around it, and
+	SB	$4,$2		;a missile in its tube is on none of its dots.
+	BIU	$4
+	BIU	$4
+	LD	$5,$31
+	LDW	$6,LTCOL
+	LD	$11,5
+KL1:	LDW	$26,($6)
+	ADW	$26,$4
+	LD	$0,$10
+	LD	$1,$31
+	LDW	$28,BB
+	ADW	$28,$0
+	LD	$3,4
+KL2:	LD	$0,($26)
+	ANC	$0,$0
+	JR	Z,KL4		;(none of its dots in this band)
+	XR	$0,&HFF
 	PRE	ix,$28
-	STM	$16,(ix+$31),8
+	LD	$2,(ix+$31)
+	AN	$2,$0
+	ST	$2,(ix+$31)
+	ST	$2,(ix+&HC0)
+KL4:	ADW	$26,$30
+	LDW	$0,384
+	ADW	$28,$0
+	SB	$3,$30
+	JR	NZ,KL2
+	LDW	$0,2
+	ADW	$6,$0
+	AD	$10,$30
+	SBC	$10,192
+	JR	C,KL3
+	LD	$10,$31
+KL3:	SB	$11,$30
+	JR	NZ,KL1
+	RTN
+
+;---------------------------------------------------------------
+; SOUND: the pew's table for this frame's PACE (SNDT: 0 silent, else
+; the pew's frame 1 on), then the next frame of it
+;---------------------------------------------------------------
+SOUND:	LDW	$2,SNDT
+	LD	$0,($2)
+	LD	$4,$0
+	ANC	$0,$0
+	JR	Z,SN1
+	AD	$0,$30
+	SBC	$0,@NPEW1@
+	JR	C,SN0
+	LD	$0,$31		;the end of it
+SN0:	ST	$0,($2)
+SN1:	BIU	$4
+	LD	$5,$31
+	LDW	$2,SNDP
+	ADW	$2,$4
+	LDW	$4,($2)
+	LDW	$2,SNDPTR
+	STW	$4,($2)
 	RTN
 
 ;---------------------------------------------------------------
@@ -547,14 +1027,12 @@ DRAW:	LDW	$2,START
 	ADW	$18,$2		;$18,$19: band 0's left-hand column
 	LD	$24,$31		;band 0
 DR1:	PRE	ix,$18
-	LD	$2,&H82		;the left-hand chip
-	LD	$16,12		;96 columns
-	CAL	SEND
-	LD	$2,&H92		;the right-hand chip
-	LD	$16,11		;88 columns, then 7
-	CAL	SEND
-	LDIM	$0,(ix+$31),7
-	STLM	$0,7
+	LD	$2,&H82		;the left-hand chip: 96 columns
+	CAL	CMD
+@SEND96@
+	LD	$2,&H92		;the right-hand chip: 95 columns
+	CAL	CMD
+@SEND95@
 	LDW	$2,384		;the next band's ring
 	ADW	$18,$2
 	AD	$24,$30
@@ -562,17 +1040,14 @@ DR1:	PRE	ix,$18
 	JR	NZ,DR1
 	RTN
 
-; SEND: the command for chip $2 (&H82 or &H92), column 0, band $24, then
-; $16 x 8 columns from IX on (IX moves on)
-SEND:	LD	$3,$31
+; CMD: the command for chip $2 (&H82 or &H92), column 0, band $24, then
+; on to data. (The data is sent 8 bytes at a time, LDIM then STLM, written
+; out in full by build.ts: no loop to go round.)
+CMD:	LD	$3,$31
 	LD	$4,$24
 	PPO	&HFF		;a command
 	STLM	$2,3
 	PPO	&HFE		;then data
-SE1:	LDIM	$0,(ix+$31),8
-	STLM	$0,8
-	SB	$16,$30
-	JR	NZ,SE1
 	RTN
 
 ;---------------------------------------------------------------
@@ -681,7 +1156,7 @@ GL1:	AD	$26,@DGL@
 	CAL	DEBTADD
 	JR	GNP		;none: no launcher
 GL2:	CAL	DEBTADD
-	LD	$15,&H03
+	LD	$15,&H80
 	ST	$15,($12)	;reserved
 	ST	$12,(ix+&H06)	;LENT
 	ST	$13,(ix+&H07)
@@ -761,13 +1236,13 @@ KY4:	ST	$0,($2)
 ; SAMPLE: the keys held now, ORed into $25, each its own bit (@KB_xxx@,
 ; from build.ts): a key line read, masked, shifted to its bits, ORed in.
 ; No jumps: as long whatever is held, so PACE's loop is always as long.
-; (uses $0)
+; (uses $0, $1)
 SAMPLE:
 @SAMPLE@
 	RTN
 
 ; PACE: wait out the rest of the frame, looking at the keys all the while
-; (SPDTAB: loop counts, less DEBT). The last loop is a short one, of 1-16
+; and playing the sound (SPDTAB: loop counts, less DEBT). The last loop is a short one, of 1-16
 ; sixteenths, so the whole of DEBT is paid each frame, to the sixteenth.
 PACE:	LDW	$2,SPEED
 	LD	$0,($2)
@@ -789,12 +1264,28 @@ PACE:	LDW	$2,SPEED
 	ADW	$4,$30		;and one more: paid in sixteenths, below
 	SBW	$12,$4
 	JR	C,PA0
-	JR	NZ,PA1
+	JR	NZ,PAS
 PA0:	LDW	$12,&H0001	;(more owed than the frame has: as short as can be)
 	LD	$6,&H0F
+PAS:	LDW	$2,SNDPTR	;the sound: this frame's table of flips (IZ),
+	LDW	$10,($2)	;where it is in it ($8), the port ($7)
+	PRE	iz,$10
+	LDW	$2,SNDPH
+	LD	$8,($2)
+	LDW	$2,PDV
+	LD	$7,($2)
 PA1:	CAL	SAMPLE
+	LD	$9,(iz+$8)	;&HC0: flip the buzzer this turn; 0: not
+	XR	$7,$9
+	PST	pd,$7
+	AD	$8,$30
+	AN	$8,&H1F
 	SBW	$12,$30
 	JR	NZ,PA1
+PAE:	LDW	$2,SNDPH
+	ST	$8,($2)
+	LDW	$2,PDV
+	ST	$7,($2)
 	XR	$6,&H0F		;16 - r sixteenths of a loop (1-16)
 	AD	$6,$30
 PA2:	@FINE@			;(a sixteenth of a loop: build.ts)
@@ -816,13 +1307,22 @@ TDONE:	NOP
 ; byte for a height of 0-32 dots
 @BANDT@
 ; the launcher (build.ts): for each of its columns 0-4, for each height
-; 0-HMAX of the floor under it, its dots in bands 0-3 (LSTRIDE bytes a
-; column)
+; 0-HMAX of the floor under it, its dots in bands 0-3
 @LTAB@
 ; the missile (build.ts): for each YY, its dots in bands 0-3
 @MTAB@
-; the ship (build.ts): for each row its top can be on, where its dots are
-@SHIPT@
+; the sprites (build.ts): the ship, the shot, the burst: for each row
+; its top can be on, where its dots are
+@SPRT@
+; the pew (build.ts): for each of its frames, 32 bytes, &HC0 on the turns
+; of PACE's loop that flip the buzzer; SNDP: where each frame's starts
+; (0: silence)
+@SNDT@
+BOFF:	DW	0		;each band's ring, from BB
+	DW	384
+	DW	768
+	DW	1152
+BITM:	DB	&H80,&H40,&H20,&H10,&H08,&H04,&H02,&H01	;each row's dot in its band
 LTCOL:	DW	LTAB0		;where each column's dots start (one DW a line:
 	DW	LTAB1		;the assembler only takes a DW's first value)
 	DW	LTAB2
@@ -848,11 +1348,20 @@ DEBT:	DB	0,0		;PACE's loops owed, in sixteenths (DEBTADD)
 SHIPX:	DB	0		;the ship's left-hand column on the screen (0-XMAX)
 SHIPY:	DB	0		;its top row (0-YMAX)
 MOVEK:	DB	0		;the keys gathered last frame (as $25)
-SHIPP:	DB	0,0		;the ring bytes under its column 0, first band
 HIT:	DB	0		;1: the ship met something this frame
+OVBASE:	DB	0,0		;BB + START, this frame (OVLON)
 NCRASH:	DB	0		;crashes since the start (for test.ts)
-SAVE:	DB	0,0,0,0,0,0,0,0	;the ring bytes under the ship: first band
-SAVE2:	DB	0,0,0,0,0,0,0,0	;and the next
+CRN:	DB	0		;CRASH's count
+PDSAVE:	DB	0		;port PD as it was (for the exit)
+PDV:	DB	0		;port PD now
+SNDPH:	DB	0		;where PACE is in the sound's table (0-31)
+SNDPTR:	DB	0,0		;this frame's table of flips
+OVLP:	DB	0,0		;the next record on OVSTK
+OVSTK:	DS	@OVSZ@		;OVLON's records: a place, 8 bytes kept
+SHOT:	DS	@SHOTSZ@	;(INIT clears SHOT to SNDT) the shots: state, x, y
+BTBL:	DS	@BTBLSZ@	;the bursts: frames left, x, y
+FIRECD:	DB	0		;frames before the next shot may go
+SNDT:	DB	0		;the pew's next frame (0: none)
 LTBL:	DS	@LTBLSZ@	;the launchers: NLT entries of 5 bytes
 BUF:	DS	384		;heights, twice over
 BB:	DS	1536		;the band bytes: 4 rings of 384, each twice over

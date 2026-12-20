@@ -2,7 +2,7 @@
 // (ALL RESET), the package put in memory as the GUI installs it (the bytes,
 // RAMTOP lowered, the launcher "1 REM SCRAMBLE / 10 MODE110(entry)" in P7),
 // then S and 7 from BASIC, a few seconds of scrolling (mountains, launchers,
-// missiles, the ship), A to move the ship, BRK back to BASIC,
+// missiles, the ship), A to move the ship, EXE to fire, BRK back to BASIC,
 // and S 7 again.
 //
 //   bun romtest.ts
@@ -10,7 +10,7 @@
 // test.ts checks the frames in detail from a stand-in for MODE110; this
 // checks the real way in and out (as PCALC's romtest.ts does).
 
-import { build, emuDir, shipCol, bandOf, SHIP, SX0, SY0, CALCKEY } from './build.ts';
+import { build, emuDir, shipCol, bandOf, SHIP, SX0, SY0, CALCKEY, FRAME_MS, SPD0 } from './build.ts';
 
 const { bin, org, sym } = await build();
 const S = (n: string) => sym.get(n)!;
@@ -86,7 +86,8 @@ const s0 = ram()[S('START')]!;
 run(3000);
 const s1 = ram()[S('START')]!;
 const moved = (s1 - s0 + 192) % 192;
-check('3 s at 50 ms a frame: about 60 columns scrolled', moved >= 55 && moved <= 62, `${moved}`);
+const want = 3000 / FRAME_MS[SPD0]!;
+check(`3 s at ${FRAME_MS[SPD0]} ms a frame: about ${Math.round(want)} columns scrolled`, Math.abs(moved - want) <= 3, `${moved}`);
 // once a frame is sent: in KEYS itself (SAMPLE is also called from PACE,
 // after START has moved on but before DRAW)
 const sent = () => def.pc >= S('KEYS') && def.pc < S('SAMPLE');
@@ -98,6 +99,9 @@ check('the ship on screen, at its start', shipShows() && ram()[S('SHIPX')] === S
 kb.setKeyCode1(CALCKEY.A!); run(200); kb.setKeyCode1(0); run(200);
 for (let i = 0; i < 5000 && !sent(); i++) H.runCycles(60);
 check('A held 0.2 s: the ship goes up about 4 dots', ram()[S('SHIPY')]! >= SY0 - 6 && ram()[S('SHIPY')]! <= SY0 - 3 && shipShows(), `row ${ram()[S('SHIPY')]}`);
+kb.setKeyCode1(CALCKEY.EXE!); run(120); kb.setKeyCode1(0);
+const shots = Array.from({ length: 3 }, (_, i) => ram()[S('SHOT') + 3 * i]!).filter(v => v).length;
+check('EXE: a shot fired, the pew playing', shots >= 1 && ram()[S('SNDT')]! > 0, `${shots} shots, pew frame ${ram()[S('SNDT')]}`);
 H.pressKey(67); run(1500);                         // BRK
 check('BRK: back in BASIC', !inGame(), `PC &H${def.pc.toString(16)}`);
 H.pressKey(13); run(300); H.pressKey(63); run(1000);   // S, then 7 again

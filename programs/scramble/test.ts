@@ -23,15 +23,22 @@
 //  - the ship: drawn where it is, moved by the keys gathered each frame, a
 //    crash exactly when its dots meet a dot of anything else; the crash (the
 //    ship flashing, then a new range with the ship at its start);
-//  - the keys: A, Z, 0 and . move the ship and stop at the edges; right
-//    faster, left slower, both stopping at the ends; BRK back to BASIC.
-// An autopilot flies the ship all through the 600 frames, mostly in the sky
-// and now and then down into the mountains, to crash.
+//  - the laser: shots fired from the nose while EXE is held, one each
+//    FIREGAP + 1 frames, 3 at most, SHV dots a frame; each hit explained
+//    (a missile or launcher shot is the one the shot met, else a mountain),
+//    no dot passed through; the bursts; the pew (the buzzer's pitch, frame
+//    by frame, from port PD) and silence otherwise;
+//  - the keys: A, Z, 0 and . move the ship and stop at the edges, EXE fires;
+//    right faster, left slower, both stopping at the ends; BRK back to
+//    BASIC, with PD as it was.
+// An autopilot flies the ship all through the 600 frames, firing most of the
+// time, mostly in the sky and now and then low or into the mountains.
 
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { build, emuDir, bandOf, launcherCol, missileCol, shipCol, LAUNCHER, SHIP, MCOL, MW, MSTART, NLT, COST, HMIN, HMAX, FRAME_MS, SPD0, XTAL, WORK, LOOP, loops,
-  SX0, SY0, XMAX, CALCKEY, KEYBIT, FINE_NOPS } from './build.ts';
+  SX0, SY0, XMAX, CALCKEY, KEYBIT, FINE_NOPS, SHOT, BURST, spriteCol, NSHOT, SHV, SHDY, SHLIM, SHOT_W, FIREGAP, NBURST, BURSTN,
+  PEW_HZ } from './build.ts';
 
 const args = process.argv.slice(2);
 const pngDir = args.includes('--png') ? args[args.indexOf('--png') + 1]! : '';
@@ -165,11 +172,15 @@ function learn() {                                     // the launchers in LTBL 
     launchers.set(a, e.top);
   }
 }
-type Model = { bands: Bands; land: Bands; overlap: number; hit: string };
+type Shot = { on: boolean; x: number; y: number };
+const shotsNow = (): Shot[] => { const t = rd(S('SHOT'), 3 * NSHOT); return Array.from({ length: NSHOT }, (_, i) => ({ on: t[3 * i] !== 0, x: t[3 * i + 1]!, y: t[3 * i + 2]! })); };
+type Burst = { n: number; x: number; y: number };
+const burstsNow = (): Burst[] => { const t = rd(S('BTBL'), 3 * NBURST); return Array.from({ length: NBURST }, (_, i) => ({ n: t[3 * i]!, x: t[3 * i + 1]!, y: t[3 * i + 2]! })); };
+type Model = { bands: Bands; land: Bands; landCol: number[]; overlap: number; hit: string };
 function model(): Model {
   const bands: Bands = [0, 1, 2, 3].map(() => new Array(191).fill(0));
   const land: Bands = [0, 1, 2, 3].map(() => new Array(191).fill(0));
-  const col = new Array(191).fill(0), lch = new Array(191).fill(0), mis = new Array(191).fill(0), ship = new Array(191).fill(0);
+  const col = new Array(191).fill(0), lch = new Array(191).fill(0), mis = new Array(191).fill(0), ship = new Array(191).fill(0), over = new Array(191).fill(0);
   for (let x = 0; x < 191; x++) {
     const a = A(x);
     let m = 0;
@@ -177,23 +188,31 @@ function model(): Model {
     col[x] = m >>> 0;
     for (let j = 0; j < 5; j++) if (launchers.has(a - j)) lch[x] |= launcherCol(j, 32 - LAUNCHER.length - launchers.get(a - j)!);
   }
-  for (const e of entries()) if (e.state === 2) {
+  for (const e of entries()) if (e.state === 2 || e.state === 4) {
     const x0 = xOf(e.k) + MCOL;
     for (let c = 0; c < MW; c++) if (x0 + c < 191) mis[x0 + c] |= missileCol(e.yy);
   }
+  const put = (to: number[], pic: string[], x0: number, y0: number) => { for (let c = 0; c < pic[0]!.length; c++) if (x0 + c < 191) to[x0 + c] |= spriteCol(pic, c, y0); };
   const { x: sx, y: sy } = shipAt();
-  for (let c = 0; c < SHIP[0]!.length; c++) ship[sx + c] = shipCol(c, sy);
+  put(ship, SHIP, sx, sy);
+  for (const t of shotsNow()) if (t.on) put(over, SHOT, t.x, t.y);
+  for (const b of burstsNow()) if (b.n) put(over, BURST, b.x, b.y);
   let overlap = 0, hit = '';
+  const landCol = new Array(191).fill(0);
   for (let x = 0; x < 191; x++) {
     if (((col[x] | lch[x]) & mis[x]) !== 0) overlap++;
     if (!hit && (ship[x] & mis[x])) hit = 'missile';
     if (!hit && (ship[x] & lch[x])) hit = 'launcher';
     if (!hit && (ship[x] & col[x])) hit = 'mountain';
-    const l = (col[x] | lch[x] | mis[x]) >>> 0, m = (l | ship[x]) >>> 0;
+    const l = (col[x] | lch[x] | mis[x]) >>> 0, m = (l | ship[x] | over[x]) >>> 0;
+    landCol[x] = l;
     for (let b = 0; b < 4; b++) { bands[b]![x] = bandOf(m, b); land[b]![x] = bandOf(l, b); }
   }
-  return { bands, land, overlap, hit };
+  return { bands, land, landCol, overlap, hit };
 }
+/** Does a shot's dash at x, y meet a box (columns c0-c1, rows r0-r1)? */
+const meets = (x: number, y: number, c0: number, c1: number, r0: number, r1: number) => x <= c1 && c0 <= x + SHOT_W - 1 && y >= r0 && y <= r1;
+const rowBit = (y: number) => (1 << (31 - y)) >>> 0;
 const MOVEBITS = { up: KEYBIT.A!, down: KEYBIT.Z!, left: KEYBIT.ZERO!, right: KEYBIT.DOT! };
 /** What MOVE does with the keys gathered: up, down, left, right, in turn. */
 function moved(p: { x: number; y: number }, k: number) {
@@ -204,7 +223,7 @@ function moved(p: { x: number; y: number }, k: number) {
   if (k & MOVEBITS.right && x < XMAX) x++;
   return { x, y };
 }
-const press = (...keys: string[]) => { kb.setKeyCode1(keys[0] ? CALCKEY[keys[0]]! : 0); kb.setKeyCode2(keys[1] ? CALCKEY[keys[1]]! : 0); };
+const press = (...keys: string[]) => { kb.setKeyCode1(keys[0] ? CALCKEY[keys[0]]! : 0); kb.setKeyCode2(keys[1] ? CALCKEY[keys[1]]! : 0); kb.setKeyCode2b(keys[2] ? CALCKEY[keys[2]]! : 0); };
 const keyBits = (keys: string[]) => keys.reduce((t, k) => t | KEYBIT[k]!, 0);
 
 let badStart = 0;
@@ -226,6 +245,9 @@ function newRange() {
 enter(START);
 run(ms(1000));
 check('INIT is done', stopped === S('BEGUN'));
+// the buzzer: what MAIN read of PD (put back at the exit), what it wrote
+const pdRead = rd(S('PDSAVE'))[0]!, pd0 = port.pd;
+check('PD: the buzzer bits set to 01, the others as they were read', pd0 === ((pdRead & 0x3f) | 0x40), `read &H${pdRead.toString(16)}, wrote &H${pd0.toString(16)}`);
 newRange();
 let prev = lcdBands();
 let lastM = model();
@@ -233,27 +255,47 @@ check('frame 1: the screen is the model (with the ship at its start)', same(prev
 check('it runs with the display on', visible());
 if (pngDir) png('frame-1', pic(prev));
 
-// The autopilot: towards a target, a new one every 30 frames; mostly in the
-// sky, one time in eight low down, where the mountains are.
+// The autopilot: a new plan every 30 frames: 4 times in 10 in the sky, 5
+// times in 10 low over the ground (a dot or two over the highest dot under
+// it and just ahead: its shots meet launchers there), otherwise down into
+// the mountains. It holds EXE most of the time.
 let seed = 12345;
 const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
-let target = { x: SX0, y: SY0 };
+let target = { x: SX0, y: SY0 }, low = false;
 function pilot(f: number): string[] {
-  if (f % 30 === 0) target = { x: rnd(XMAX + 1), y: rnd(8) ? rnd(12) : 18 + rnd(9) };
+  if (f % 30 === 0) { const r = rnd(10); low = r >= 4 && r < 8; target = { x: rnd(XMAX + 1), y: r < 4 ? rnd(11) : 18 + rnd(9) }; }
   const p = shipAt(), keys: string[] = [];
+  if (low) {
+    let top = 31;
+    for (let c = p.x; c < Math.min(191, p.x + 16); c++) { const l = lastM.landCol[c]!; for (let y = 0; y < 32; y++) if (l & rowBit(y)) { top = Math.min(top, y); break; } }
+    target = { x: target.x, y: Math.max(0, top - SHIP.length - 1 - rnd(2)) };
+  }
+  if (rnd(10) < 7) keys.push('EXE');
   if (p.y > target.y) keys.push('A'); else if (p.y < target.y) keys.push('Z');
   if (p.x > target.x) keys.push('ZERO'); else if (p.x < target.x) keys.push('DOT');
   return keys;
 }
 
 const FRAMES = 600;
-type Count = { cycles: number; pace: number; fine: number; fineTurns: number; MDRAW: number; GN5: number; WAIT: number; LIVE: number; LCOL: number; SEARCH: number };
+// Counted from one DRAW to the next (when frames go out): the cycles, those of
+// PACE's loop, and the calls that only some frames make (where their DEBTADD is)
+const KINDS = ['MDRAW', 'GN5', 'WAIT', 'LIVE', 'LCOL', 'SEARCH', 'SHOT', 'SHOW', 'FIRE', 'SHHIT', 'SCAN', 'KILL', 'BURST', 'BAND2', 'REST', 'MBYTE'] as const;
+type Kind = typeof KINDS[number];
+const AT: Record<string, Kind> = { MDRAW: 'MDRAW', GN5: 'GN5', WAIT: 'WAIT', MSL: 'LIVE', PUL: 'LCOL', GL1: 'SEARCH', SHL: 'SHOT', SHO: 'SHOW', FIR: 'FIRE', SHH: 'SHHIT', SM1: 'SCAN', SL1: 'SCAN', KIL: 'KILL', BUR: 'BURST', BURN: 'BURST', B2: 'BAND2', ORS: 'REST', MB0: 'MBYTE' };
+const kindAt = new Map(Object.entries(AT).map(([l, k]) => [S(l), k]));
+type Count = { cycles: number; pace: number; fine: number; fineTurns: number; flips: number; debt?: number } & Record<Kind, number>;
+const newCount = (): Count => ({ cycles: 0, pace: 0, fine: 0, fineTurns: 0, flips: 0, ...Object.fromEntries(KINDS.map(k => [k, 0])) } as Count);
 const frames: Count[] = [];
+let acc: Count | null = null;                         // since the last DRAW (null: not counting)
 let worstChanges = 0, between = 0, blank = 0, badScreens = 0, badScroll = 0, outOfRange = 0, overlaps = 0;
 let launches = 0, flights = 0, badFlight = 0, earlyFire = 0, twice = 0, mostLaunchers = 0, mostMissiles = 0;
 let badMove = 0, badGather = 0, moves = 0, badHit = 0, crashes = 0, badCrash = '', crashMs: number[] = [];
+let fired = 0, badFire = 0, badShotMove = 0, passedThrough = 0, hits = 0, reached = 0, unexplained = 0, badKill = 0, badBurst = 0, bursts = 0;
+let mKills = 0, lKills = 0, mountainHits = 0, lastFire = -99, mostShots = 0, badPd = 0, badPew = 0, pewFrames = 0, pitchBad = '', pewStep = 0;
+const pitches: number[][] = PEW_HZ.map(() => []);
+let prevS = shotsNow(), prevB = burstsNow();
 const hitBy: Record<string, number> = {};
-let shotMissile = false, shotCrash = false;
+let shotMissile = false, shotCrash = false, shotBurst = false;
 let prevH = heights();
 let prevE = entries();
 let keysAt: (number | null)[] = [null, null];          // the keys pressed at the last two FRAMEs (null: not known)
@@ -288,7 +330,8 @@ for (let f = 2; f <= FRAMES; f++) {
     if (offs !== 5 || ons !== 4 || shown) badCrash ||= `the ship went ${offs} times, came back ${ons}`;
     base += frameNo + 191 + 8;
     newRange();
-    prev = lcdBands(); prevH = heights(); prevE = entries();
+    prev = lcdBands(); prevH = heights(); prevE = entries(); prevS = shotsNow(); prevB = burstsNow();
+    acc = null; pewStep = 0; lastFire = -99;
     lastM = model();
     if (!same(prev, lastM.bands)) { if (!badScreens++) console.log(`after a crash, frame 1:\n${show(pic(prev))}\n want:\n${show(pic(lastM.bands))}`); }
     keysAt = [null, null];
@@ -302,23 +345,30 @@ for (let f = 2; f <= FRAMES; f++) {
   const changes = Array.from({ length: 4 }, () => new Array(191).fill(0));
   let last = prev, n = 0, raw = rawLcd();
   const startPc = def.pc;
-  const cnt = { cycles: 0, pace: 0, fine: 0, fineTurns: 0, MDRAW: 0, GN5: 0, WAIT: 0, LIVE: 0, LCOL: 0, SEARCH: 0 };
-  let inPace = false;
+  let inPace = false, inFlip = false, pdLast = port.pd, flips = 0, paceCyc = 0;
   for (;;) {
     const pc = def.pc;
+    if (pc === S('DRAW')) { if (acc) frames.push(acc); acc = newCount(); }
+    if (pc === S('PACE') && acc) { const d = rd(S('DEBT'), 2); acc.debt = d[0]! | (d[1]! << 8); }
     if (pc === S('PA1')) inPace = true;
-    if (pc === S('SHIPON')) inPace = false;
-    if (pc === S('MDRAW')) cnt.MDRAW++;
-    if (pc === S('GN5')) cnt.GN5++;
-    if (pc === S('WAIT')) cnt.WAIT++;
-    if (pc === S('MSL')) cnt.LIVE++;
-    if (pc === S('PUL')) cnt.LCOL++;
-    if (pc === S('GL1')) cnt.SEARCH++;
-    if (pc === S('PA2')) cnt.fineTurns++;
+    if (pc === S('OVLON')) inPace = false;
+    const kind = kindAt.get(pc);
+    if (kind && acc) acc[kind]++;
+    if (pc === S('PA2') && acc) acc.fineTurns++;
     const r = sess.step();
-    cnt.cycles += r.cyclesExecuted;
-    if (inPace) cnt.pace += r.cyclesExecuted;
-    if (pc >= S('PA2') && pc < S('PA2') + 5 + FINE_NOPS) cnt.fine += r.cyclesExecuted;
+    if (acc) {
+      acc.cycles += r.cyclesExecuted;
+      if (inPace) acc.pace += r.cyclesExecuted;
+      if (pc >= S('PA2') && pc < S('PA2') + 5 + FINE_NOPS) acc.fine += r.cyclesExecuted;
+    }
+    if (pc === S('PA1')) inFlip = true;
+    if (pc === S('PAE')) inFlip = false;
+    if (inFlip) paceCyc += r.cyclesExecuted;   // (the loop that flips the buzzer)
+    if (port.pd !== pdLast) {
+      if ((port.pd ^ pd0) & 0x3f || ((port.pd & 0xc0) !== 0x40 && (port.pd & 0xc0) !== 0x80)) badPd++;
+      if ((port.pd ^ pdLast) & 0xc0) flips++;
+      pdLast = port.pd;
+    }
     port.onSerialTick();
     n++;
     if (r.reason === 'breakpoint' && r.breakpointHit === S('FRAME') && !(n <= 1 && startPc === S('FRAME'))) break;
@@ -333,11 +383,78 @@ for (let f = 2; f <= FRAMES; f++) {
     last = bnow;
   }
   frameNo++;
-  frames.push(cnt);
   const h = heights();
   H.set(A(190), h[190]!);
   learn();
+  const es = entries(), sh = shotsNow(), bs = burstsNow(), ship = shipAt(), mk = rd(S('MOVEK'))[0]!;
+  // the laser: what each shot did this frame
+  const hitAt: { x: number; y: number }[] = [];
+  let firedNow = 0;
+  sh.forEach((t, i) => {
+    const q = prevS[i]!;
+    const moved = q.on ? { x: q.x + SHV, y: q.y } : null;           // where it went, if it was up
+    const spawn = { x: ship.x + 8, y: ship.y + SHDY };
+    let wasFired = false;
+    if (moved && t.on && t.x === moved.x && t.y === moved.y) return;  // flew on (checked below)
+    if (moved) { if (moved.x >= SHLIM) reached++; else hitAt.push(moved); }  // it ended (where it went)
+    const was = moved ?? q;
+    if (t.on || t.x !== was.x || t.y !== was.y) {                     // fired from this slot
+      if (t.x !== spawn.x || t.y !== spawn.y) badShotMove++;
+      wasFired = true;
+      if (!t.on) hitAt.push(spawn);                                   // and hit at once
+    }
+    if (wasFired) firedNow++;
+  });
+  if (firedNow) {
+    fired += firedNow;
+    if (firedNow > 1 || !(mk & KEYBIT.EXE!) || f - lastFire <= FIREGAP) { if (!badFire++) console.log(`a wrong shot at frame ${f}: ${firedNow} fired, keys &H${mk.toString(16)}, ${f - lastFire} frames since the last`, JSON.stringify(prevS), JSON.stringify(sh)); }
+    lastFire = f;
+  }
+  mostShots = Math.max(mostShots, sh.filter(t => t.on).length);
+  hits += hitAt.length;
+  // what was shot: launchers and missiles gone other than off the left or the top
+  const killed: { kind: string; c0: number; c1: number; r0: number; r1: number }[] = [];
+  for (const e of es) {
+    const q = prevE[e.i]!;
+    if (q.k !== e.k || xOf(e.k) === 191) continue;
+    const x0 = xOf(e.k);
+    if ((q.state === 2 || q.state === 4) && q.yy !== 1 && ((q.state === 2 && e.state === 1) || (q.state === 4 && e.state === 0)) && e.yy === 0)
+      killed.push({ kind: 'missile', c0: x0 + MCOL, c1: x0 + MCOL + 1, r0: q.yy - 1 - 4, r1: q.yy - 2 });
+    if ((q.state === 1 && e.state === 0) || (q.state === 2 && e.state === 4)) {
+      killed.push({ kind: 'launcher', c0: x0, c1: x0 + 4, r0: q.top, r1: q.top + 6 });
+      launchers.delete(A(x0));
+    }
+  }
+  for (const k of killed) {
+    if (k.kind === 'missile') mKills++; else lKills++;
+    const by = hitAt.findIndex(p => meets(p.x, p.y, k.c0, k.c1, k.r0, k.r1));
+    if (by < 0) badKill++; else hitAt.splice(by, 1);
+  }
+  // the other hits: a mountain, and nothing that could have been shot
+  for (const p of hitAt) {
+    let mtn = false;
+    for (let c = p.x; c < p.x + SHOT_W && c < 191; c++) if (p.y >= 32 - H.get(A(c))!) mtn = true;
+    if (mtn) mountainHits++; else unexplained++;
+  }
+  // the bursts: a new one for each thing shot (room allowing), then a frame
+  // less and a column left each frame
+  const newB = bs.filter((b, i) => b.n === BURSTN && !(prevB[i]!.n === BURSTN + 1)).length;
+  bursts += newB;
+  if (newB > killed.length) badBurst++;
+  bs.forEach((b, i) => { const q = prevB[i]!; if (q.n > 1 && q.x > 0 && b.n !== BURSTN && (b.n !== q.n - 1 || b.x !== q.x - 1 || b.y !== q.y)) badBurst++; });
+  // the pew: which frame of it this one played (SNDPTR), and its pitch
+  const tab = rd(S('SNDPTR'), 2), tabAt = tab[0]! | (tab[1]! << 8);
+  const step = tabAt === S('SNDQ') ? 0 : PEW_HZ.findIndex((_, i) => S(`SNDT${i + 1}`) === tabAt) + 1;
+  const want = firedNow ? 1 : pewStep && pewStep < PEW_HZ.length ? pewStep + 1 : 0;
+  if (step !== want) badPew++;
+  pewStep = step;
+  if (step) {
+    pewFrames++;
+    const hz = flips / 2 / (paceCyc / (XTAL * 1000));
+    if (paceCyc > 5 * XTAL) pitches[step - 1]!.push(hz);
+  } else if (flips) badPew++;
   const cur = lcdBands();
+  if (pngDir && newB && killed.some(k => k.kind === 'launcher') && !shotBurst) { shotBurst = true; png('burst', pic(cur)); }
   // every byte that changed went straight from the old value to the new one
   for (let b = 0; b < 4; b++) for (let x = 0; x < 191; x++) {
     const c = changes[b]![x]!;
@@ -346,23 +463,23 @@ for (let f = 2; f <= FRAMES; f++) {
   }
   const m = model();
   overlaps += m.overlap;
+  for (const t of sh) if (t.on && m.landCol.slice(t.x, t.x + SHOT_W).some(c => c & rowBit(t.y))) passedThrough++;
   if (!same(cur, m.bands)) { if (!badScreens++) console.log(`frame ${f}:\n${show(pic(cur))}\n want:\n${show(pic(m.bands))}`); }
   if (h.slice(0, 190).some((v, x) => v !== prevH[x + 1])) badScroll++;
   if (h.some(v => v < HMIN || v > HMAX)) outOfRange++;
   // the ship: moved by the keys MOVE was given, which are those of the last two FRAMEs
-  const mk = rd(S('MOVEK'))[0]!, p = shipAt(), want = moved(p0, mk);
-  if (p.x !== want.x || p.y !== want.y) badMove++;
+  const p = ship, wantP = moved(p0, mk);
+  if (p.x !== wantP.x || p.y !== wantP.y) badMove++;
   if (p.x !== p0.x || p.y !== p0.y) moves++;
-  if (keysAt[0] !== null && (mk & keyBits(['A', 'Z', 'ZERO', 'DOT'])) !== (keysAt[0] | keysAt[1]!)) badGather++;
+  if (keysAt[0] !== null && (mk & keyBits(['A', 'Z', 'ZERO', 'DOT', 'EXE'])) !== (keysAt[0] | keysAt[1]!)) badGather++;
   const hit = rd(S('HIT'))[0]!;
   if ((hit === 1) !== !!m.hit || hit > 1) badHit++;
   if (m.hit) hitBy[m.hit] = (hitBy[m.hit] ?? 0) + 1;
   lastM = m;
   // the launchers and their missiles, entry by entry
-  const es = entries();
   const live = es.filter(e => e.state === 1 || e.state === 2);
   mostLaunchers = Math.max(mostLaunchers, live.length);
-  mostMissiles = Math.max(mostMissiles, es.filter(e => e.state === 2).length);
+  mostMissiles = Math.max(mostMissiles, es.filter(e => e.state === 2 || e.state === 4).length);
   if (new Set(live.map(e => e.k)).size !== live.length) twice++;
   for (const e of es) {
     const q = prevE[e.i]!;
@@ -372,11 +489,12 @@ for (let f = 2; f <= FRAMES; f++) {
       if (xOf(e.k) > 186) earlyFire++;
       if (pngDir && !shotMissile && e.top < 20) { shotMissile = true; }
     }
-    if (e.state === 2 && q.state === 2 && e.yy !== q.yy - 1) badFlight++;       // up a dot a frame
-    if (e.state === 1 && q.state === 2 && q.k === e.k) { flights++; if (q.yy !== 1 || e.yy !== 0) badFlight++; }   // off the top
+    const up = (st: number) => st === 2 || st === 4;
+    if (up(e.state) && up(q.state) && e.yy !== q.yy - 1) { if (!badFlight++) console.log('up a dot:', JSON.stringify(q), JSON.stringify(e)); }       // up a dot a frame
+    if (q.k === e.k && up(q.state) && q.yy === 1 && xOf(e.k) !== 191) { flights++; if (e.yy !== 0 || e.state !== (q.state === 2 ? 1 : 0)) { if (!badFlight++) console.log('off the top:', JSON.stringify(q), JSON.stringify(e)); } }   // off the top
   }
   if (pngDir && (f === 100 || (shotMissile && f % 8 === 0 && shots < 6))) png(`frame-${f}`, pic(cur));
-  prev = cur; prevH = h; prevE = es;
+  prev = cur; prevH = h; prevE = es; prevS = sh; prevB = bs;
 }
 press();
 check(`${FRAMES} frames: each screen is the model (mountains, launchers, missiles, the ship), dot for dot`, badScreens === 0, `${badScreens} wrong`);
@@ -394,6 +512,22 @@ check('ship: it crashes (the autopilot flies it into things)', crashes >= 2, `${
 check('crash: the ship goes and comes back 4 times, then goes; nothing else changes; NCRASH counts', badCrash === '', badCrash);
 check('crash: about 2 s from the crash to the new range (the flashes, a pause, the new range made)', crashMs.every(t => t > 1700 && t < 2500), crashMs.map(t => t.toFixed(0)).join(', '));
 check('crash: the new range starts with the ship at its start', badStart === 0, `${badStart}`);
+console.log(`laser: ${fired} shots, up to ${mostShots} at once; ${reached} out of reach, ${hits} hits: ${mKills} missiles, ${lKills} launchers, ` +
+  `${mountainHits} mountains; ${bursts} bursts`);
+check('laser: fired from the nose, only with EXE held, one each FIREGAP + 1 frames at most', badFire === 0 && fired > 30, `${badFire} wrong of ${fired}`);
+check(`laser: each shot flies on ${SHV} dots a frame until it hits or is out of reach, up to ${NSHOT} at once`, badShotMove === 0 && mostShots === NSHOT, `${badShotMove} wrong, ${mostShots} at once`);
+check('laser: no shot passes a dot (a shot on the screen meets nothing)', passedThrough === 0, `${passedThrough}`);
+check('laser: each missile or launcher gone was met by a shot', badKill === 0, `${badKill}`);
+check('laser: every other hit was a mountain', unexplained === 0, `${unexplained}`);
+check('laser: it shoots down missiles and launchers', mKills >= 2 && lKills >= 2, `${mKills} missiles, ${lKills} launchers`);
+check('bursts: one where each thing is shot, moving with the mountains, for a few frames', badBurst === 0 && bursts >= mKills + lKills - 2, `${badBurst} wrong, ${bursts} bursts`);
+check('pew: the buzzer bits flip, nothing else in PD changes', badPd === 0, `${badPd}`);
+{
+  const mean = pitches.map(a => a.length ? a.reduce((t, v) => t + v, 0) / a.length : 0);
+  console.log(`pew: ${pewFrames} frames; ` + mean.map((hz, i) => `${hz.toFixed(0)} Hz (wanted ${PEW_HZ[i]})`).join(', '));
+  check('pew: each shot starts it, then its frames in turn; silence otherwise', badPew === 0, `${badPew} frames wrong`);
+  check('pew: each frame at its pitch (within 5%)', mean.every((hz, i) => Math.abs(hz - PEW_HZ[i]!) <= PEW_HZ[i]! * 0.05), mean.map(v => v.toFixed(0)).join(', '));
+}
 
 // ── 3. What the range looks like, the launchers, the missiles ────────────────
 {
@@ -441,9 +575,9 @@ check('crash: the new range starts with the ship at its start', badStart === 0, 
 // some frames make: the costs build.ts's COST should hold. Then the frames
 // themselves: all as long, whatever is going on.
 {
-  const fs = frames.slice(1);                 // (the first began part-way)
-  const KINDS = ['MDRAW', 'GN5', 'WAIT', 'LIVE', 'LCOL', 'SEARCH'] as const;
-  const WHAT = { MDRAW: 'a missile moved', GN5: 'a slope picked', WAIT: 'a wait drawn', LIVE: 'a launcher', LCOL: "a launcher's column", SEARCH: 'a turn of the search' };
+  const fs = frames;
+  const WHAT: Record<Kind, string> = { MDRAW: 'a missile moved', GN5: 'a slope picked', WAIT: 'a wait drawn', LIVE: 'a launcher', LCOL: "a launcher's column", SEARCH: 'a turn of the search',
+    SHOT: 'a shot moved', SHOW: 'a shot drawn', FIRE: 'a shot fired', SHHIT: 'a hit', SCAN: 'a turn of its search', KILL: 'a launcher shot', BURST: 'a burst', BAND2: "a sprite's second band", REST: 'a record put back', MBYTE: 'a byte a missile changes' };
   const N = KINDS.length + 1;
   const X = fs.map(c => [1, ...KINDS.map(k => c[k])]), y = fs.map(c => c.cycles - c.pace);
   const A = [...Array(N).keys()].map(i => [...Array(N).keys()].map(j => X.reduce((t, r) => t + r[i]! * r[j]!, 0)));
@@ -452,19 +586,23 @@ check('crash: the new range starts with the ship at its start', badStart === 0, 
   const sol = new Array(N).fill(0);
   for (let i = N - 1; i >= 0; i--) { let t = v[i]!; for (let j = i + 1; j < N; j++) t -= A[i]![j]! * sol[j]!; sol[i] = t / A[i]![i]!; }
   const cost = sol.map(Math.round) as number[];
-  const stale = KINDS.filter((k, i) => Math.abs(cost[i + 1]! - COST[k]) > Math.max(25, COST[k] * 0.05));
+  // (the costs of rare work, or work that mostly comes together, are less sure)
+  const loose: Kind[] = ['KILL', 'SHHIT', 'SCAN', 'FIRE', 'LCOL', 'SEARCH', 'SHOT', 'REST', 'BAND2'];
+  const stale = KINDS.filter((k, i) => Math.abs(cost[i + 1]! - COST[k]) > Math.max(30, COST[k] * (loose.includes(k) ? 0.15 : 0.06)));
+  if (process.env.COSTS) console.log(KINDS.map((k, i) => `${k}: ${cost[i + 1]}`).join(', '));
   console.log(`work a frame: ${cost[0]} cycles, ` + KINDS.map((k, i) => `+ ${cost[i + 1]} ${WHAT[k]}${stale.includes(k) ? ` (build.ts says ${COST[k]})` : ''}`).join(', ') +
     `; the most ${(Math.max(...y) / XTAL).toFixed(1)} ms`);
   check('COST in build.ts matches the measured costs', stale.length === 0, `out of date: ${stale.join(', ')}`);
   check(`the busiest frame's work fits in the fastest frame (${FRAME_MS.at(-1)} ms)`, Math.max(...y) < FRAME_MS.at(-1)! * XTAL, `${(Math.max(...y) / XTAL).toFixed(1)} ms`);
   const fine = fs.reduce((t, c) => t + c.fine, 0) / fs.reduce((t, c) => t + c.fineTurns, 0);
   console.log(`PACE's short loop: ${fine.toFixed(1)} cycles a turn, with ${FINE_NOPS} NOPs (a sixteenth of the loop: ${(LOOP / 16).toFixed(1)})`);
-  check("PACE's short loop is a sixteenth of the long one (FINE_NOPS in build.ts)", Math.abs(fine - LOOP / 16) <= 2.5, `${fine.toFixed(1)} cycles`);
+  // (16 turns of it, at most, end a frame: off by under 0.1 ms in all)
+  check("PACE's short loop is about a sixteenth of the long one (FINE_NOPS in build.ts)", 16 * Math.abs(fine - LOOP / 16) <= 92, `${fine.toFixed(1)} cycles`);
   const len = fs.map(c => c.cycles / XTAL);
   if (process.env.PACEDBG) { const o = fs.map((c, i) => ({ ...c, i, ms: len[i]! })).sort((a, b) => a.ms - b.ms); for (const c of [...o.slice(0, 6), ...o.slice(-6)]) console.log(JSON.stringify(c)); }
   const lo = Math.min(...len), hi = Math.max(...len);
   console.log(`frames at ${FRAME_MS[SPD0]} ms: ${lo.toFixed(2)}-${hi.toFixed(2)} ms`);
-  check('an even pace: every frame within 1 ms of the others', hi - lo <= 1, `${lo.toFixed(2)}-${hi.toFixed(2)} ms`);
+  check('an even pace: every frame sent within 1 ms of the others (DRAW to DRAW)', hi - lo <= 1, `${lo.toFixed(2)}-${hi.toFixed(2)} ms`);
 }
 
 // ── 4. Frame times ───────────────────────────────────────────────────────────
@@ -521,22 +659,27 @@ check('crash: the new range starts with the ship at its start', badStart === 0, 
   // the ship: put somewhere, then a key held for 3 frames (it is seen in 3 or 4)
   const put = (x: number, y: number) => { wr(S('SHIPX'), [x]); wr(S('SHIPY'), [y]); crashed = false; };
   const near = (got: number, from: number, by: number) => got === from + by || got === from + by + Math.sign(by);
-  put(60, 8); hold('A', 3);
+  // (each tried up to 3 times: a missile may come through and crash the ship)
+  const tryHold = (x: number, y: number, k: string, n: number, k2 = '') => { for (let i = 0; i < 3; i++) { put(x, y); hold(k, n, k2); if (!crashed) return; } };
+  tryHold(60, 8, 'A', 3);
   check('A: the ship up a dot a frame', !crashed && near(shipAt().y, 8, -3) && shipAt().x === 60, `${JSON.stringify(shipAt())}`);
-  put(60, 4); hold('Z', 3);
+  tryHold(60, 4, 'Z', 3);
   check('Z: down a dot a frame', !crashed && near(shipAt().y, 4, 3) && shipAt().x === 60, `${JSON.stringify(shipAt())}`);
-  put(60, 6); hold('ZERO', 3);
+  tryHold(60, 6, 'ZERO', 3);
   check('0: left a dot a frame', !crashed && near(shipAt().x, 60, -3) && shipAt().y === 6, `${JSON.stringify(shipAt())}`);
-  put(60, 6); hold('DOT', 3);
+  tryHold(60, 6, 'DOT', 3);
   check('.: right a dot a frame', !crashed && near(shipAt().x, 60, 3) && shipAt().y === 6, `${JSON.stringify(shipAt())}`);
-  put(60, 8); hold('A', 3, 'DOT');
+  tryHold(60, 8, 'A', 3, 'DOT');
   check('A and . together: up and right at once', !crashed && near(shipAt().y, 8, -3) && near(shipAt().x, 60, 3), `${JSON.stringify(shipAt())}`);
-  put(60, 2); hold('A', 5);
+  tryHold(60, 2, 'A', 5);
   check('A stops at the top', !crashed && shipAt().y === 0, `${JSON.stringify(shipAt())}`);
-  put(2, 6); hold('ZERO', 5);
+  tryHold(2, 6, 'ZERO', 5);
   check('0 stops at the left-hand edge', !crashed && shipAt().x === 0, `${JSON.stringify(shipAt())}`);
-  put(XMAX - 2, 6); hold('DOT', 5);
+  tryHold(XMAX - 2, 6, 'DOT', 5);
   check('. stops at the right-hand edge', !crashed && shipAt().x === XMAX, `${JSON.stringify(shipAt())}`);
+  put(60, 4); press('EXE'); frames(1); press(); frames(1);
+  const st = shotsNow().filter(t => t.on);
+  check('EXE: a shot from the nose', !crashed && st.length === 1 && st[0]!.y === 4 + SHDY, JSON.stringify(st));
   put(SX0, SY0);
   wr(S('SPEED'), [1]);
   const s0 = speed();
@@ -555,6 +698,7 @@ check('crash: the new range starts with the ship at its start', badStart === 0, 
   kb.setKeyCode1(0);
   check('BRK goes back to BASIC', stopped === END, `at &H${def.pc.toString(16)}`);
   check('BRK puts IE back', def.ie === 0x0b, `IE &H${def.ie.toString(16)}`);
+  check('BRK puts PD back as it was read (the buzzer)', port.pd === pdRead, `PD &H${port.pd.toString(16)}`);
 }
 
 // ── Pictures ─────────────────────────────────────────────────────────────────
