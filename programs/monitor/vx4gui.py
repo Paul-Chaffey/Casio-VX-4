@@ -896,7 +896,8 @@ class MainWindow(QMainWindow):
             act.triggered.connect(self.test_wipe)
             self.addAction(act)
         self.game = None              # (path, description) of the installed game with saves, if any
-        self.pkg = None               # (path, description, launcher?) of the machine code above RAMTOP, if any
+        self.pkgs = []                # [(path, description, launcher?)] of the machine code above RAMTOP
+        self.blocks = []              # [(entry, area, end)]: the machine code the launchers start (mon.installed_blocks)
         self.asked_orphan = False     # offered once a session to remove code whose launcher has gone
 
         central = QWidget()
@@ -1189,15 +1190,17 @@ class MainWindow(QMainWindow):
                             first = "monitor launcher"
                         titles[i] = first.strip() or "?"
             game = mon.installed_package(self.m, t, mon.find_packages(os.path.join(REPO, "programs")))
-            pkg = mon.package_in_memory(self.m, t, mon.find_packages(os.path.join(REPO, "programs"),
-                                                                     saves_only=False))
-            return t, {i: (heads[i][0], titles[i]) for i in heads}, game, pkg
+            pkgs = mon.packages_in_memory(self.m, t, mon.find_packages(os.path.join(REPO, "programs"),
+                                                                       saves_only=False))
+            blocks = mon.installed_blocks(self.m, t)
+            return t, {i: (heads[i][0], titles[i]) for i in heads}, game, pkgs, blocks
 
         def show(result):
-            t, used, game, pkg = result
+            t, used, game, pkgs, blocks = result
             self.t = t
             self.game = game
-            self.pkg = pkg
+            self.pkgs = pkgs
+            self.blocks = blocks
             self.refresh_saves()
             self.areas = [(PROGRAMS[i], used[i][0] if i in used else 1, used[i][1] if i in used else "")
                           for i in range(10)]
@@ -1216,7 +1219,7 @@ class MainWindow(QMainWindow):
                 return
             if self.args.screenshot:
                 QTimer.singleShot(1500, self.take_screenshot)
-            if pkg and not pkg[2] and not self.asked_orphan:
+            if any(not p[2] for p in pkgs) and not self.asked_orphan:
                 self.asked_orphan = True
                 QTimer.singleShot(0, self.offer_orphan_removal)
 
@@ -1461,7 +1464,7 @@ class MainWindow(QMainWindow):
         i = PROGRAMS.index(desc["launcher"].upper())
         title = self.areas[i][2]
         earlier = "MODE110" in title or title.lower().endswith(".bin")    # an earlier copy's launcher
-        why = mon.package_check(self.t, desc, desc["entry"] if earlier else None) if self.t else None
+        why = mon.package_check(self.t, desc, desc["entry"] if earlier else None, self.blocks) if self.t else None
         if why:
             QMessageBox.warning(self, "Install a binary file",
                                 f"There isn't room for {desc['name']} ({name}): {why}.")
@@ -1473,7 +1476,7 @@ class MainWindow(QMainWindow):
         replaces = (f"<p><b>{area} holds {title or 'a program'} ({size} bytes): it will be replaced.</b> "
                     "Save it first if you want to keep it.</p>" if size > 1 and "MODE110" not in title
                     and not title.lower().endswith(".bin") else "")
-        left = desc["load"] - memen
+        left = min([desc["load"]] + [e for e, n, _ in self.blocks if n != area]) - memen   # (under the others too)
         if earlier:
             replaces += (f"<p>This replaces the copy already installed (its {area} launcher), and "
                          "<b>its saved game (SAVE) is lost</b>.</p>")
@@ -1685,8 +1688,9 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Delete area", "P9 holds the monitor's launcher (S then 9). "
                                 "Use vx4mon.py del P9 --force if you really mean it.")
             return
-        if self.pkg and self.pkg[2] and name == self.pkg[1]["launcher"].upper():
-            self.uninstall_package(f"<p>{name} is the launcher of <b>{self.pkg[1]['name']}</b>.</p>")
+        pkg = next((p for p in self.pkgs if p[2] and name == p[1]["launcher"].upper()), None)
+        if pkg:
+            self.uninstall_package(f"<p>{name} is the launcher of <b>{pkg[1]['name']}</b>.</p>", pkg)
             return
         if QMessageBox.question(self, "Delete area", f"Delete {name} ({title}, {size} bytes)? A safety copy "
                                 "of the program areas is saved in backups/ first.") == QMessageBox.Yes:
@@ -1696,10 +1700,11 @@ class MainWindow(QMainWindow):
     # ── Removing a machine-code package ──
     # Deleting its launcher alone would leave the code above RAMTOP, taking
     # memory that nothing can start any more: the two go together.
-    def uninstall_package(self, why):
-        _, desc, launcher = self.pkg
+    def uninstall_package(self, why, pkg):
+        _, desc, launcher = pkg
         area = desc["launcher"].upper()
-        top = mon.MONITOR_LOW - 1
+        ramtop = self.t["ramtop"]
+        top = max(ramtop, mon.ramtop_without(self.blocks, area, mon.MONITOR_LOW))
         save = (f"<p><b>Its saved game (SAVE) is lost.</b> To keep it, use Save under Game Save Data "
                 "first.</p>" if "save" in desc and launcher else
                 "<p>Its saved game (SAVE), if any, is lost.</p>" if "save" in desc else "")
@@ -1708,8 +1713,10 @@ class MainWindow(QMainWindow):
             f"{why}<p>{desc['name']} is machine code taking <b>{human(desc['size'])}</b> above RAMTOP "
             f"(&amp;H{desc['load']:04X}-&amp;H{desc['load'] + desc['size'] - 1:04X}). Removing it "
             + (f"deletes the launcher in {area} and " if launcher else "")
-            + f"raises RAMTOP from &amp;H{desc['ramtop']:04X} to about &amp;H{top:04X}, which gives "
-            f"BASIC about <b>{human(top - desc['ramtop'])}</b> more.</p>{save}"
+            + (f"raises RAMTOP from &amp;H{ramtop:04X} to about &amp;H{top:04X}, which gives "
+               f"BASIC about <b>{human(top - ramtop)}</b> more.</p>" if top > ramtop else
+               f"leaves RAMTOP at &amp;H{ramtop:04X}: other machine code is installed below it, so "
+               "this memory comes back to BASIC when that is removed too.</p>") + save +
             f"<p>Remove {desc['name']}?</p>",
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         if answer != QMessageBox.Yes:
@@ -1727,11 +1734,12 @@ class MainWindow(QMainWindow):
         if self.busy:
             QTimer.singleShot(500, self.offer_orphan_removal)
             return
-        if self.pkg and not self.pkg[2]:
-            desc = self.pkg[1]
+        pkg = next((p for p in self.pkgs if not p[2]), None)
+        if pkg:
+            desc = pkg[1]
             self.uninstall_package(f"<p><b>{desc['name']}'s machine code is still installed, but its "
                                    f"launcher ({desc['launcher'].upper()}) has gone</b>, so nothing can "
-                                   "start it.</p>")
+                                   "start it.</p>", pkg)
 
     def backup(self):
         if not self.need_monitor():

@@ -126,7 +126,7 @@ python3 programs/monitor/vx4mon.py rom backups/rom1.bin      # 128 KB, about 2.5
 python3 programs/monitor/vx4mon.py peek F800 64   # RAM; --bank 0 or 2 reads the ROM
 python3 programs/monitor/vx4mon.py poke 8000 12 34
 python3 programs/monitor/vx4mon.py launcher       # P9 <- MON.BAS after installing
-python3 programs/monitor/vx4mon.py uninstall      # remove machine code (Snowball): launcher + RAMTOP
+python3 programs/monitor/vx4mon.py uninstall [NAME]   # remove machine code (Snowball): launcher + RAMTOP
 python3 programs/monitor/vx4mon.py run P1 --wait  # run P1; S then 9 afterwards returns
 python3 programs/monitor/vx4mon.py quit           # back to Ready (or hold BRK)
 ```
@@ -154,7 +154,8 @@ clock's minutes (against deskclock.py), the three beeps and the events;
 `bun setuptest.ts` does the GUI's Initial setup on a blank calculator: the
 keys the dialog lists, MONINST.BAS through the UART line by line, RUN, and
 the monitor answering;
-`python3 test_vx4mon.py` checks put/del/restore end to end in the emulator,
+`python3 test_vx4mon.py` checks put/del/restore, and installing and removing
+packages (two at once too), end to end in the emulator,
 starting from the newest RAM backup in `backups/`. Any `vx4mon.py` command
 runs against the emulator with `--emu` (and `--emu-image ram.bin`).
 
@@ -232,6 +233,14 @@ end to the same commands:
   package: the launcher goes and RAMTOP goes back up under the monitor. If the
   code is found above RAMTOP with its launcher gone, the window offers to
   remove it when it connects.
+- **More than one package.** Packages can sit one under the other (SCRAMBLE,
+  launched from P7, just under PCALC, from P8). The tools find what is
+  installed from the launchers that start code above RAMTOP. A package may
+  go beside the others but never over one (other than its own earlier
+  copy); RAMTOP goes under the lowest. Removing one raises RAMTOP only up to
+  the next one still installed, so no other package's memory is handed to
+  BASIC. With more than one installed, `vx4mon.py uninstall` needs the
+  name.
 - **Keys** along the bottom: F9 run, F5 refresh, Enter load, Ctrl+G save game, Ctrl+S save,
   Del delete, Ctrl+B backup, Ctrl+R restore, Ctrl+T set time, F2 connect, Ctrl+Q quit the
   monitor, F1 help.

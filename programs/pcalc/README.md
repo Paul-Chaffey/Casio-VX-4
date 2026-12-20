@@ -26,11 +26,15 @@ P8 holds the launcher, `1 REM PCALC` and `10 MODE110(47760)`. The program
 (12.4 KB) sits above RAMTOP, just under the monitor.
 
 **Removing it:** select P8 in the GUI and press Delete, or run
-`python3 programs/monitor/vx4mon.py uninstall`. RAMTOP goes back up under the
-monitor.
+`python3 programs/monitor/vx4mon.py uninstall PCALC`. RAMTOP goes back up
+under the monitor, or stays where it is if SCRAMBLE is installed under
+PCALC (its memory comes back when SCRAMBLE goes too).
 
-**Snowball and PCALC can't both be installed.** Both are built to sit just
-under the monitor. To have both, one would need rebuilding lower down.
+**PCALC and SCRAMBLE can be installed together:** SCRAMBLE is built to sit
+just under PCALC, with its launcher in P7. **Snowball can't go with
+either**: at 39 KB it leaves about 5 KB under the monitor, too little for
+PCALC (12.4 KB) or SCRAMBLE (11.8 KB), so it needs the space to itself. The
+installer refuses rather than write over another program.
 
 ## Starting and leaving
 

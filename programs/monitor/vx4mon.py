@@ -12,7 +12,7 @@ from CAL mode, or RUN in P9. The screen shows "VX-4 MONITOR 9600".
                                     emulator's rom1.bin
     vx4mon.py put P3 prog.bas       send a program into an area (P0-P9)
     vx4mon.py del P3                empty an area
-    vx4mon.py uninstall             remove an installed machine-code package
+    vx4mon.py uninstall [NAME]      remove an installed machine-code package
                                     (Snowball): its launcher, and RAMTOP back up
     vx4mon.py launcher              put the 2-line launcher MON.BAS into P9
                                     (after MONINST.BAS has installed the monitor)
@@ -573,21 +573,68 @@ def installed_package(m, t, packages):
     return None
 
 
-def package_in_memory(m, t, packages):
-    """(path, description, launcher) of the package whose machine code is still
-    installed, from those given, or None: its first bytes are at its load
-    address and RAMTOP still keeps BASIC below it. launcher is False when its
-    launcher area no longer starts it (deleted or replaced), which leaves the
-    code taking memory that nothing can reach."""
+def packages_in_memory(m, t, packages):
+    """[(path, description, launcher)] of the packages whose machine code is
+    installed, from those given, lowest first: the first bytes are at the load
+    address, and either the launcher area starts it or RAMTOP is just under
+    it. launcher is False when its launcher area no longer starts it (deleted
+    or replaced), which leaves the code taking memory that nothing can reach."""
+    found = []
     for path, desc in packages:
-        if t["ramtop"] != desc["ramtop"]:
+        launched = launcher_entry(m, desc["launcher"]) == desc["entry"]
+        if not launched and t["ramtop"] != desc["ramtop"]:
+            continue
+        if not t["ramtop"] < desc["load"]:
             continue
         with open(path, "rb") as f:
             head = f.read(IMAGE_ID)
         if m.read(desc["load"], IMAGE_ID) != head:
             continue
-        return path, desc, launcher_entry(m, desc["launcher"]) == desc["entry"]
-    return None
+        found.append((path, desc, launched))
+    return sorted(found, key=lambda f: f[1]["load"])
+
+
+def package_in_memory(m, t, packages):
+    """The lowest of packages_in_memory, or None."""
+    found = packages_in_memory(m, t, packages)
+    return found[0] if found else None
+
+
+def installed_blocks(m, t=None, packages=None):
+    """[(entry, area, end)] of the machine code installed under the monitor,
+    lowest first: each program area whose launcher (10 MODE110(address))
+    starts code between RAMTOP and the monitor. Several can be installed, one
+    under the other. end (exclusive) is where the package ends, when it is one
+    of `packages` (by default those in programs/) and its first bytes are
+    there; else, to be safe, the next block's entry (or the monitor)."""
+    t = t or m.table()
+    low = monitor_low(m)
+    if packages is None:
+        packages = find_packages(os.path.join(HERE, ".."), saves_only=False)
+    starts = []
+    for n in AREAS[:10]:
+        e = launcher_entry(m, n)
+        if e is not None and t["ramtop"] < e < low:
+            starts.append((e, n))
+    starts.sort()
+    blocks = []
+    for i, (e, n) in enumerate(starts):
+        end = starts[i + 1][0] if i + 1 < len(starts) else low
+        for path, desc in packages:
+            if desc["load"] == e and desc["launcher"].upper() == n:
+                with open(path, "rb") as f:
+                    if m.read(e, IMAGE_ID) == f.read(IMAGE_ID):
+                        end = min(end, e + desc["size"])
+                break
+        blocks.append((e, n, end))
+    return blocks
+
+
+def ramtop_without(blocks, area, low):
+    """RAMTOP once the block launched from `area` is gone: just under the
+    lowest of the others, or under the monitor."""
+    others = [e for e, n, _ in blocks if n != area.upper()]
+    return (min(others) if others else low) - 1
 
 
 def monitor_low(m):
@@ -610,19 +657,27 @@ def monitor_low(m):
 
 def uninstall_package(m, desc, backup_dir):
     """Remove an installed package: empty its launcher area (if it still holds
-    the launcher) and put RAMTOP back up under the monitor, so BASIC has the
-    memory again. The code's bytes stay until BASIC writes over them; its
+    the launcher) and put RAMTOP back up, just under the machine code that is
+    still installed (or the monitor), so BASIC has the memory again. With
+    other machine code below it, RAMTOP stays: its memory comes back when
+    that goes too. The code's bytes stay until BASIC writes over them; its
     saved game goes with it. Returns the new RAMTOP."""
     t = m.table()
-    if t["ramtop"] != desc["ramtop"]:
-        raise MonitorError(f"RAMTOP is &H{t['ramtop']:04X}, not {desc['name']}'s &H{desc['ramtop']:04X}: "
-                           "it isn't installed, or other machine code is under it. Nothing was changed")
-    if launcher_entry(m, desc["launcher"]) == desc["entry"]:
+    launched = launcher_entry(m, desc["launcher"]) == desc["entry"]
+    if not launched and t["ramtop"] != desc["ramtop"]:
+        raise MonitorError(f"{desc['name']} isn't installed: {desc['launcher']} doesn't start it, and RAMTOP "
+                           f"is &H{t['ramtop']:04X}, not its &H{desc['ramtop']:04X}. Nothing was changed")
+    blocks = installed_blocks(m, t)
+    if launched:
         put_area(m, desc["launcher"], b"\x00", backup_dir)
-    top = monitor_low(m) - 1
+    top = max(t["ramtop"], ramtop_without(blocks, desc["launcher"], monitor_low(m)))
     m.write(0x18D1, bytes([top & 0xFF, top >> 8]))
-    print(f"{desc['name']} removed: RAMTOP &H{desc['ramtop']:04X} -> &H{top:04X}, "
-          f"{top - desc['ramtop']} bytes back for BASIC")
+    if top > t["ramtop"]:
+        print(f"{desc['name']} removed: RAMTOP &H{t['ramtop']:04X} -> &H{top:04X}, "
+              f"{top - t['ramtop']} bytes back for BASIC")
+    else:
+        print(f"{desc['name']} removed: RAMTOP stays &H{top:04X} (machine code is installed below it; "
+              "its memory comes back when that is removed too)")
     return top
 
 
@@ -674,19 +729,28 @@ def save_file(desc, state, title):
             "title": title, "saved": time.strftime("%Y-%m-%d %H:%M:%S"), "state": bytes(state).hex()}
 
 
-def package_check(t, desc, old_entry=None):
+def package_check(t, desc, old_entry=None, blocks=None):
     """Why the package can't go on a calculator with pointer table t, or None.
     old_entry: the address the package's launcher area already starts (an
-    earlier copy, which it may replace)."""
+    earlier copy, which it may replace). blocks: installed_blocks, the machine
+    code already installed; a package may go beside others but not over one
+    (other than its own earlier copy). Without blocks, only RAMTOP is known:
+    anything above it but the earlier copy counts as taken."""
     load, end = desc["load"], desc["load"] + desc["size"] - 1
     memen, ramtop = t["areas"][20], t["ramtop"]
     h = lambda x: f"&H{x:04X}"
     if end >= MONITOR_LOW:
         return f"it would overlap the monitor ({h(load)}-{h(end)})"
-    earlier = old_entry is not None and ramtop < old_entry < MONITOR_LOW   # its launcher: replaceable
-    if ramtop < end and ramtop != desc["ramtop"] and not earlier:
-        return (f"RAMTOP is {h(ramtop)}, below the package's end ({h(end)}): other machine code is "
-                "installed there")
+    if blocks is not None:
+        for e, n, top in blocks:
+            if n != desc["launcher"].upper() and load < top and end >= e:
+                return (f"it would overlap the machine code {n} starts ({h(e)}-{h(top - 1)}): "
+                        "remove that first")
+    else:
+        earlier = old_entry is not None and ramtop < old_entry < MONITOR_LOW   # its launcher: replaceable
+        if ramtop < end and ramtop != desc["ramtop"] and not earlier:
+            return (f"RAMTOP is {h(ramtop)}, below the package's end ({h(end)}): other machine code is "
+                    "installed there")
     if memen + 64 > load:
         return (f"the programs and files end at {h(memen)}; the package starts at {h(load)}, so "
                 f"{memen + 64 - load} more bytes are needed: delete or save some programs first")
@@ -703,7 +767,9 @@ def install_package(m, path, backup_dir):
     program area.
     Returns the launcher's tokenized bytes."""
     desc, data = read_package(path)
-    why = package_check(m.table(), desc, launcher_entry(m, desc["launcher"]))
+    t = m.table()
+    blocks = installed_blocks(m, t)
+    why = package_check(t, desc, launcher_entry(m, desc["launcher"]), blocks)
     if why:
         raise MonitorError(f"{desc.get('name', path)} can't be installed: {why}")
     load = desc["load"]
@@ -725,7 +791,7 @@ def install_package(m, path, backup_dir):
     finally:
         os.unlink(launcher_src)
     put_area(m, desc["launcher"], launcher, backup_dir)
-    top = desc["ramtop"]
+    top = min([load] + [e for e, n, _ in blocks if n != desc["launcher"].upper()]) - 1   # (under the others too)
     m.write(0x18D1, bytes([top & 0xFF, top >> 8]))
     print(f"{desc.get('name', path)}: {len(data)} bytes at &H{load:04X}, RAMTOP &H{top:04X}, "
           f"launcher in {desc['launcher']}")
@@ -910,6 +976,7 @@ def main(argv=None):
     de = sub.add_parser("del"); de.add_argument("area")
     rs = sub.add_parser("restore"); rs.add_argument("file")
     un = sub.add_parser("uninstall", help="remove an installed machine-code package (Snowball) and raise RAMTOP")
+    un.add_argument("name", nargs="?", help="which, when more than one is installed (PCALC, SCRAMBLE, ...)")
     la = sub.add_parser("launcher")
     ru = sub.add_parser("run"); ru.add_argument("area")
     ru.add_argument("--wait", action="store_true", help="wait until the monitor is back (S then 9)")
@@ -951,10 +1018,15 @@ def main(argv=None):
         elif a.cmd == "restore":
             cmd_restore(m, a.file, None if a.no_backup else a.backups)
         elif a.cmd == "uninstall":
-            found = package_in_memory(m, m.table(), find_packages(os.path.join(HERE, ".."), saves_only=False))
+            found = packages_in_memory(m, m.table(), find_packages(os.path.join(HERE, ".."), saves_only=False))
+            if a.name:
+                found = [f for f in found if f[1]["name"].upper() == a.name.upper()]
             if not found:
-                raise MonitorError("no machine-code package from programs/ is installed")
-            uninstall_package(m, found[1], None if a.no_backup else a.backups)
+                raise MonitorError(f"{a.name or 'no machine-code package from programs/'} is not installed")
+            if len(found) > 1:
+                raise MonitorError("more than one is installed: say which ("
+                                   + ", ".join(f[1]["name"] for f in found) + ")")
+            uninstall_package(m, found[0][1], None if a.no_backup else a.backups)
         elif a.cmd == "launcher":
             cmd_launcher(m, a.backups)
         elif a.cmd == "run":

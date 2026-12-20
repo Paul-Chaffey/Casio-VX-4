@@ -13,12 +13,12 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const emuDir = resolve(process.env.FX870P_EMU ?? resolve(here, '../../../fx870p-emulator'));
-// It sits just under the monitor, as PCALC and Snowball do, so only one of them
-// can be installed at a time (the installer refuses otherwise). The launcher
-// goes in P7. (Under PCALC both would fit, but the GUI and vx4mon uninstall
-// know of one package only: removing this one would hand PCALC's memory to
-// BASIC with its launcher still in P8.)
-export const TOP: number = JSON.parse(readFileSync(resolve(here, '../monitor/MONUPG.json'), 'utf8')).load;
+// It sits just under PCALC, which sits just under the monitor, so the two can
+// be installed together (PCALC's launcher in P8, this one's in P7). PCALC,
+// finished, stays put; this one, still growing, can be put in again without
+// touching it. (Snowball, at 39 KB, is too big to go with
+// either.) PCALC.json gives where PCALC starts.
+export const TOP: number = JSON.parse(readFileSync(resolve(here, '../pcalc/PCALC.json'), 'utf8')).load;
 
 // ── The mountains ────────────────────────────────────────────────────────────
 /** Heights in dots from the bottom: the lowest valley and the highest peak
@@ -457,7 +457,7 @@ export async function build() {
   const trial = await assembleAt(0x8000, src);
   const org = (TOP - trial.bin.length) & ~0xf;
   const { bin, sym, listing } = await assembleAt(org, src);
-  if (org + bin.length > TOP) throw new Error('SCRAMBLE overlaps the monitor');
+  if (org + bin.length > TOP) throw new Error('SCRAMBLE overlaps PCALC');
   return { bin, org, sym, listing };
 }
 

@@ -268,19 +268,25 @@ frame silent), not flicker. The rest are sent within 1 ms of each other
 ## Installing
 
 You need the monitor running on the calculator (S then 9 from CAL mode).
-SCRAMBLE sits just under the monitor, where PCALC and Snowball also go, so
-**remove whichever of those is installed first** (select its launcher in the
-GUI and press Delete, or `python3 programs/monitor/vx4mon.py uninstall`). The
-installer refuses rather than write over another program.
+SCRAMBLE sits just under PCALC, which sits just under the monitor, so the
+two can be installed together (PCALC with its launcher in P8). It can be put
+in again (a new step) without touching PCALC. Snowball is too big to go with
+either (39 KB, leaving about 5 KB): **remove Snowball first** if it is
+installed (select its launcher in the GUI and press Delete, or
+`python3 programs/monitor/vx4mon.py uninstall`). The installer refuses rather
+than write over another program.
 
 **From the GUI** (`./vx4gui` from the repository root): click **Folder…**,
 choose `programs/scramble`, select `SCRAMBLE.BIN` and click **Load selected**.
 
 **From the command line:** `python3 programs/scramble/install.py`.
 
-P7 then holds the launcher, `1 REM SCRAMBLE` and `10 MODE110(48304)`. Start
+P7 then holds the launcher, `1 REM SCRAMBLE` and `10 MODE110(35648)`. Start
 it with **S then 7** from CAL mode. The program and its buffers take 11.8 KB
-(&HBCB0–&HEBF2). Installing it again clears the best score.
+(&H8B40–&HBA82). Installing it again clears the best score. To remove it,
+select P7 in the GUI and press Delete, or run
+`python3 programs/monitor/vx4mon.py uninstall SCRAMBLE`: RAMTOP goes back up
+under PCALC (or the monitor).
 
 ## Building and testing
 

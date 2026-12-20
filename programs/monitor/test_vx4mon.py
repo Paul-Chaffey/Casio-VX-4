@@ -211,6 +211,77 @@ def main():
               s13[area] == b"\x00" and t13["ramtop"] == low - 1
               and all(s13[n] == before_s[n] for n in v.AREAS if n != area))
 
+    # 11. Two packages, one under the other: PCALC just under the monitor and
+    #     SCRAMBLE just under PCALC. Each can be put in again or removed
+    #     without handing the other's memory to BASIC.
+    sc = next(((p, d) for p, d in pkgs if d["name"] == "SCRAMBLE"), None)
+    if not (pc and sc):
+        check("PCALC and SCRAMBLE packages found in programs/", False)
+    else:
+        (ppath, pdesc), (spath, sdesc) = pc, sc
+        low = v.monitor_low(m)
+        h = lambda x: f"&H{x:04X}"
+
+        def intact(path, desc):
+            with open(path, "rb") as f:
+                return m.read(desc["load"], desc["size"]) == f.read()
+
+        def names():
+            return [(f[1]["name"], f[2]) for f in v.packages_in_memory(m, m.table(), pkgs)]
+
+        check("SCRAMBLE sits just under PCALC", sdesc["load"] + sdesc["size"] <= pdesc["load"],
+              f"SCRAMBLE to {h(sdesc['load'] + sdesc['size'] - 1)}, PCALC from {h(pdesc['load'])}")
+        before_t, before_s = snapshot(m)
+        run(v.install_package, m, ppath, backups)
+        run(v.install_package, m, spath, backups)
+        t = m.table()
+        check("both installed: RAMTOP under SCRAMBLE, both found with their launchers, both intact",
+              t["ramtop"] == sdesc["ramtop"] and names() == [("SCRAMBLE", True), ("PCALC", True)]
+              and intact(ppath, pdesc) and intact(spath, sdesc), f"RAMTOP {h(t['ramtop'])}, {names()}")
+        check("both installed: the blocks are SCRAMBLE's (P7) and PCALC's (P8)",
+              v.installed_blocks(m) == [(sdesc["entry"], sdesc["launcher"], sdesc["load"] + sdesc["size"]),
+                                        (pdesc["entry"], pdesc["launcher"], pdesc["load"] + pdesc["size"])],
+              str(v.installed_blocks(m)))
+        snow = next(((p, d) for p, d in pkgs if d["name"] == "Snowball"), None)
+        if snow:
+            why = v.package_check(m.table(), snow[1], v.launcher_entry(m, snow[1]["launcher"]), v.installed_blocks(m))
+            check("Snowball (just under the monitor too) is refused while they are there",
+                  bool(why) and ("P8" in why or "P7" in why), str(why))
+        run(v.install_package, m, ppath, backups)
+        t = m.table()
+        check("PCALC put in again: RAMTOP stays under SCRAMBLE, SCRAMBLE intact",
+              t["ramtop"] == sdesc["ramtop"] and intact(spath, sdesc) and intact(ppath, pdesc),
+              f"RAMTOP {h(t['ramtop'])}")
+        run(v.install_package, m, spath, backups)
+        t = m.table()
+        check("SCRAMBLE put in again: RAMTOP under it, PCALC intact",
+              t["ramtop"] == sdesc["ramtop"] and intact(ppath, pdesc), f"RAMTOP {h(t['ramtop'])}")
+        run(v.uninstall_package, m, pdesc, backups)
+        t, s1 = snapshot(m)
+        check("PCALC removed with SCRAMBLE under it: P8 empty, RAMTOP stays, SCRAMBLE found and intact",
+              s1[pdesc["launcher"]] == b"\x00" and t["ramtop"] == sdesc["ramtop"]
+              and names() == [("SCRAMBLE", True)] and intact(spath, sdesc), f"RAMTOP {h(t['ramtop'])}, {names()}")
+        run(v.install_package, m, ppath, backups)
+        run(v.uninstall_package, m, sdesc, backups)
+        t, s2 = snapshot(m)
+        check("SCRAMBLE removed with PCALC above it: P7 empty, RAMTOP under PCALC, PCALC found and intact",
+              s2[sdesc["launcher"]] == b"\x00" and t["ramtop"] == pdesc["ramtop"]
+              and names() == [("PCALC", True)] and intact(ppath, pdesc), f"RAMTOP {h(t['ramtop'])}, {names()}")
+        run(v.install_package, m, spath, backups)
+        run(v.cmd_del, m, sdesc["launcher"], backups)
+        check("del P7 alone (both installed): SCRAMBLE's code is found without its launcher",
+              names() == [("SCRAMBLE", False), ("PCALC", True)], str(names()))
+        run(v.uninstall_package, m, sdesc, backups)
+        t = m.table()
+        check("...and removing it puts RAMTOP under PCALC", t["ramtop"] == pdesc["ramtop"] and intact(ppath, pdesc),
+              f"RAMTOP {h(t['ramtop'])}")
+        run(v.uninstall_package, m, pdesc, backups)
+        t, s3 = snapshot(m)
+        check("both removed: RAMTOP under the monitor, P7 and P8 empty, the other areas as they were",
+              t["ramtop"] == low - 1 and names() == []
+              and all(s3[n] == before_s[n] for n in v.AREAS if n not in (pdesc["launcher"], sdesc["launcher"])),
+              f"RAMTOP {h(t['ramtop'])}")
+
     m.quit()
     m.ser.close()
     upgrade_test(image)
