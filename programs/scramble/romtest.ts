@@ -2,7 +2,7 @@
 // (ALL RESET), the package put in memory as the GUI installs it (the bytes,
 // RAMTOP lowered, the launcher "1 REM SCRAMBLE / 10 MODE110(entry)" in P7),
 // then S and 7 from BASIC, a few seconds of scrolling (mountains, launchers,
-// missiles), BRK back to BASIC,
+// missiles, the ship), A to move the ship, BRK back to BASIC,
 // and S 7 again.
 //
 //   bun romtest.ts
@@ -10,13 +10,14 @@
 // test.ts checks the frames in detail from a stand-in for MODE110; this
 // checks the real way in and out (as PCALC's romtest.ts does).
 
-import { build, emuDir } from './build.ts';
+import { build, emuDir, shipCol, bandOf, SHIP, SX0, SY0, CALCKEY } from './build.ts';
 
 const { bin, org, sym } = await build();
 const S = (n: string) => sym.get(n)!;
 const H = await import(`${emuDir}/tests/emu-harness.ts`);
 const def = await import(`${emuDir}/src/emulator/def.ts`);
 const lcd = await import(`${emuDir}/src/emulator/lcd.ts`);
+const kb = await import(`${emuDir}/src/emulator/keyboard.ts`);
 const { tokenize } = await import('../monitor/basic.ts');
 const MS = def.XTAL;
 
@@ -59,6 +60,15 @@ const mountainsShow = () => {
   }
   return true;
 };
+// the ship's dots are lit where SHIPX and SHIPY say
+const shipShows = () => {
+  const x0 = ram()[S('SHIPX')]!, y0 = ram()[S('SHIPY')]!;
+  for (let c = 0; c < SHIP[0]!.length; c++) for (let b = 0; b < 4; b++) {
+    const m = bandOf(shipCol(c, y0), b);
+    if ((lcdByte(b, x0 + c) & m) !== m) return false;
+  }
+  return true;
+};
 const live = () => Array.from({ length: 12 }, (_, i) => ram()[S('LTBL') + 5 * i]!).filter(v => v === 1 || v === 2).length;
 
 H.boot();
@@ -83,6 +93,11 @@ const sent = () => def.pc >= S('KEYS') && def.pc < S('SAMPLE');
 for (let i = 0; i < 5000 && !sent(); i++) H.runCycles(60);
 check('the LCD shows the mountains in BUF', sent() && mountainsShow());
 check('launchers on screen', live() > 0, `${live()}`);
+check('the ship on screen, at its start', shipShows() && ram()[S('SHIPX')] === SX0 && ram()[S('SHIPY')] === SY0 && ram()[S('NCRASH')] === 0,
+  `${ram()[S('SHIPX')]},${ram()[S('SHIPY')]}, ${ram()[S('NCRASH')]} crashes`);
+kb.setKeyCode1(CALCKEY.A!); run(200); kb.setKeyCode1(0); run(200);
+for (let i = 0; i < 5000 && !sent(); i++) H.runCycles(60);
+check('A held 0.2 s: the ship goes up about 4 dots', ram()[S('SHIPY')]! >= SY0 - 6 && ram()[S('SHIPY')]! <= SY0 - 3 && shipShows(), `row ${ram()[S('SHIPY')]}`);
 H.pressKey(67); run(1500);                         // BRK
 check('BRK: back in BASIC', !inGame(), `PC &H${def.pc.toString(16)}`);
 H.pressKey(13); run(300); H.pressKey(63); run(1000);   // S, then 7 again

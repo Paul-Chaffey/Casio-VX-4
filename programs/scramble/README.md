@@ -1,11 +1,12 @@
-# SCRAMBLE: the landscape, launchers and missiles
+# SCRAMBLE: the landscape, launchers, missiles and the ship
 
 The start of a Scramble-style game for the VX-4, in HD61700 machine code. So
 far it has the landscape: a mountain range that scrolls from right to left,
 one dot a frame, without flicker. Missile launchers stand in its valleys and
-fire missiles straight up.
+fire missiles straight up. You fly the ship over it all; touch anything and
+you crash.
 
-![Mountains, launchers and a missile, as the emulator's LCD controller holds them](screens/launchers.png)
+![The ship over the mountains and launchers, as the emulator's LCD controller holds them](screens/ship.png)
 
 The picture is the LCD controller's own memory in the emulator, taken by
 `test.ts --png`.
@@ -14,9 +15,16 @@ The picture is the LCD controller's own memory in the emulator, taken by
 
 | Key | Does |
 |---|---|
+| A | Ship up |
+| Z | Ship down |
+| 0 | Ship left |
+| . | Ship right |
 | → | Faster |
 | ← | Slower |
 | BRK | Back to BASIC |
+
+The ship moves a dot a frame while its key is held, and two keys at once
+(A and ., say) move it on a slant.
 
 There are five speeds, a frame each 100, 80, 67, 50 or 40 ms. At one dot a
 frame that is 10 to 25 dots a second. It starts at 50 ms (20 dots a second,
@@ -40,7 +48,14 @@ a screen width in about 10 seconds).
   gone it waits 8–71 frames, at random, before it fires again. Several
   launchers can each have a missile up at once.
 
-The launcher's shape is in `build.ts` (`LAUNCHER`) as a picture of `#` and
+- **The ship** (8 × 5 dots) starts near the left, in the sky, and goes
+  where it is steered, anywhere on the screen. It has no guns yet.
+- **A crash** is when any dot of the ship meets a dot of a mountain, a
+  launcher or a missile. Everything stops with the ship where it hit; it
+  flashes four times and goes; after a pause a new range begins with the
+  ship back at its start. That takes about 2 s.
+
+The launcher's and the ship's shapes are in `build.ts` (`LAUNCHER`, `SHIP`) as a picture of `#` and
 `.`, to be changed freely. The build checks that a missile in the tube
 doesn't start on top of any of its dots.
 
@@ -62,6 +77,11 @@ that ever reaches the LCD:
   display on (monitor v23's wipe uses them on the VX-4). DOTDS sends the
   same band commands, and ends with the display on command (&H14). That
   command, and display off, are never sent here.
+- **The ship goes into the frame before it is sent.** Just before the
+  frame is sent, the ship's dots are ORed into the very bytes that are about
+  to go out; just after, those bytes are put back as they were. So the LCD
+  gets the ship in the finished frame, and its old place and its new one
+  change together, each byte once.
 - **The mountains are solid.** As they move, only the dots along their
   edge change; the inside stays dark from frame to frame. An outline or a
   pattern would make far more dots change each frame, and with the LCD's
@@ -105,8 +125,16 @@ flicker; the arrows are there to find the speed that looks best.
   have been seen at once). Each entry holds its place, its height, its
   missile (if one is up) and its wait. The entry is freed as the launcher
   goes off the left-hand edge, before its place in the rings is used again.
+- **The ship** lives outside the rings. Before the frame is sent, the 16
+  ring bytes under it (8 columns in the 2 bands it is in) are kept, ANDed
+  with its dots (one `ANCM` a band: anything there is a crash) and ORed
+  with them; after, they are put back. So the rings only ever hold the
+  landscape, and the missiles' XOR stays exact.
 - **The keys** are read all through the wait before each frame is sent,
   and gathered up, so a short press isn't lost while a frame is being drawn.
+  Each keyboard line is read once, masked and shifted to its own bits, with
+  no jumps, so reading the keys takes as long whatever is held (else the
+  frames would be longer with a key down).
 - **The random numbers** come from a 16-bit LFSR, seeded from the clock's
   seconds, so each run is a different range.
 
@@ -116,14 +144,16 @@ These are the emulator's figures, at 921 kHz:
 
 | | Cycles | ms |
 |---|---|---|
-| A frame with nothing extra to do | 18,540 | 20.1 |
-| + a missile moved | 1,528 | 1.7 |
-| + a new slope picked | 1,850 | 2.0 |
-| + a launcher on screen | 324 | 0.35 |
-| the busiest frame seen (5 missiles up) | | 32.5 |
+| A frame with nothing extra to do (the ship included) | 20,980 | 22.8 |
+| + a missile moved | 1,536 | 1.7 |
+| + a new slope picked | 1,832 | 2.0 |
+| + a launcher on screen | 328 | 0.36 |
+| the busiest frame seen (5 missiles up) | | 35.4 |
 
 The fastest speed is 40 ms, so that even a frame with 7 missiles up has
-time to spare and the pace stays even.
+time to spare and the pace stays even. The wait loop is paid down to a
+sixteenth of a turn (21 cycles), so frames are sent within about 0.8 ms of
+each other.
 
 ## Installing
 
@@ -138,9 +168,9 @@ choose `programs/scramble`, select `SCRAMBLE.BIN` and click **Load selected**.
 
 **From the command line:** `python3 programs/scramble/install.py`.
 
-P7 then holds the launcher, `1 REM SCRAMBLE` and `10 MODE110(56416)`. Start
-it with **S then 7** from CAL mode. The program and its buffers take 4 KB
-(&HDC60–&HEBFD).
+P7 then holds the launcher, `1 REM SCRAMBLE` and `10 MODE110(55376)`. Start
+it with **S then 7** from CAL mode. The program and its buffers take 4.9 KB
+(&HD850–&HEBF2).
 
 ## Building and testing
 
@@ -149,23 +179,26 @@ next to this repository, or named in `$FX870P_EMU`.
 
 ```sh
 bun build.ts      # SCRAMBLE.BIN, SCRAMBLE.json (the package), SCRAMBLE.LST
-bun test.ts       # 40 checks, about 3 minutes (--png DIR for pictures)
-bun romtest.ts    # started from BASIC on the real ROM: S 7, BRK, S 7 again
+bun test.ts       # 55 checks, about 5 minutes (--png DIR for pictures)
+bun romtest.ts    # started from BASIC on the real ROM: S 7, A, BRK, S 7 again
 ```
 
 `build.ts` fills in the tables (the band bytes for each height, the
-launcher's dots for each floor height, the missile's dots for each row),
-the key tests (from the emulator's key matrix), the frame times and the
-debts. These come from figures `test.ts` measures: `WORK` (a frame with
-nothing extra to do), `LOOP` (one turn of the wait loop) and `COST` (each
+launcher's dots for each floor height, the missile's dots for each row, the
+ship's for each row), the key reading (from the emulator's key matrix), the
+frame times and the debts. These come from figures `test.ts` measures:
+`WORK` (a frame with nothing extra to do), `LOOP` (one turn of the wait
+loop), `FINE_NOPS` (the short loop, a sixteenth of it) and `COST` (each
 extra job). `test.ts` fails if any of them is out of date, and prints the
 right ones. When the code changes, copy them into `build.ts`.
 
-`test.ts` checks:
+`test.ts` flies the ship with an autopilot all through its 600 frames:
+mostly in the sky, now and then down into the mountains, so it crashes a
+dozen times. It checks:
 - that it decodes the LCD controller's memory the way the ROM's DOTDS fills
   it;
 - every frame: the screen matches its model (the mountains from the heights,
-  the launchers and missiles from `LTBL`) dot for dot; the mountains have
+  the launchers and missiles from `LTBL`, the ship) dot for dot; the mountains have
   moved one column left with only the right-hand column new; the heights
   stay between 1 and 16;
 - no flicker: as above, after every instruction;
@@ -176,11 +209,16 @@ right ones. When the code changes, copy them into `build.ts`.
 - the missiles: each starts in its tube, goes up a dot a frame until it is
   off the top, is fired only by a launcher all on the screen, is only ever
   over sky, and several are up at once;
+- the ship: moved by the keys gathered over the frame, a dot a frame,
+  kept on the screen; a crash exactly when its dots meet anything else's;
+- the crash: the ship flashes four times and goes, with no other byte on
+  the LCD changing; then a new range with the ship at its start;
 - an even pace: every frame within 1 ms of the others, and the busiest
   frame's work fits in the fastest frame;
 - the frame time at each speed;
-- the keys: one step faster or slower a press (holding doesn't repeat),
-  stopping at the ends, and BRK back to BASIC with IE put back.
+- the keys: A, Z, 0 and . each way, two at once, stopping at the edges;
+  one step faster or slower a press (holding doesn't repeat), stopping at
+  the ends; BRK back to BASIC with IE put back.
 
 ## Not yet tried
 

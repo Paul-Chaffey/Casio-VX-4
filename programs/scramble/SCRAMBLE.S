@@ -31,12 +31,23 @@
 ; each frame's final bytes. LTBL has an entry for each launcher on
 ; screen, and an entry holds one missile at most.
 ;
-; Keys: right arrow faster, left arrow slower, BRK back to BASIC.
+; The player's ship (8 x 5) flies where it is steered, on the screen
+; rather than on the ground. Just before DRAW the ring bytes under it are
+; kept and the ship is ORed in, at the very bytes DRAW sends; just after
+; DRAW they are put back. So the LCD gets it in the finished frame, and
+; the rings hold only the landscape again (the missiles' XOR stays
+; exact). The same bytes tell whether any of its dots lands on a dot of
+; mountain, launcher or missile: a crash. Then everything stops, the
+; ship flashes, and after a pause a new range begins.
+;
+; Keys: A up, Z down, 0 left, . right (the ship); right arrow faster,
+; left arrow slower; BRK back to BASIC.
 ;
 ; build.ts fills in @ORG@, the tables (@BANDT@, @LTAB@, @MTAB@,
 ; @SPDTAB@), numbers (@SPD0@, @NSPDM1@, @HMIN4@, @HMAX4@,
-; @NLT@, @MSTART@, the debts @DMD@, @DGN@, @DWT@, @DLV@, @DLC@, @DGL@) and the key tests
-; (@KEY_xxx@ lines).
+; @NLT@, @MSTART@, the debts @DMD@, @DGN@, @DWT@, @DLV@, @DLC@, @DGL@,
+; the ship's @SX0@, @SY0@, @XMAX@, @YMAX@, @CRWAIT@, PACE's @FINE@) and the keys
+; (@SAMPLE@, @KB_xxx@: their bits in $25).
 ; $30 = 1 and $31 = 0 throughout, as the ROM has them; $25 gathers the
 ; keys from one KEYS to the next, so nothing else may use it.
 ;---------------------------------------------------------------
@@ -60,15 +71,69 @@ MAIN:	PPSW	$2
 	PST	ua,&H55		;IX and IZ in RAM
 	LD	$30,&H01
 	LD	$31,&H00
-	CAL	INIT
+	LDW	$0,&HACE1	;once: the random seed, a little different each time,
+	GST	tm,$2
+	XR	$0,$2
+	LDW	$2,RND
+	STW	$0,($2)
+	LDW	$2,SPEED	;the speed, the keys, the crashes
+	LD	$0,@SPD0@
+	ST	$0,($2)
+	LDW	$2,KLAST
+	ST	$31,($2)
+	LDW	$2,NCRASH
+	ST	$31,($2)
+	LD	$25,$31		;no keys gathered yet
+RESTART:CAL	INIT
 BEGUN:	CAL	DRAW		;(test.ts: the first screenful is made)
 LOOP:	CAL	SCROLL
 	CAL	MISS
+	CAL	MOVE
 	CAL	PACE		;(here, so it pays this frame's DEBT: frames go out evenly)
+	CAL	SHIPON
 	CAL	DRAW
+	CAL	SHIPOFF
 FRAME:	NOP			;(test.ts: a frame is on the LCD)
 	CAL	KEYS
-	JR	LOOP
+	LDW	$2,HIT
+	LD	$0,($2)
+	ANC	$0,$0
+	JR	Z,LOOP
+;	(a crash: falls into CRASH)
+
+;---------------------------------------------------------------
+; CRASH: the ship has hit something (and is shown where it hit).
+; Everything stops; the ship flashes off and on, goes, and after a
+; pause a new range begins. BRK still leaves.
+;---------------------------------------------------------------
+CRASH:	LDW	$2,NCRASH
+	LD	$0,($2)
+	AD	$0,$30
+	ST	$0,($2)
+	LD	$15,&H04	;4 flashes
+CR1:	CAL	DRAW		;off (the rings hold no ship)
+	CAL	CWAIT
+	CAL	SHIPON		;on
+	CAL	DRAW
+	CAL	SHIPOFF
+	CAL	CWAIT
+	SB	$15,$30
+	JR	NZ,CR1
+	CAL	DRAW		;gone
+	LD	$15,&H05
+CR2:	CAL	CWAIT
+	SB	$15,$30
+	JR	NZ,CR2
+	JP	RESTART
+
+; CWAIT: about 120 ms, looking at the keys: BRK leaves
+CWAIT:	LDW	$12,@CRWAIT@
+CW1:	CAL	SAMPLE
+	ANC	$25,@KB_BRK@
+	JP	NZ,EXIT
+	SBW	$12,$30
+	JR	NZ,CW1
+	RTN
 
 ; EXIT: back to BASIC through END
 EXIT:	LDW	$2,CLS
@@ -88,14 +153,9 @@ ROMCALL:LDW	$0,&H5323
 	JP	$2
 
 ;---------------------------------------------------------------
-; INIT: a new range, the first screenful of it
+; INIT: a new range, the first screenful of it, the ship at its start
 ;---------------------------------------------------------------
-INIT:	LDW	$0,&HACE1	;the random seed, a little different each time
-	GST	tm,$2
-	XR	$0,$2
-	LDW	$2,RND
-	STW	$0,($2)
-	PRE	ix,GST		;the generator: height 8, nowhere to go yet
+INIT:	PRE	ix,GST		;the generator: height 8, nowhere to go yet
 	LD	$0,32
 	ST	$0,(ix+&H00)	;H4
 	ST	$0,(ix+&H01)	;TGT4
@@ -112,15 +172,19 @@ IN0:	ST	$31,($2)
 	JR	NZ,IN0
 	LDW	$2,START
 	ST	$31,($2)
-	LDW	$2,SPEED
-	LD	$0,@SPD0@
-	ST	$0,($2)
-	LDW	$2,KLAST
-	ST	$31,($2)
 	LDW	$2,DEBT
 	LDW	$4,&H0000
 	STW	$4,($2)
-	LD	$25,$31		;no keys gathered yet
+	LDW	$2,HIT
+	ST	$31,($2)
+	LDW	$2,MOVEK
+	ST	$31,($2)
+	LDW	$2,SHIPX	;the ship where it starts
+	LD	$0,@SX0@
+	ST	$0,($2)
+	LDW	$2,SHIPY
+	LD	$0,@SY0@
+	ST	$0,($2)
 	LDW	$10,&H0000	;columns 0-190
 IN1:	CAL	GEN
 	CAL	PUTCOL
@@ -352,17 +416,121 @@ MDB:	ANC	$10,$10
 MB1:	ADW	$26,$28
 	RTN
 
-; DEBTADD: DEBT += $26,$27 (quarters of PACE's loop). Work that only
+; DEBTADD: DEBT += $26,$27 (sixteenths of PACE's loop). Work that only
 ; some frames do (a missile moved, a slope picked, a wait drawn, a
 ; launcher looked after) adds its time to DEBT, and PACE waits that
-; much less, so every frame takes as long. PACE takes whole loops off
-; and keeps the quarters left over for the next frame, so the rounding
-; never adds up to more than a loop.
+; much less, so every frame takes as long. PACE pays it all each frame.
 ; (uses $22, $23, $28, $29)
 DEBTADD:LDW	$28,DEBT
 	LDW	$22,($28)
 	ADW	$22,$26
 	STW	$22,($28)
+	RTN
+
+;---------------------------------------------------------------
+; MOVE: the ship a dot each way its keys were held last frame (MOVEK,
+; from KEYS: A up, Z down, 0 left, . right), not off the screen
+;---------------------------------------------------------------
+MOVE:	LDW	$2,MOVEK
+	LD	$10,($2)
+	LDW	$2,SHIPX
+	LD	$0,($2)
+	LDW	$4,SHIPY
+	LD	$1,($4)
+	ANC	$10,@KB_A@	;up
+	JR	Z,MV1
+	ANC	$1,$1
+	JR	Z,MV1
+	SB	$1,$30
+MV1:	ANC	$10,@KB_Z@	;down
+	JR	Z,MV2
+	SBC	$1,@YMAX@
+	JR	NC,MV2
+	AD	$1,$30
+MV2:	ANC	$10,@KB_ZERO@	;left
+	JR	Z,MV3
+	ANC	$0,$0
+	JR	Z,MV3
+	SB	$0,$30
+MV3:	ANC	$10,@KB_DOT@	;right
+	JR	Z,MV4
+	SBC	$0,@XMAX@
+	JR	NC,MV4
+	AD	$0,$30
+MV4:	ST	$0,($2)
+	ST	$1,($4)
+	RTN
+
+; SHIPON: the ship into the bytes DRAW sends next: for its 8 columns,
+; in the two bands it is in, the ring bytes at START + its x (DRAW
+; reads exactly those) are kept in SAVE, checked against the ship's
+; dots (HIT = 1 if any meet), and ORed with them. SHIPT has, for each
+; row the ship's top can be on, where its first band's ring is in BB
+; (band 0-2 times 384), then its 8 bytes in that band and its 8 in the
+; next.
+SHIPON:	LDW	$2,SHIPY
+	LD	$0,($2)
+	BIU	$0
+	LD	$1,$31
+	LDW	$2,SHIPYT
+	ADW	$2,$0
+	LDW	$26,($2)	;its dots at this height
+	LDW	$0,($26)	;its first band's ring, from BB
+	LDW	$28,BB
+	ADW	$28,$0
+	LDW	$0,2
+	ADW	$26,$0
+	LDW	$10,384
+	LDW	$2,START
+	LD	$0,($2)
+	LD	$1,$31
+	ADW	$28,$0
+	LDW	$2,SHIPX
+	LD	$0,($2)
+	ADW	$28,$0		;the bytes under its column 0
+	LDW	$2,SHIPP
+	STW	$28,($2)	;(for SHIPOFF)
+	LD	$24,$31		;nothing hit yet
+	LDW	$12,SAVE
+	CAL	SOB		;the first band
+	ADW	$28,$10
+	CAL	SOB		;the next
+	LDW	$2,HIT
+	ST	$24,($2)
+	RTN
+; SOB: 8 ring bytes at $28 kept at $12, met by and ORed with the ship's
+; 8 at $26 ($12 and $26 move on 8; $24 = 1 if any dots meet)
+SOB:	PRE	ix,$28
+	LDM	$16,(ix+$31),8
+	PRE	iz,$12
+	STM	$16,(iz+$31),8
+	PRE	iz,$26
+	LDM	$0,(iz+$31),8
+	ANCM	$16,$0,8	;(Z only if no byte has a dot of both)
+	JR	Z,SB1
+	LD	$24,$30		;a hit
+SB1:	ORM	$16,$0,8
+	STM	$16,(ix+$31),8
+	LDW	$2,8
+	ADW	$12,$2
+	ADW	$26,$2
+	RTN
+
+; SHIPOFF: the ring bytes under the ship put back (from SAVE)
+SHIPOFF:LDW	$2,SHIPP
+	LDW	$28,($2)
+	LDW	$2,SAVE
+	PRE	iz,$2
+	LDM	$16,(iz+$31),8
+	PRE	ix,$28
+	STM	$16,(ix+$31),8
+	LDW	$10,384
+	ADW	$28,$10
+	LDW	$2,SAVE2
+	PRE	iz,$2
+	LDM	$16,(iz+$31),8
+	PRE	ix,$28
+	STM	$16,(ix+$31),8
 	RTN
 
 ;---------------------------------------------------------------
@@ -565,7 +733,9 @@ RA2:	SB	$9,$30
 ; is drawn: any press longer than the drawing (about 20 ms) counts.
 ;---------------------------------------------------------------
 KEYS:	CAL	SAMPLE		;and what is held now
-	ANC	$25,&H04
+	LDW	$2,MOVEK	;the ship's keys, for MOVE
+	ST	$25,($2)
+	ANC	$25,@KB_BRK@
 	JP	NZ,EXIT
 	LDW	$2,KLAST
 	LD	$11,($2)
@@ -575,12 +745,12 @@ KEYS:	CAL	SAMPLE		;and what is held now
 	LD	$25,$31		;gather afresh
 	LDW	$2,SPEED
 	LD	$0,($2)
-	ANC	$11,&H01
+	ANC	$11,@KB_RIGHT@
 	JR	Z,KY3
 	SBC	$0,@NSPDM1@
 	JR	NC,KY3
 	AD	$0,$30		;faster
-KY3:	ANC	$11,&H02
+KY3:	ANC	$11,@KB_LEFT@
 	JR	Z,KY4
 	ANC	$0,$0
 	JR	Z,KY4
@@ -588,24 +758,17 @@ KY3:	ANC	$11,&H02
 KY4:	ST	$0,($2)
 	RTN
 
-; SAMPLE: the keys held now, ORed into $25: bit 0 right, 1 left, 2 BRK
-; (uses $0, $1)
+; SAMPLE: the keys held now, ORed into $25, each its own bit (@KB_xxx@,
+; from build.ts): a key line read, masked, shifted to its bits, ORed in.
+; No jumps: as long whatever is held, so PACE's loop is always as long.
+; (uses $0)
 SAMPLE:
-@KEY_RIGHT@
-	JR	Z,SA1
-	OR	$25,&H01
-SA1:
-@KEY_LEFT@
-	JR	Z,SA2
-	OR	$25,&H02
-SA2:
-@KEY_BRK@
-	JR	Z,SA3
-	OR	$25,&H04
-SA3:	RTN
+@SAMPLE@
+	RTN
 
 ; PACE: wait out the rest of the frame, looking at the keys all the while
-; (SPDTAB: loop counts, 1 or more, less DEBT)
+; (SPDTAB: loop counts, less DEBT). The last loop is a short one, of 1-16
+; sixteenths, so the whole of DEBT is paid each frame, to the sixteenth.
 PACE:	LDW	$2,SPEED
 	LD	$0,($2)
 	BIU	$0
@@ -613,21 +776,30 @@ PACE:	LDW	$2,SPEED
 	LDW	$2,SPDTAB
 	ADW	$2,$0
 	LDW	$12,($2)
-	LDW	$2,DEBT		;less the time owed, in whole loops
+	LDW	$2,DEBT		;less the time owed
 	LDW	$4,($2)
+	LDW	$6,&H0000
+	STW	$6,($2)		;(all of it paid now)
 	LD	$6,$4
-	AN	$6,&H03		;(quarters left over: owed next frame)
-	LD	$7,$31
-	STW	$6,($2)
-	BIDW	$5		;quarters to loops (BIDW names the high byte)
+	AN	$6,&H0F		;r: the sixteenths
+	BIDW	$5		;sixteenths to loops (BIDW names the high byte)
 	BIDW	$5
+	BIDW	$5
+	BIDW	$5
+	ADW	$4,$30		;and one more: paid in sixteenths, below
 	SBW	$12,$4
 	JR	C,PA0
 	JR	NZ,PA1
 PA0:	LDW	$12,&H0001	;(more owed than the frame has: as short as can be)
+	LD	$6,&H0F
 PA1:	CAL	SAMPLE
 	SBW	$12,$30
 	JR	NZ,PA1
+	XR	$6,&H0F		;16 - r sixteenths of a loop (1-16)
+	AD	$6,$30
+PA2:	@FINE@			;(a sixteenth of a loop: build.ts)
+	SB	$6,$30
+	JR	NZ,PA2
 	RTN
 
 ;---------------------------------------------------------------
@@ -649,6 +821,8 @@ TDONE:	NOP
 @LTAB@
 ; the missile (build.ts): for each YY, its dots in bands 0-3
 @MTAB@
+; the ship (build.ts): for each row its top can be on, where its dots are
+@SHIPT@
 LTCOL:	DW	LTAB0		;where each column's dots start (one DW a line:
 	DW	LTAB1		;the assembler only takes a DW's first value)
 	DW	LTAB2
@@ -670,7 +844,15 @@ LENT:	DB	0,0		;(GST + 6) the LTBL entry of the launcher to come
 START:	DB	0		;the left-hand column's place in BUF (0-191)
 SPEED:	DB	0		;0 (slowest) to NSPD - 1
 KLAST:	DB	0		;the keys held last frame (as $25)
-DEBT:	DB	0,0		;PACE's quarter loops owed (DEBTADD)
+DEBT:	DB	0,0		;PACE's loops owed, in sixteenths (DEBTADD)
+SHIPX:	DB	0		;the ship's left-hand column on the screen (0-XMAX)
+SHIPY:	DB	0		;its top row (0-YMAX)
+MOVEK:	DB	0		;the keys gathered last frame (as $25)
+SHIPP:	DB	0,0		;the ring bytes under its column 0, first band
+HIT:	DB	0		;1: the ship met something this frame
+NCRASH:	DB	0		;crashes since the start (for test.ts)
+SAVE:	DB	0,0,0,0,0,0,0,0	;the ring bytes under the ship: first band
+SAVE2:	DB	0,0,0,0,0,0,0,0	;and the next
 LTBL:	DS	@LTBLSZ@	;the launchers: NLT entries of 5 bytes
 BUF:	DS	384		;heights, twice over
 BB:	DS	1536		;the band bytes: 4 rings of 384, each twice over

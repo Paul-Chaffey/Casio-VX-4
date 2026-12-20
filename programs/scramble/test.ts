@@ -1,4 +1,4 @@
-// test.ts - SCRAMBLE (the scrolling mountains, launchers and missiles) in the
+// test.ts - SCRAMBLE (the scrolling mountains, launchers, missiles, the ship) in the
 // headless emulator.
 //
 //   bun test.ts            all the checks
@@ -20,12 +20,18 @@
 //    (nothing is cleared first or drawn twice), changes at most once, and the
 //    display stays switched on;
 //  - the frame times, at every speed;
-//  - the keys: right faster, left slower, both stopping at the ends, BRK back
-//    to BASIC.
+//  - the ship: drawn where it is, moved by the keys gathered each frame, a
+//    crash exactly when its dots meet a dot of anything else; the crash (the
+//    ship flashing, then a new range with the ship at its start);
+//  - the keys: A, Z, 0 and . move the ship and stop at the edges; right
+//    faster, left slower, both stopping at the ends; BRK back to BASIC.
+// An autopilot flies the ship all through the 600 frames, mostly in the sky
+// and now and then down into the mountains, to crash.
 
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
-import { build, emuDir, bandOf, launcherCol, missileCol, LAUNCHER, MCOL, MW, MSTART, NLT, COST, HMIN, HMAX, FRAME_MS, SPD0, XTAL, WORK, LOOP, loops } from './build.ts';
+import { build, emuDir, bandOf, launcherCol, missileCol, shipCol, LAUNCHER, SHIP, MCOL, MW, MSTART, NLT, COST, HMIN, HMAX, FRAME_MS, SPD0, XTAL, WORK, LOOP, loops,
+  SX0, SY0, XMAX, CALCKEY, KEYBIT, FINE_NOPS } from './build.ts';
 
 const args = process.argv.slice(2);
 const pngDir = args.includes('--png') ? args[args.indexOf('--png') + 1]! : '';
@@ -134,110 +140,202 @@ const heights = () => Array.from(rd(S('BUF') + rd(S('START'))[0]!, 191));
 
 // ── 2. The frames ────────────────────────────────────────────────────────────
 // The model: column a (counted from the first one made) is its mountain, the
-// launchers standing on it and the missiles in it. Screen column x of frame
-// f is column f + x. Launchers are learnt from LTBL as they appear (and kept
-// after their entry is freed); missiles are the entries with one up.
+// launchers standing on it and the missiles in it; the ship is over them.
+// Screen column x of frame f is column base + f + x (base: the columns of
+// the ranges before the last crash, and a gap). Launchers are learnt from
+// LTBL as they appear (and kept after their entry is freed); missiles are the
+// entries with one up.
 type Ent = { i: number; state: number; k: number; top: number; yy: number; wait: number };
 const entries = (): Ent[] => {
   const t = rd(S('LTBL'), 5 * NLT);
   return Array.from({ length: NLT }, (_, i) => ({ i, state: t[5 * i]!, k: t[5 * i + 1]!, top: t[5 * i + 2]!, yy: t[5 * i + 3]!, wait: t[5 * i + 4]! }));
 };
 const xOf = (k: number) => (k - rd(S('START'))[0]! + 192) % 192;
+const shipAt = () => ({ x: rd(S('SHIPX'))[0]!, y: rd(S('SHIPY'))[0]! });
+const ncrash = () => rd(S('NCRASH'))[0]!;
 const launchers = new Map<number, number>();         // its column 0 -> its top row
 const H = new Map<number, number>();                  // column -> its height
-let frameNo = 0;
+let frameNo = 0, base = 0;
+const A = (x: number) => base + frameNo + x;
 let badLaunch = 0;
 function learn() {                                     // the launchers in LTBL now
   for (const e of entries()) if (e.state === 1 || e.state === 2) {
-    const a = frameNo + xOf(e.k);
+    const a = A(xOf(e.k));
     if (launchers.has(a) && launchers.get(a) !== e.top) badLaunch++;
     launchers.set(a, e.top);
   }
 }
-function model(): { bands: Bands; overlap: number } {
+type Model = { bands: Bands; land: Bands; overlap: number; hit: string };
+function model(): Model {
   const bands: Bands = [0, 1, 2, 3].map(() => new Array(191).fill(0));
-  const col = new Array(191).fill(0), mis = new Array(191).fill(0);
+  const land: Bands = [0, 1, 2, 3].map(() => new Array(191).fill(0));
+  const col = new Array(191).fill(0), lch = new Array(191).fill(0), mis = new Array(191).fill(0), ship = new Array(191).fill(0);
   for (let x = 0; x < 191; x++) {
-    const a = frameNo + x;
+    const a = A(x);
     let m = 0;
     for (let n = 0; n < H.get(a)!; n++) m |= 1 << n;                    // the mountain: the bottom h dots (bit 0: row 31)
-    for (let j = 0; j < 5; j++) if (launchers.has(a - j)) m |= launcherCol(j, 32 - LAUNCHER.length - launchers.get(a - j)!);
     col[x] = m >>> 0;
+    for (let j = 0; j < 5; j++) if (launchers.has(a - j)) lch[x] |= launcherCol(j, 32 - LAUNCHER.length - launchers.get(a - j)!);
   }
   for (const e of entries()) if (e.state === 2) {
     const x0 = xOf(e.k) + MCOL;
     for (let c = 0; c < MW; c++) if (x0 + c < 191) mis[x0 + c] |= missileCol(e.yy);
   }
-  let overlap = 0;
+  const { x: sx, y: sy } = shipAt();
+  for (let c = 0; c < SHIP[0]!.length; c++) ship[sx + c] = shipCol(c, sy);
+  let overlap = 0, hit = '';
   for (let x = 0; x < 191; x++) {
-    if ((col[x] & mis[x]) !== 0) overlap++;
-    const m = (col[x] | mis[x]) >>> 0;
-    for (let b = 0; b < 4; b++) bands[b]![x] = bandOf(m, b);
+    if (((col[x] | lch[x]) & mis[x]) !== 0) overlap++;
+    if (!hit && (ship[x] & mis[x])) hit = 'missile';
+    if (!hit && (ship[x] & lch[x])) hit = 'launcher';
+    if (!hit && (ship[x] & col[x])) hit = 'mountain';
+    const l = (col[x] | lch[x] | mis[x]) >>> 0, m = (l | ship[x]) >>> 0;
+    for (let b = 0; b < 4; b++) { bands[b]![x] = bandOf(m, b); land[b]![x] = bandOf(l, b); }
   }
-  return { bands, overlap };
+  return { bands, land, overlap, hit };
+}
+const MOVEBITS = { up: KEYBIT.A!, down: KEYBIT.Z!, left: KEYBIT.ZERO!, right: KEYBIT.DOT! };
+/** What MOVE does with the keys gathered: up, down, left, right, in turn. */
+function moved(p: { x: number; y: number }, k: number) {
+  let { x, y } = p;
+  if (k & MOVEBITS.up && y > 0) y--;
+  if (k & MOVEBITS.down && y < 32 - SHIP.length) y++;
+  if (k & MOVEBITS.left && x > 0) x--;
+  if (k & MOVEBITS.right && x < XMAX) x++;
+  return { x, y };
+}
+const press = (...keys: string[]) => { kb.setKeyCode1(keys[0] ? CALCKEY[keys[0]]! : 0); kb.setKeyCode2(keys[1] ? CALCKEY[keys[1]]! : 0); };
+const keyBits = (keys: string[]) => keys.reduce((t, k) => t | KEYBIT[k]!, 0);
+
+let badStart = 0;
+/** At BEGUN (INIT done): learn the first screenful, run to the first frame. */
+function newRange() {
+  frameNo = 0;
+  heights().forEach((h, x) => H.set(A(x), h));
+  learn();
+  run(ms(1000));
+  if (stopped !== S('FRAME')) throw new Error(`no first frame (at &H${def.pc.toString(16)})`);
+  frameNo = 1;
+  H.set(A(190), heights()[190]!);
+  learn();
+  const p = shipAt();
+  if (p.x !== SX0 || p.y !== SY0) badStart++;
 }
 // Start as MODE110 does, with something else on the screen (DOTDS's pattern),
 // up to the end of INIT: the first screenful is columns 0-190.
 enter(START);
 run(ms(1000));
 check('INIT is done', stopped === S('BEGUN'));
-heights().forEach((h, x) => H.set(x, h));
-learn();
-run(ms(1000));
-check('the first frame comes', stopped === S('FRAME'));
-frameNo = 1;
-H.set(frameNo + 190, heights()[190]!);
-learn();
+newRange();
 let prev = lcdBands();
-{
-  const m = model();
-  check('frame 1: the screen is the model', same(prev, m.bands), `\n${show(pic(prev))}\n want:\n${show(pic(m.bands))}`);
-}
+let lastM = model();
+check('frame 1: the screen is the model (with the ship at its start)', same(prev, lastM.bands), `\n${show(pic(prev))}\n want:\n${show(pic(lastM.bands))}`);
 check('it runs with the display on', visible());
 if (pngDir) png('frame-1', pic(prev));
 
+// The autopilot: towards a target, a new one every 30 frames; mostly in the
+// sky, one time in eight low down, where the mountains are.
+let seed = 12345;
+const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let target = { x: SX0, y: SY0 };
+function pilot(f: number): string[] {
+  if (f % 30 === 0) target = { x: rnd(XMAX + 1), y: rnd(8) ? rnd(12) : 18 + rnd(9) };
+  const p = shipAt(), keys: string[] = [];
+  if (p.y > target.y) keys.push('A'); else if (p.y < target.y) keys.push('Z');
+  if (p.x > target.x) keys.push('ZERO'); else if (p.x < target.x) keys.push('DOT');
+  return keys;
+}
+
 const FRAMES = 600;
-type Count = { cycles: number; pace: number; MDRAW: number; GN5: number; WAIT: number; LIVE: number; LCOL: number; SEARCH: number };
+type Count = { cycles: number; pace: number; fine: number; fineTurns: number; MDRAW: number; GN5: number; WAIT: number; LIVE: number; LCOL: number; SEARCH: number };
 const frames: Count[] = [];
 let worstChanges = 0, between = 0, blank = 0, badScreens = 0, badScroll = 0, outOfRange = 0, overlaps = 0;
 let launches = 0, flights = 0, badFlight = 0, earlyFire = 0, twice = 0, mostLaunchers = 0, mostMissiles = 0;
-let shotMissile = false;
+let badMove = 0, badGather = 0, moves = 0, badHit = 0, crashes = 0, badCrash = '', crashMs: number[] = [];
+const hitBy: Record<string, number> = {};
+let shotMissile = false, shotCrash = false;
 let prevH = heights();
 let prevE = entries();
+let keysAt: (number | null)[] = [null, null];          // the keys pressed at the last two FRAMEs (null: not known)
+const rawLcd = () => Buffer.from(lcd.lcdmem as Uint8Array);
 for (let f = 2; f <= FRAMES; f++) {
+  if (rd(S('HIT'))[0]) {
+    // ── a crash: from FRAME to BEGUN, the LCD after every instruction ──
+    press();
+    crashes++;
+    const n0 = ncrash();
+    let raw = rawLcd(), offs = 0, ons = 0, shown = true, stray = 0, cyc = 0, n = 0;
+    if (pngDir && !shotCrash) { shotCrash = true; png('crash', pic(lastM.bands)); }
+    for (;;) {
+      const r = sess.step();
+      cyc += r.cyclesExecuted;
+      port.onSerialTick();
+      if (r.reason === 'breakpoint' && r.breakpointHit === S('BEGUN')) break;
+      if (r.reason !== 'max-instructions' && r.reason !== 'breakpoint') throw new Error(`stopped: ${r.reason} at &H${def.pc.toString(16)}`);
+      if (++n > 3_000_000) throw new Error('no new range after the crash');
+      if (!visible()) blank++;
+      const now = rawLcd();
+      if (now.equals(raw)) continue;
+      raw = now;
+      const bnow = lcdBands();
+      for (let b = 0; b < 4; b++) for (let x = 0; x < 191; x++) if (bnow[b]![x] !== lastM.bands[b]![x] && bnow[b]![x] !== lastM.land[b]![x]) stray++;
+      if (shown && same(bnow, lastM.land)) { shown = false; offs++; }
+      else if (!shown && same(bnow, lastM.bands)) { shown = true; ons++; }
+    }
+    crashMs.push(cyc / XTAL);
+    if (ncrash() !== n0 + 1) badCrash ||= `NCRASH ${n0} -> ${ncrash()}`;
+    if (stray) badCrash ||= `${stray} bytes neither with the ship nor without`;
+    if (offs !== 5 || ons !== 4 || shown) badCrash ||= `the ship went ${offs} times, came back ${ons}`;
+    base += frameNo + 191 + 8;
+    newRange();
+    prev = lcdBands(); prevH = heights(); prevE = entries();
+    lastM = model();
+    if (!same(prev, lastM.bands)) { if (!badScreens++) console.log(`after a crash, frame 1:\n${show(pic(prev))}\n want:\n${show(pic(lastM.bands))}`); }
+    keysAt = [null, null];
+    continue;
+  }
+  const keys = pilot(f);
+  press(...keys);
+  keysAt = [keysAt[1]!, keyBits(keys)];
+  const p0 = shipAt();
   // step by step to the next frame, the LCD looked at after every instruction
   const changes = Array.from({ length: 4 }, () => new Array(191).fill(0));
-  let last = prev, n = 0;
+  let last = prev, n = 0, raw = rawLcd();
   const startPc = def.pc;
-  const cnt = { cycles: 0, pace: 0, MDRAW: 0, GN5: 0, WAIT: 0, LIVE: 0, LCOL: 0, SEARCH: 0 };
+  const cnt = { cycles: 0, pace: 0, fine: 0, fineTurns: 0, MDRAW: 0, GN5: 0, WAIT: 0, LIVE: 0, LCOL: 0, SEARCH: 0 };
   let inPace = false;
   for (;;) {
     const pc = def.pc;
     if (pc === S('PA1')) inPace = true;
-    if (pc === S('DRAW')) inPace = false;
+    if (pc === S('SHIPON')) inPace = false;
     if (pc === S('MDRAW')) cnt.MDRAW++;
     if (pc === S('GN5')) cnt.GN5++;
     if (pc === S('WAIT')) cnt.WAIT++;
     if (pc === S('MSL')) cnt.LIVE++;
     if (pc === S('PUL')) cnt.LCOL++;
     if (pc === S('GL1')) cnt.SEARCH++;
+    if (pc === S('PA2')) cnt.fineTurns++;
     const r = sess.step();
     cnt.cycles += r.cyclesExecuted;
     if (inPace) cnt.pace += r.cyclesExecuted;
+    if (pc >= S('PA2') && pc < S('PA2') + 5 + FINE_NOPS) cnt.fine += r.cyclesExecuted;
     port.onSerialTick();
     n++;
     if (r.reason === 'breakpoint' && r.breakpointHit === S('FRAME') && !(n <= 1 && startPc === S('FRAME'))) break;
     if (r.reason !== 'max-instructions' && r.reason !== 'breakpoint') throw new Error(`stopped: ${r.reason} at &H${def.pc.toString(16)}`);
     if (n > 200_000) throw new Error('no next frame');
     if (!visible()) blank++;
-    const now = lcdBands();
-    for (let b = 0; b < 4; b++) for (let x = 0; x < 191; x++) if (now[b]![x] !== last[b]![x]) changes[b]![x]++;
-    last = now;
+    const now = rawLcd();
+    if (now.equals(raw)) continue;
+    raw = now;
+    const bnow = lcdBands();
+    for (let b = 0; b < 4; b++) for (let x = 0; x < 191; x++) if (bnow[b]![x] !== last[b]![x]) changes[b]![x]++;
+    last = bnow;
   }
-  frameNo = f;
+  frameNo++;
   frames.push(cnt);
   const h = heights();
-  H.set(frameNo + 190, h[190]!);
+  H.set(A(190), h[190]!);
   learn();
   const cur = lcdBands();
   // every byte that changed went straight from the old value to the new one
@@ -251,6 +349,15 @@ for (let f = 2; f <= FRAMES; f++) {
   if (!same(cur, m.bands)) { if (!badScreens++) console.log(`frame ${f}:\n${show(pic(cur))}\n want:\n${show(pic(m.bands))}`); }
   if (h.slice(0, 190).some((v, x) => v !== prevH[x + 1])) badScroll++;
   if (h.some(v => v < HMIN || v > HMAX)) outOfRange++;
+  // the ship: moved by the keys MOVE was given, which are those of the last two FRAMEs
+  const mk = rd(S('MOVEK'))[0]!, p = shipAt(), want = moved(p0, mk);
+  if (p.x !== want.x || p.y !== want.y) badMove++;
+  if (p.x !== p0.x || p.y !== p0.y) moves++;
+  if (keysAt[0] !== null && (mk & keyBits(['A', 'Z', 'ZERO', 'DOT'])) !== (keysAt[0] | keysAt[1]!)) badGather++;
+  const hit = rd(S('HIT'))[0]!;
+  if ((hit === 1) !== !!m.hit || hit > 1) badHit++;
+  if (m.hit) hitBy[m.hit] = (hitBy[m.hit] ?? 0) + 1;
+  lastM = m;
   // the launchers and their missiles, entry by entry
   const es = entries();
   const live = es.filter(e => e.state === 1 || e.state === 2);
@@ -258,34 +365,47 @@ for (let f = 2; f <= FRAMES; f++) {
   mostMissiles = Math.max(mostMissiles, es.filter(e => e.state === 2).length);
   if (new Set(live.map(e => e.k)).size !== live.length) twice++;
   for (const e of es) {
-    const p = prevE[e.i]!;
-    if (e.state === 2 && p.state === 1 && p.k === e.k) {        // fired
+    const q = prevE[e.i]!;
+    if (e.state === 2 && q.state === 1 && q.k === e.k) {        // fired
       launches++;
       if (e.yy !== e.top + MSTART) badFlight++;
       if (xOf(e.k) > 186) earlyFire++;
       if (pngDir && !shotMissile && e.top < 20) { shotMissile = true; }
     }
-    if (e.state === 2 && p.state === 2 && e.yy !== p.yy - 1) badFlight++;       // up a dot a frame
-    if (e.state === 1 && p.state === 2 && p.k === e.k) { flights++; if (p.yy !== 1 || e.yy !== 0) badFlight++; }   // off the top
+    if (e.state === 2 && q.state === 2 && e.yy !== q.yy - 1) badFlight++;       // up a dot a frame
+    if (e.state === 1 && q.state === 2 && q.k === e.k) { flights++; if (q.yy !== 1 || e.yy !== 0) badFlight++; }   // off the top
   }
   if (pngDir && (f === 100 || (shotMissile && f % 8 === 0 && shots < 6))) png(`frame-${f}`, pic(cur));
   prev = cur; prevH = h; prevE = es;
 }
-check(`${FRAMES} frames: each screen is the model (mountains, launchers, missiles), dot for dot`, badScreens === 0, `${badScreens} wrong`);
+press();
+check(`${FRAMES} frames: each screen is the model (mountains, launchers, missiles, the ship), dot for dot`, badScreens === 0, `${badScreens} wrong`);
 check(`${FRAMES} frames: the mountains move one column left, only the right-hand column new`, badScroll === 0, `${badScroll} wrong`);
 check(`heights stay ${HMIN}-${HMAX}`, outOfRange === 0, `${outOfRange} frames out of range`);
 check('flicker: no byte on the LCD changes more than once a frame', worstChanges <= 1, `up to ${worstChanges} changes`);
 check('flicker: nothing is cleared and drawn again within a frame', between === 0, `${between}`);
 check('flicker: the display is never switched off', blank === 0, `off after ${blank} instructions`);
+console.log(`ship: moved in ${moves} frames, ${crashes} crashes (${Object.entries(hitBy).map(([k, v]) => `${v} into a ${k}`).join(', ')}), ` +
+  `each ${crashMs.map(t => t.toFixed(0)).join(', ')} ms`);
+check('ship: moved by the keys gathered (A up, Z down, 0 left, . right), a dot a frame, kept on the screen', badMove === 0 && moves > 100, `${badMove} wrong, ${moves} moves`);
+check('ship: the keys gathered are those held over the frame', badGather === 0, `${badGather} wrong`);
+check('ship: a crash exactly when one of its dots meets a dot of anything else', badHit === 0, `${badHit} wrong`);
+check('ship: it crashes (the autopilot flies it into things)', crashes >= 2, `${crashes}`);
+check('crash: the ship goes and comes back 4 times, then goes; nothing else changes; NCRASH counts', badCrash === '', badCrash);
+check('crash: about 2 s from the crash to the new range (the flashes, a pause, the new range made)', crashMs.every(t => t > 1700 && t < 2500), crashMs.map(t => t.toFixed(0)).join(', '));
+check('crash: the new range starts with the ship at its start', badStart === 0, `${badStart}`);
 
 // ── 3. What the range looks like, the launchers, the missiles ────────────────
 {
   const cols = [...H.keys()].sort((a, b) => a - b);
   const allH = cols.map(a => H.get(a)!);
-  const slopes = allH.slice(1).map((v, i) => v - allH[i]!);
-  const steep = Math.max(...slopes.map(Math.abs));
-  let peaks = 0, valleys = 0, dir = 0;
-  for (const s of slopes) { if (s > 0 && dir < 0) valleys++; if (s < 0 && dir > 0) peaks++; if (s) dir = Math.sign(s); }
+  let peaks = 0, valleys = 0, dir = 0, steep = 0;
+  for (let i = 1; i < cols.length; i++) {
+    if (cols[i] !== cols[i - 1]! + 1) { dir = 0; continue; }           // (a crash: another range)
+    const s = allH[i]! - allH[i - 1]!;
+    steep = Math.max(steep, Math.abs(s));
+    if (s > 0 && dir < 0) valleys++; if (s < 0 && dir > 0) peaks++; if (s) dir = Math.sign(s);
+  }
   const lo = Math.min(...allH), hi = Math.max(...allH);
   console.log(`range: ${allH.length} columns, heights ${lo}-${hi}, ${peaks} peaks, ${valleys} valleys, steepest ${steep} dots a column`);
   console.log(`launchers: ${launchers.size} (up to ${mostLaunchers} at once), ${launches} missiles fired, ${flights} off the top, up to ${mostMissiles} at once`);
@@ -337,6 +457,9 @@ check('flicker: the display is never switched off', blank === 0, `off after ${bl
     `; the most ${(Math.max(...y) / XTAL).toFixed(1)} ms`);
   check('COST in build.ts matches the measured costs', stale.length === 0, `out of date: ${stale.join(', ')}`);
   check(`the busiest frame's work fits in the fastest frame (${FRAME_MS.at(-1)} ms)`, Math.max(...y) < FRAME_MS.at(-1)! * XTAL, `${(Math.max(...y) / XTAL).toFixed(1)} ms`);
+  const fine = fs.reduce((t, c) => t + c.fine, 0) / fs.reduce((t, c) => t + c.fineTurns, 0);
+  console.log(`PACE's short loop: ${fine.toFixed(1)} cycles a turn, with ${FINE_NOPS} NOPs (a sixteenth of the loop: ${(LOOP / 16).toFixed(1)})`);
+  check("PACE's short loop is a sixteenth of the long one (FINE_NOPS in build.ts)", Math.abs(fine - LOOP / 16) <= 2.5, `${fine.toFixed(1)} cycles`);
   const len = fs.map(c => c.cycles / XTAL);
   if (process.env.PACEDBG) { const o = fs.map((c, i) => ({ ...c, i, ms: len[i]! })).sort((a, b) => a.ms - b.ms); for (const c of [...o.slice(0, 6), ...o.slice(-6)]) console.log(JSON.stringify(c)); }
   const lo = Math.min(...len), hi = Math.max(...len);
@@ -348,7 +471,17 @@ check('flicker: the display is never switched off', blank === 0, `off after ${bl
 // SPEED set directly; the time from one frame to the next, the mean of 8
 // (a frame where a new slope is picked takes up to 2 ms more).
 {
-  const frame = () => { run(ms(5000)); if (stopped !== S('FRAME')) throw new Error('no frame'); return run(ms(5000)); };
+  // (a frame with a crash in it isn't counted)
+  const frame = (): number => {
+    for (;;) {
+      const n0 = ncrash(), c = run(ms(5000));
+      if (stopped === S('FRAME') && ncrash() === n0) return c;
+      if (stopped === S('BEGUN')) run(ms(5000));
+      if (stopped !== S('FRAME')) throw new Error(`no frame (at &H${def.pc.toString(16)})`);
+    }
+  };
+  if (stopped !== S('FRAME')) throw new Error('not at a frame');
+  wr(S('SHIPX'), [SX0]); wr(S('SHIPY'), [SY0]);
   const got: number[] = [];
   for (let s = 0; s < FRAME_MS.length; s++) {
     wr(S('SPEED'), [s]);
@@ -372,10 +505,39 @@ check('flicker: the display is never switched off', blank === 0, `off after ${bl
 
 // ── 5. The keys ──────────────────────────────────────────────────────────────
 {
-  const CODE: Record<string, number> = { BRK: 67, LEFT: 10, RIGHT: 11 };
+  const CODE = CALCKEY;
   const speed = () => rd(S('SPEED'))[0]!;
-  const frames = (n: number) => { for (let i = 0; i < n; i++) { run(ms(500)); if (stopped !== S('FRAME')) throw new Error(`no frame (at &H${def.pc.toString(16)})`); } };
-  const hold = (k: string, n: number) => { kb.setKeyCode1(CODE[k]!); frames(n); kb.setKeyCode1(0); frames(2); };
+  let crashed = false;
+  const frames = (n: number) => {
+    for (let i = 0; i < n; i++) {
+      const n0 = ncrash();
+      run(ms(5000));
+      if (stopped === S('BEGUN')) run(ms(500));
+      if (stopped !== S('FRAME')) throw new Error(`no frame (at &H${def.pc.toString(16)})`);
+      if (ncrash() !== n0) crashed = true;
+    }
+  };
+  const hold = (k: string, n: number, k2 = '') => { press(k, k2); frames(n); press(); frames(2); };
+  // the ship: put somewhere, then a key held for 3 frames (it is seen in 3 or 4)
+  const put = (x: number, y: number) => { wr(S('SHIPX'), [x]); wr(S('SHIPY'), [y]); crashed = false; };
+  const near = (got: number, from: number, by: number) => got === from + by || got === from + by + Math.sign(by);
+  put(60, 8); hold('A', 3);
+  check('A: the ship up a dot a frame', !crashed && near(shipAt().y, 8, -3) && shipAt().x === 60, `${JSON.stringify(shipAt())}`);
+  put(60, 4); hold('Z', 3);
+  check('Z: down a dot a frame', !crashed && near(shipAt().y, 4, 3) && shipAt().x === 60, `${JSON.stringify(shipAt())}`);
+  put(60, 6); hold('ZERO', 3);
+  check('0: left a dot a frame', !crashed && near(shipAt().x, 60, -3) && shipAt().y === 6, `${JSON.stringify(shipAt())}`);
+  put(60, 6); hold('DOT', 3);
+  check('.: right a dot a frame', !crashed && near(shipAt().x, 60, 3) && shipAt().y === 6, `${JSON.stringify(shipAt())}`);
+  put(60, 8); hold('A', 3, 'DOT');
+  check('A and . together: up and right at once', !crashed && near(shipAt().y, 8, -3) && near(shipAt().x, 60, 3), `${JSON.stringify(shipAt())}`);
+  put(60, 2); hold('A', 5);
+  check('A stops at the top', !crashed && shipAt().y === 0, `${JSON.stringify(shipAt())}`);
+  put(2, 6); hold('ZERO', 5);
+  check('0 stops at the left-hand edge', !crashed && shipAt().x === 0, `${JSON.stringify(shipAt())}`);
+  put(XMAX - 2, 6); hold('DOT', 5);
+  check('. stops at the right-hand edge', !crashed && shipAt().x === XMAX, `${JSON.stringify(shipAt())}`);
+  put(SX0, SY0);
   wr(S('SPEED'), [1]);
   const s0 = speed();
   hold('RIGHT', 1);
@@ -389,7 +551,7 @@ check('flicker: the display is never switched off', blank === 0, `off after ${bl
   for (let i = 0; i < FRAME_MS.length + 2; i++) hold('LEFT', 1);
   check('left stops at the slowest', speed() === 0, `${speed()}`);
   kb.setKeyCode1(CODE.BRK!);
-  run(ms(500));
+  run(ms(5000));
   kb.setKeyCode1(0);
   check('BRK goes back to BASIC', stopped === END, `at &H${def.pc.toString(16)}`);
   check('BRK puts IE back', def.ie === 0x0b, `IE &H${def.ie.toString(16)}`);
