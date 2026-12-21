@@ -73,7 +73,8 @@
 ; ORed into band 0 as DRAW sends it, from HUDR and HUDL: they are never in
 ; the rings, so nothing meets them. A missile shot is 50, a launcher 100,
 ; and each screen width flown (191 columns) 10. There are 3 lives, and one
-; more at 5000. After the last, GAME OVER with the score and the best
+; more at 5000. It starts with a screen of its own (TITLE): the name, the
+; best score, the keys and the points; EXE begins. After the last life, GAME OVER with the score and the best
 ; (HISC, kept from game to game): EXE plays again, BRK leaves.
 ;
 ; Keys: A up, Z down, 0 left, . right (the ship), EXE fire, EXP bomb;
@@ -90,7 +91,8 @@
 ; @SPDTICK@, ETEST's box tests @ETESTU@ and ETBL's entries @ETBLD@,
 ; @BXLIM@, @BYLIM@, the pew's @NPEW1@, the debts @DSL@, @DSO@, @DFI@, @DSH@,
 ; @DKL@, @DBU@, the sprite tables @SPRT@, the pew's @SNDT@, the score's
-; @DPT@, @DDG@, @DLF@, @LIVES0@, the font and texts @FONT@, @GOP0@-@GOP3@)
+; @DPT@, @DDG@, @DLF@, @LIVES0@, the font and texts @FONT@, @GOP0@-@GOP3@,
+; the start screen's picture @TPIC@, its best score's place @TDP@ and @TDN@)
 ; and the keys
 ; (@SAMPLE@, @KB_xxx@: their bits in $25; @ARROWS@, @KB_LEFT@ and
 ; @KB_RIGHT@: the arrows, in $11). The bombs: @NBOMB@, @BOMBGAP@,
@@ -140,6 +142,7 @@ MAIN:	PPSW	$2
 	LDW	$2,PDV
 	ST	$0,($2)
 	LD	$25,$31		;no keys gathered yet
+	JP	TITLE		;the start screen: EXE goes to NEWGAME
 NEWGAME:PRE	ix,SCORE	;a new game: no score, @LIVES0@ lives
 	ST	$31,(ix+&H00)
 	ST	$31,(ix+&H01)
@@ -279,6 +282,61 @@ GW3:	LD	$25,$31		;then pressed
 	JR	Z,GW3
 	LD	$25,$31
 	JP	NEWGAME
+
+;---------------------------------------------------------------
+; TITLE: the start screen, a picture build.ts makes (TPIC: SCRAMBLE, the
+; keys, the points) copied into the rings, and the best score drawn on
+; it. The score's digits come out of DIGITS on rows 1-5 of a band; they
+; are made in HUDR, then moved down into the two bands they lie across.
+; Then EXE (let go first) begins a game, and BRK leaves, as at GAME OVER.
+;---------------------------------------------------------------
+TITLE:	LDW	$2,HUDL		;no HUD left from the last time
+	LDW	$4,48
+	CAL	CLR
+	LDW	$2,START
+	ST	$31,($2)
+	LDW	$2,TPIC
+	LDW	$6,BB
+	LD	$9,&H04
+TI1:	LD	$8,192		;a band: 192 columns (START is 0: the copies
+TI2:	LD	$0,($2)		;192 on aren't shown)
+	ST	$0,($6)
+	ADW	$2,$30
+	ADW	$6,$30
+	SB	$8,$30
+	JR	NZ,TI2
+	LDW	$4,192
+	ADW	$6,$4
+	SB	$9,$30
+	JR	NZ,TI1
+	LDW	$12,HISC	;the best score's digits, in HUDR
+	LDW	$28,HUDR
+	CAL	DIGITS
+	LDW	$2,HUDR		;moved into the rings, and HUDR cleared
+	LDW	$6,BB
+	LDW	$8,@TDP@
+	ADW	$6,$8
+	LDW	$8,384
+	LD	$10,24
+TI3:	LD	$5,($2)
+	ST	$31,($2)
+	LD	$4,$31
+@TDN@
+	LD	$0,($6)		;$5: the upper band's dots, $4: the lower's
+	OR	$0,$5
+	ST	$0,($6)
+	ADW	$6,$8
+	LD	$0,($6)
+	OR	$0,$4
+	ST	$0,($6)
+	SBW	$6,$8
+	ADW	$6,$30
+	ADW	$2,$30
+	SB	$10,$30
+	JR	NZ,TI3
+	CAL	DRAW
+TISHOW:	JP	GOWAIT		;(test.ts: the start screen shown)
+
 ; GOPUT: the text at $26 into the rings, $0,$1 on from BB
 GOPUT:	LDW	$28,BB
 	ADW	$28,$0
@@ -2044,6 +2102,8 @@ TDONE:	NOP
 ; the font (build.ts): 4 bytes a glyph, digits first; the texts; the
 ; ship in reserve
 @FONT@
+; the start screen: 4 bands of 192 columns
+@TPIC@
 ; the bombs' path (build.ts): BDX, BDY: the columns and rows a bomb moves
 ; at each age (1 on; the last again after that)
 @BPATH@

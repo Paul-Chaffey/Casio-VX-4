@@ -10,7 +10,7 @@
 // test.ts checks the frames in detail from a stand-in for MODE110; this
 // checks the real way in and out (as PCALC's romtest.ts does).
 
-import { build, emuDir, shipCol, bandOf, SHIP, SX0, SY0, CALCKEY, FRAME_MS, SPD0, HUDR_X, ICON_X, ICON_W, ICON, FONT, glyphByte, LIVES0, NBOMB, NENEMY } from './build.ts';
+import { build, emuDir, shipCol, bandOf, SHIP, SX0, SY0, CALCKEY, FRAME_MS, SPD0, HUDR_X, ICON_X, ICON_W, ICON, FONT, glyphByte, LIVES0, NBOMB, NENEMY, titlePic } from './build.ts';
 
 const { bin, org, sym } = await build();
 const S = (n: string) => sym.get(n)!;
@@ -94,8 +94,19 @@ ram()[0x18d1] = (org - 1) & 255; ram()[0x18d2] = (org - 1) >> 8;
 writeArea(7, launcher);
 check('installed: RAMTOP below SCRAMBLE, P7 above the programs', w(0x18d1) === org - 1 && w(0x18a7 + 2 * 21 - 2) < org - 64);
 
+ram().set([0x40, 0x23, 0x01], S('HISC'));              // a best score, 12340
+const exe = () => { kb.setKeyCode1(CALCKEY.EXE!); run(200); kb.setKeyCode1(0); run(900); };
+// the start screen: its picture's dots, and the best score's 6 digits on it
+const titleShows = () => {
+  const { rows, hx, hy } = titlePic(), b = Array.from(ram().subarray(S('HISC'), S('HISC') + 3)), p = rows.map(r => [...r]);
+  [2, 1, 0].flatMap(i => [b[i]! >> 4, b[i]! & 15]).forEach((d, i) => FONT[String(d)]!.forEach((row, r) => [...row].forEach((v, c) => { if (v === '#') p[hy + r]![hx + 4 * i + c] = true; })));
+  return p.every((row, y) => row.every((on, x) => ((lcdByte(y >> 3, x) >> (7 - (y & 7))) & 1) === (on ? 1 : 0)));
+};
 H.pressKey(13); run(300); H.pressKey(63); run(1000);   // S, then 7
 check('S 7: SCRAMBLE is running', inGame(), `PC &H${def.pc.toString(16)}`);
+check('the start screen, with the best score', titleShows());
+exe();
+check('EXE: the game begins', inGame() && !titleShows() && ram()[S('LIVES')] === LIVES0);
 const s0 = ram()[S('START')]!;
 run(3000);
 const s1 = ram()[S('START')]!;
@@ -126,8 +137,8 @@ check('an enemy flying in', enemy >= 1, `${enemy}`);
 H.pressKey(67); run(1500);                         // BRK
 check('BRK: back in BASIC', !inGame(), `PC &H${def.pc.toString(16)}`);
 H.pressKey(13); run(300); H.pressKey(63); run(1000);   // S, then 7 again
-check('S 7 again: running', inGame(), `PC &H${def.pc.toString(16)}`);
+check('S 7 again: the start screen, the best score kept', inGame() && titleShows() && ram()[S('HISC') + 1] === 0x23, `PC &H${def.pc.toString(16)}`);
 H.pressKey(67); run(1500);
-check('BRK: back in BASIC again', !inGame());
+check('BRK on the start screen: back in BASIC again', !inGame());
 console.log(failures ? `${failures} FAILED` : 'all passed');
 process.exit(failures ? 1 : 0);

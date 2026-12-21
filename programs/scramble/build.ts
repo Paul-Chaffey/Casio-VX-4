@@ -180,6 +180,67 @@ export const glyphByte = (pic: string[], c: number) => pic.reduce((m, row, r) =>
 export const GOTEXT = ['GAME OVER', 'SCORE ', 'HIGH  ', 'EXE AGAIN  BRK QUIT'];
 export const goX = (i: number) => (191 - (4 * (GOTEXT[i]!.length + (i === 1 || i === 2 ? 6 : 0)) - 1)) >> 1;
 
+// ── The start screen ─────────────────────────────────────────────────────────
+/** SCRAMBLE's letters, 5 x 5, drawn TITLE_ZX times as wide and twice as high. */
+const BIG: Record<string, string[]> = {
+  S: ['.####', '#....', '.###.', '....#', '####.'], C: ['.####', '#....', '#....', '#....', '.####'],
+  R: ['####.', '#...#', '####.', '#..#.', '#...#'], A: ['.###.', '#...#', '#####', '#...#', '#...#'],
+  M: ['#...#', '##.##', '#.#.#', '#...#', '#...#'], B: ['####.', '#...#', '####.', '#...#', '####.'],
+  L: ['#....', '#....', '#....', '#....', '#####'], E: ['#####', '#....', '####.', '#....', '#####'],
+};
+/** The start screen's small letters: FONT, and those only it uses (its
+ *  picture is made here, so they take no room on the calculator). */
+const SMALL: Record<string, string[]> = { ...FONT,
+  D: ['##.', '#.#', '#.#', '#.#', '##.'], F: ['###', '#..', '##.', '#..', '#..'], L: ['#..', '#..', '#..', '#..', '###'],
+  P: ['##.', '#.#', '##.', '#..', '#..'], W: ['#.#', '#.#', '#.#', '###', '#.#'], Y: ['#.#', '#.#', '.#.', '.#.', '.#.'],
+  Z: ['###', '..#', '.#.', '#..', '###'], '.': ['...', '...', '...', '...', '.#.'],
+  '<': ['.....', '.#...', '#####', '.#...', '.....'], '>': ['.....', '...#.', '#####', '...#.', '.....'],
+};
+/** The start screen: SCRAMBLE on rows 0-9, then three lines of small text
+ *  with their tops on rows 12, 20 and 27. In a line, [X] is a key (dark, with
+ *  X light on it), and # the best score's 6 digits (left blank: TITLE draws
+ *  them); its groups are spread evenly over the screen. */
+export const TITLE = {
+  word: 'SCRAMBLE', zx: 3, gap: 5,
+  lines: [
+    { y: 12, groups: ['HIGH #', '[<][>] SPEED', '[EXE] START', '[BRK] QUIT'] },
+    { y: 20, groups: ['[A] UP', '[Z] DOWN', '[0] LEFT', '[.] RIGHT', '[EXE] FIRE', '[EXP] BOMB'] },
+    { y: 27, groups: ['POINTS', `MISSILE ${PTS.missile}`, `LAUNCHER ${PTS.launcher}`, `ENEMY ${PTS.enemy}`] },
+  ],
+};
+/** Its picture (32 rows of 191), and the best score's column and row. */
+export function titlePic(): { rows: boolean[][]; hx: number; hy: number } {
+  const rows = Array.from({ length: 32 }, () => new Array<boolean>(191).fill(false));
+  let hx = -1, hy = -1;
+  const set = (x: number, y: number, on = true) => { if (x < 0 || x > 190 || y < 0 || y > 31) throw new Error(`the start screen: a dot at ${x},${y}`); rows[y]![x] = on; };
+  const { word, zx, gap, lines } = TITLE, w = word.length * (5 * zx + gap) - gap;
+  [...word].forEach((ch, i) => BIG[ch]!.forEach((row, r) => [...row].forEach((d, c) => {
+    if (d === '#') for (let k = 0; k < 2 * zx; k++) set(((191 - w) >> 1) + i * (5 * zx + gap) + c * zx + k % zx, 2 * r + (k >= zx ? 1 : 0));
+  })));
+  // a group's dots from x on (draw: false, just its width)
+  const group = (t: string, x0: number, y: number, draw: boolean) => {
+    let x = x0;
+    for (const part of t.match(/\[.+?\]|#| |[^[\]# ]+/g)!) {
+      if (part === ' ') { x += 2; continue; }                    // (after a letter's own gap)
+      if (part === '#') { if (draw) { hx = x; hy = y; } x += 24; continue; }
+      const key = part[0] === '[', text = key ? part.slice(1, -1) : part;
+      const tw = [...text].reduce((n, ch) => n + SMALL[ch]![0]!.length + 1, -1);
+      if (key && draw) for (let r = -1; r <= 5; r++) for (let c = 0; c < tw + 2; c++) set(x + c, y + r);
+      let gx = x + (key ? 1 : 0);
+      for (const ch of text) { if (draw) SMALL[ch]!.forEach((row, r) => [...row].forEach((d, c) => { if (d === '#') set(gx + c, y + r, !key); })); gx += SMALL[ch]![0]!.length + 1; }
+      x += tw + (key ? 2 : 0) + 1;
+    }
+    return x - x0 - 1;
+  };
+  for (const { y, groups } of lines) {
+    const ws = groups.map(g => group(g, 0, y, false)), free = 190 - ws.reduce((a, b) => a + b, 0);
+    if (free < 3 * (groups.length - 1)) throw new Error(`the start screen: "${groups.join(' ')}" is too long`);
+    let x = 0;
+    groups.forEach((g, i) => { group(g, x + Math.round(i * free / (groups.length - 1)), y, true); x += ws[i]!; });
+  }
+  return { rows, hx, hy };
+}
+
 /** The pause between the flashes after a crash. */
 export const CRASH_MS = 120;
 /** The ship's first band (0-2) with its top on row y: it is in that band and the next. */
@@ -364,6 +425,15 @@ async function source(): Promise<string> {
   GOTEXT.forEach((t, i) => font.push(`GOT${i}:\tDB\t${[...t].map(ch => { const g = GLYPHS.indexOf(ch); if (g < 0) throw new Error(`no glyph for ${ch}`); return String(g); }).join(',')},&HFF\t;${t}`));
   font.push(`ICON:\tDB\t${Array.from({ length: ICON_W }, (_, c) => hex(glyphByte(ICON, c))).join(',')}`);
   src = src.replace(/^@FONT@$/m, font.join('\n'));
+  // the start screen: its 4 bands (192 columns each, the last blank), and
+  // where the best score goes: its rows 1-5 of a band moved down by TDN
+  const { rows, hx, hy } = titlePic(), tb = (hy - 1) >> 3, tdn = (hy - 1) & 7;
+  if (tb > 2 || tdn === 0) throw new Error('the start screen: the best score must be in two bands');
+  src = src.replace(/^@TPIC@$/m, Array.from({ length: 48 }, (_, i) => `${i ? '' : 'TPIC:'}\tDB\t${Array.from({ length: 16 }, (_, j) => {
+    const x = i % 12 * 16 + j, b = Math.floor(i / 12);
+    return hex(Array.from({ length: 8 }, (_, r) => rows[8 * b + r]![x] ? 0x80 >> r : 0).reduce((a, v) => a | v, 0));
+  }).join(',')}`).join('\n'));
+  src = src.replace(/^@TDN@$/m, Array(tdn).fill('\tBIDW\t$5').join('\n')).replaceAll('@TDP@', String(384 * tb + hx));
   // ETEST, each enemy's box test written out (IX: ETBL; on a hit, $6: its entry)
   src = src.replace(/^@ETESTU@$/m, Array.from({ length: NENEMY }, (_, i) => {
     const o = (n: number) => `&H${(5 * i + n).toString(16).toUpperCase().padStart(2, '0')}`;
@@ -468,7 +538,7 @@ if (import.meta.main) {
   writeFileSync(resolve(here, 'SCRAMBLE.json'), JSON.stringify({
     format: 'vx4 machine code 1',
     name: 'SCRAMBLE',
-    description: 'Scramble, step 7: scrolling mountains, launchers firing missiles, enemies, the ship, its laser and bombs, a score and lives',
+    description: 'Scramble, step 8: scrolling mountains, launchers firing missiles, enemies, the ship, its laser and bombs, a score and lives, a start screen',
     load: org, size: bin.length, entry: org, ramtop: org - 1,
     launcher: 'P7',
   }, null, 1) + '\n');

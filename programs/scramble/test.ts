@@ -5,6 +5,8 @@
 //   bun test.ts --png DIR  also pictures of the screen (PNG, 4x)
 //   TRACE=1                on a crash, the last 40 instructions
 //   FRAMES=n               frames of play (600)
+//   SEED=a,b                RND at the start (233,172: another seed is another game, and the
+//                          timing checks, fitted to that one, can fail)
 //   COSTS=1                the costs measured (for COST in build.ts), the fit's own error
 //   PACEDBG=1              the shortest and longest frames, with their work
 //   RESID=1                the frames' time against what COST charged, by
@@ -48,6 +50,8 @@
 //    screen width;
 //    a life gone each crash, one more at 5000 (once); after the last, GAME
 //    OVER with the score and the best, EXE (let go first) a new game;
+//  - the start screen: its picture with the best score on it, held until EXE
+//    is let go and pressed; BRK leaves from it;
 //  - the keys: A, Z, 0 and . move the ship and stop at the edges, EXE fires;
 //    right faster, left slower, both stopping at the ends; BRK back to
 //    BASIC, with PD as it was.
@@ -59,7 +63,7 @@ import { deflateSync } from 'node:zlib';
 import { build, emuDir, bandOf, launcherCol, missileCol, shipCol, LAUNCHER, SHIP, MCOL, MW, MSTART, NLT, COST, HMIN, HMAX, FRAME_MS, SPD0, XTAL, WORK, LOOP, loops,
   SX0, SY0, XMAX, CALCKEY, KEYBIT, FINE_NOPS, SHOT, BURST, spriteCol, NSHOT, SHV, SHDY, SHLIM, SHOT_W, FIREGAP, NBURST, BURSTN,
   ENEMY, NENEMY, EX0, EV, EAMP, EWAVE, EWAVE_N, ECYMAX, EGAP, EGAPMIN, EGAP0, STAGES, TICK_MS,
-  PEW_HZ, debt, BOMB, NBOMB, BOMBGAP, BDX0, BDY0, BOMB_PATH, BXEND, BYMAXB, LIVES0, XTRA_AT, PTS, HUDR_X, ICON_X, ICON_W, MAXICONS, ICON, FONT, glyphByte, GOTEXT, goX, YMAX } from './build.ts';
+  PEW_HZ, debt, BOMB, NBOMB, BOMBGAP, BDX0, BDY0, BOMB_PATH, BXEND, BYMAXB, LIVES0, XTRA_AT, PTS, HUDR_X, ICON_X, ICON_W, MAXICONS, ICON, FONT, glyphByte, GOTEXT, goX, YMAX, titlePic } from './build.ts';
 
 const args = process.argv.slice(2);
 const pngDir = args.includes('--png') ? args[args.indexOf('--png') + 1]! : '';
@@ -87,7 +91,7 @@ sess.loadBinary(START, asm([['PST', 'ua,&H55'], ['LD', '$0,&H0B'], ['LD', '$1,&H
   ['LDW', '$0,&H5312'], ['PHSW', '$1'], ['PST', 'ie,&H00'], ['JP', `&H${org.toString(16)}`]], START));
 sess.loadBinary(0x1895, Uint8Array.from([0xd0, 0x1c]));   // IOBF and P0, as after All Reset
 sess.loadBinary(0x18a7, Uint8Array.from([0xd0, 0x3c]));
-for (const n of [END, S('FRAME'), S('TDONE'), S('BEGUN'), S('GOSHOW')]) sess.addBreakpoint(n);
+for (const n of [END, S('FRAME'), S('TDONE'), S('BEGUN'), S('GOSHOW'), S('TISHOW')]) sess.addBreakpoint(n);
 
 let stopped = 0;
 /** Run until a breakpoint (one other than where it stands), or the cycles run out; the cycles run. */
@@ -308,9 +312,45 @@ function newRange() {
 }
 // Start as MODE110 does, with something else on the screen (DOTDS's pattern),
 // up to the end of INIT: the first screenful is columns 0-190.
-enter(START);
-run(ms(1000));
-check('INIT is done', stopped === S('BEGUN'));
+// The start screen first. The best score is one kept from before, the HUD's
+// bytes and START are left over from a game, and EXE is still held (from RUN).
+/** The start screen with the best score n. */
+function titleScreen(n: number): Bands {
+  const { rows, hx, hy } = titlePic();
+  const p: Pic = rows.map(r => r.map(d => d ? 1 : 0));
+  [...digitsOf(n)].forEach((ch, i) => FONT[ch]!.forEach((row, r) => [...row].forEach((d, c) => {
+    if (p[hy + r]![hx + 4 * i + c]) check('the start screen: the best score has its place to itself', false, `${hx + 4 * i + c},${hy + r}`);
+    if (d === '#') p[hy + r]![hx + 4 * i + c] = 1;
+  })));
+  return [0, 1, 2, 3].map(b => Array.from({ length: 191 }, (_, x) => Array.from({ length: 8 }, (_, r) => p[8 * b + r]![x] ? 0x80 >> r : 0).reduce((a, v) => a | v, 0)));
+}
+{
+  const best = 123890;
+  wr(S('HISC'), toBcd(best)); wr(S('HUDL'), new Array(48).fill(0xa5)); wr(S('START'), [77]);
+  press('EXE');
+  enter(START);
+  run(ms(2000));
+  check('the start screen comes first', stopped === S('TISHOW'), `at &H${def.pc.toString(16)}`);
+  const got = lcdBands(), want = titleScreen(best);
+  check('the start screen: SCRAMBLE, the best score, the keys and the points', same(got, want), `\n${show(pic(got))}\n want:\n${show(pic(want))}`);
+  check('the start screen: the display on', visible());
+  check('the start screen leaves the best score as it was', bcdNum(S('HISC')) === best, `${bcdNum(S('HISC'))}`);
+  if (pngDir) png('title', pic(got));
+  run(ms(1500));
+  check('the start screen: EXE still held from before starts nothing', stopped === 0, `at &H${stopped.toString(16)}`);
+  press(); run(ms(1000));
+  check('the start screen waits, unchanged', stopped === 0 && same(lcdBands(), want));
+  press('BRK'); run(ms(1000)); press();
+  check('the start screen: BRK goes back to BASIC', stopped === END, `at &H${def.pc.toString(16)}`);
+  enter(START); run(ms(2000)); run(ms(300));
+  if (args.includes('-v')) console.log(`RND ${[...rd(S('RND'), 2)].join(',')}`);
+  wr(S('RND'), (process.env.SEED ?? '233,172').split(',').map(Number));   // (always the same game: the timing checks are fitted to it)
+  press('EXE');
+}
+run(ms(3000));
+press();
+check('EXE on the start screen begins a game: INIT is done', stopped === S('BEGUN'), `at &H${def.pc.toString(16)}`);
+check('a new game: no score, the lives, the best score kept', score() === 0 && lives() === LIVES0 && bcdNum(S('HISC')) === 123890, `${score()}, ${lives()}, ${bcdNum(S('HISC'))}`);
 // the buzzer: what MAIN read of PD (put back at the exit), what it wrote
 const pdRead = rd(S('PDSAVE'))[0]!, pd0 = port.pd;
 check('PD: the buzzer bits set to 01, the others as they were read', pd0 === ((pdRead & 0x3f) | 0x40), `read &H${pdRead.toString(16)}, wrote &H${pd0.toString(16)}`);
@@ -1143,12 +1183,13 @@ function gameOver(sc: number, best0: number) {
   {
     badGo = '';
     const n = 23450, best0 = bcdNum(S('HISC'));
-    wr(S('LIVES'), [1]); wr(S('SCORE'), toBcd(n));
+    wr(S('LIVES'), [1]); wr(S('SCORE'), toBcd(n)); wr(S('XTRA'), [1]);   // (the life at 5000 already given)
     put(SX0, YMAX);
     for (let i = 0; i < 4 && stopped !== S('GOSHOW'); i++) run(ms(5000));
     if (stopped === S('GOSHOW')) { const got = lcdBands(), want = goScreen(); if (!same(got, want)) badGo ||= `the screen:\n${show(pic(got))}\n want:\n${show(pic(want))}`; }
     else badGo ||= `no GAME OVER (at &H${def.pc.toString(16)})`;
-    if (bcdNum(S('HISC')) !== Math.max(n, best0)) badGo ||= `the best: ${bcdNum(S('HISC'))}, with a score of ${n} over ${best0}`;
+    const end = score();                             // (n, and any points for a hit before the crash)
+    if (end < n || end > n + 1000 || bcdNum(S('HISC')) !== Math.max(end, best0)) badGo ||= `the best: ${bcdNum(S('HISC'))}, with a score of ${end} over ${best0}`;
     run(ms(1500)); press('EXE'); run(ms(4000)); press();
     if (stopped !== S('BEGUN')) badGo ||= `EXE: no new game (at &H${def.pc.toString(16)})`;
     if (score() !== 0 || lives() !== LIVES0) badGo ||= `the new game: ${score()} points, ${lives()} lives`;

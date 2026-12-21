@@ -1,10 +1,10 @@
 {
  "format": "vx4 machine code 1",
  "name": "SCRAMBLE",
- "description": "Scramble, step 7: scrolling mountains, launchers firing missiles, enemies, the ship, its laser and bombs, a score and lives",
- "load": 35648,
- "size": 12099,
- "entry": 35648,
- "ramtop": 35647,
+ "description": "Scramble, step 8: scrolling mountains, launchers firing missiles, enemies, the ship, its laser and bombs, a score and lives, a start screen",
+ "load": 34736,
+ "size": 13020,
+ "entry": 34736,
+ "ramtop": 34735,
  "launcher": "P7"
 }

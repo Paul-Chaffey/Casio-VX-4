@@ -10,7 +10,10 @@ you crash. The game gets harder as it goes on: one enemy at a time and
 few launchers in the first minute, two enemies and more launchers until
 3 minutes, then three enemies and the most launchers.
 The score is at the top right and your ships in reserve at the top left.
-You have 3 lives, and get one more at 5000 points.
+You have 3 lives, and get one more at 5000 points. It opens with a start
+screen: the name, the best score, the keys and the points.
+
+![The start screen: SCRAMBLE in big letters, the high score, the keys, and the points for a missile, a launcher and an enemy](screens/title.png)
 
 ![The ship firing over the mountains, with the score (5090) at the top right and three ships in reserve at the top left: a launcher it has just shot is a burst, and a missile climbs on the left](screens/score.png)
 
@@ -21,7 +24,7 @@ You have 3 lives, and get one more at 5000 points.
 ![GAME OVER: the score, the best score, and EXE to play again or BRK to quit](screens/game-over.png)
 
 The pictures are the LCD controller's own memory in the emulator, taken by
-`test.ts --png`. (The best score in the last is one the test set.)
+`test.ts --png`. (The best scores are ones the test set.)
 
 ## Keys
 
@@ -31,7 +34,7 @@ The pictures are the LCD controller's own memory in the emulator, taken by
 | Z | Ship down |
 | 0 | Ship left |
 | . | Ship right |
-| EXE | Fire (and, after GAME OVER, play again) |
+| EXE | Start; fire; after GAME OVER, play again |
 | EXP | Drop a bomb |
 | → | Faster |
 | ← | Slower |
@@ -100,6 +103,11 @@ than 56 ms (see Timing).
   no points; the ship meeting one crashes. The game's time goes on
   through crashes; only a new game starts it again. The shape is `ENEMY`
   in `build.ts` and the wave `EWAVE`; the stages are `STAGES`.
+- **The start screen** comes first each time SCRAMBLE is started: the
+  name, the best score, the keys, and the points for a missile, a launcher
+  and an enemy. EXE starts a game (let it go first, if it is still held)
+  and BRK goes back to BASIC. Its texts are `TITLE` in `build.ts`, which
+  makes the picture; only the best score is drawn on the calculator.
 - **The pew** is a falling tone, 900 Hz down to 400 Hz over 6 frames, as
   each shot is fired.
 - **The score** is 6 digits at the top right: 50 for a missile shot down,
@@ -281,9 +289,9 @@ choose `programs/scramble`, select `SCRAMBLE.BIN` and click **Load selected**.
 
 **From the command line:** `python3 programs/scramble/install.py`.
 
-P7 then holds the launcher, `1 REM SCRAMBLE` and `10 MODE110(35648)`. Start
-it with **S then 7** from CAL mode. The program and its buffers take 11.8 KB
-(&H8B40–&HBA82). Installing it again clears the best score. To remove it,
+P7 then holds the launcher, `1 REM SCRAMBLE` and `10 MODE110(34736)`. Start
+it with **S then 7** from CAL mode. The program and its buffers take 12.7 KB
+(&H87B0–&HBA8B). Installing it again clears the best score. To remove it,
 select P7 in the GUI and press Delete, or run
 `python3 programs/monitor/vx4mon.py uninstall SCRAMBLE`: RAMTOP goes back up
 under PCALC (or the monitor).
@@ -295,14 +303,14 @@ next to this repository, or named in `$FX870P_EMU`.
 
 ```sh
 bun build.ts      # SCRAMBLE.BIN, SCRAMBLE.json (the package), SCRAMBLE.LST
-bun test.ts       # 88 checks, about 10 minutes (--png DIR for pictures)
-bun romtest.ts    # started from BASIC on the real ROM: S 7, the HUD, A, EXE, EXP, an enemy, BRK, S 7 again
+bun test.ts       # 96 checks, a minute or two (--png DIR for pictures)
+bun romtest.ts    # started from BASIC on the real ROM: S 7, the start screen, EXE, the HUD, A, EXE, EXP, an enemy, BRK, S 7 again
 ```
 
 `build.ts` fills in the tables (the band bytes for each height, the
 launcher's dots for each floor height, the missile's dots for each row, the
 ship's, an enemy's, a shot's, a bomb's and a burst's for each row, the bomb's path, the enemies' wave and the stages, the pew's tables, the font, the
-GAME OVER texts and the HUD's part of the sending), the key reading (from the emulator's key matrix), the
+GAME OVER texts, the start screen's picture and the HUD's part of the sending), the key reading (from the emulator's key matrix), the
 frame times and the debts. These come from figures `test.ts` measures:
 `WORK` (a frame with nothing extra to do), `LOOP` (one turn of the wait
 loop), `FINE_NOPS` (the short loop, a sixteenth of it) and `COST` (each
@@ -310,6 +318,10 @@ extra job). `test.ts` fails if any of them is out of date, and prints the
 right ones. When the code changes, copy them into `build.ts`. (`COSTS=1`
 prints the fit, and `RESID=1` shows which work the costs miss, by label and
 by stretch of code.)
+
+The test always plays the same game (`SEED`, the two bytes of `RND`). The
+costs are fitted to that game: in others, the checks of the costs, the even
+pace (up to 1.3 ms) and the busiest frames (up to 71 ms) can fail.
 
 `test.ts` flies the ship with an autopilot all through its 600 frames: in
 the sky, following the ground, or down into the mountains, holding EXE or
@@ -357,6 +369,8 @@ frame 300. It checks:
 - the score: every change explained by what was shot and the distance
   flown (10 a screen width, counted over 1800 frames); a life gone each crash and one more at 5000 (the test sets the
   score to 4990 to get there);
+- the start screen: dot for dot, with the best score on it; EXE held from
+  before doesn't start a game, EXE pressed does, and BRK goes back to BASIC;
 - GAME OVER after the last life: its screen, the best score kept when the
   score is lower and replaced when it is higher, holding EXE doesn't
   restart it, and EXE then starts a new game with no score and 3 lives;
@@ -372,7 +386,7 @@ frame 300. It checks:
 
 ## Not yet tried
 
-The enemies haven't run on the VX-4 yet (the steps before them have), nor
-has a game reached its third stage there. The timings are the emulator's (the CPU at 921 kHz), and the pew's
+The start screen hasn't run on the VX-4 yet (the steps before it
+have), and a game may not have reached its third stage there. The timings are the emulator's (the CPU at 921 kHz), and the pew's
 pitches are worked out from them; how loud the piezo is, and how the
 pitches sound, are still to hear.

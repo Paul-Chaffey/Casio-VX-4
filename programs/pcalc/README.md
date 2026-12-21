@@ -33,7 +33,7 @@ PCALC (its memory comes back when SCRAMBLE goes too).
 **PCALC and SCRAMBLE can be installed together:** SCRAMBLE is built to sit
 just under PCALC, with its launcher in P7. **Snowball can't go with
 either**: at 39 KB it leaves about 5 KB under the monitor, too little for
-PCALC (12.4 KB) or SCRAMBLE (11.8 KB), so it needs the space to itself. The
+PCALC (12.4 KB) or SCRAMBLE (12.7 KB), so it needs the space to itself. The
 installer refuses rather than write over another program.
 
 ## Starting and leaving
