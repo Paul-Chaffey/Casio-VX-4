@@ -918,6 +918,25 @@ class MainWindow(QMainWindow):
         self.mem = MemoryBar()
         outer.addWidget(self.mem)
 
+        # The whole calculator: a boxed strip under the memory bar
+        whole = QFrame()
+        whole.setObjectName("whole")
+        whole.setStyleSheet("#whole { border: 2px solid #19a979; border-radius: 6px; }")
+        row = QHBoxLayout(whole)
+        row.setContentsMargins(12, 6, 12, 6)
+        row.addWidget(QLabel("<b>Whole calculator</b>"))
+        row.addSpacing(8)
+        for text, fn, tip in (
+                ("Backup RAM…", self.backup, ""), ("Restore…", self.restore, ""), ("Set time", self.send_time, ""),
+                ("Initial setup…", self.initial_setup,
+                 "Install the monitor on a calculator that hasn't got it (new, or after an All Reset): "
+                 "the keys to press on it, and the installer sent over the cable")):
+            b = QPushButton(text)
+            b.setToolTip(tip)
+            b.clicked.connect(fn)
+            row.addWidget(b, 1)
+        outer.addWidget(whole)
+
         split = QSplitter(Qt.Horizontal)
         outer.addWidget(split, 4)
 
@@ -967,15 +986,15 @@ class MainWindow(QMainWindow):
         self.tree.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.tree.setColumnHidden(2, True)
         self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.tree.doubleClicked.connect(lambda _: self.load_selected())
+        self.tree.doubleClicked.connect(lambda i: None if self.fs.isDir(i) else self.load_selected())   # a folder just opens
         ll.addWidget(self.tree)
         b = QPushButton("Load selected")
         b.clicked.connect(self.load_selected)
         ll.addWidget(b)
-        self.set_folder(os.path.join(REPO, "programs", "examples"))
+        self.set_folder(os.path.join(REPO, "programs"))
         split.addWidget(left)
 
-        # Game save data, and the whole calculator
+        # Game save data
         right = QWidget()
         rl = QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 0, 0)
@@ -997,20 +1016,6 @@ class MainWindow(QMainWindow):
             b.clicked.connect(fn)
             row.addWidget(b)
         rl.addLayout(row)
-        rl.addSpacing(8)
-        rl.addWidget(QLabel("<b>Whole calculator</b>"))
-        grid = QGridLayout()
-        for k, (text, fn) in enumerate([("Backup RAM…", self.backup), ("Restore…", self.restore),
-                                         ("Set time", self.send_time)]):
-            b = QPushButton(text)
-            b.clicked.connect(fn)
-            grid.addWidget(b, 0, k)
-        setup = QPushButton("Initial setup…")
-        setup.setToolTip("Install the monitor on a calculator that hasn't got it (new, or after an All Reset): "
-                         "the keys to press on it, and the installer sent over the cable")
-        setup.clicked.connect(self.initial_setup)
-        grid.addWidget(setup, 1, 0, 1, 3)
-        rl.addLayout(grid)
         split.addWidget(right)
         split.setSizes([380, 380, 360])
         self.refresh_saves()
