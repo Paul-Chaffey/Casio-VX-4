@@ -27,7 +27,7 @@ possible next phase. See [`DESIGN.md`](DESIGN.md) for how it works.
 
 ```
 [link] 9600  [PC]      [mem] 5760B [S|B####--][M]  [battery]   <- status bar
-VX-4 Monitor v26                             14:35   <- time
+VX-4 Monitor v27                             14:35   <- time
                                           01/12/26   <- date (EXE to run at the left on a program)
   ●    ○    ○    ○    ○    ○    ○    ○    ○   ▶●  <- P0-P9 holding a program,
 ```                                                  and the menu arrow
@@ -74,6 +74,8 @@ VX-4 Monitor v26                             14:35   <- time
    On the hour a line 6 dots wide wipes the screen from left to right,
    clearing it behind, and the clock is drawn afresh (3 s, at full speed),
    to keep the LCD from ghosting.
+   It carries on with the cable pulled out (up to v26 it could stop at the
+   minute it showed): the calculator counts the time itself.
    An attached PC is told when the desk clock comes on and when a key ends it
    (and when BRK leaves): vx4gui then draws the same clock itself, and
    vx4mon wakes the calculator with a single byte before its next request,
@@ -281,7 +283,7 @@ Other things learned on the way:
 | `phase0/BAUD96R.BAS` | Prints 5 lines the PC sends at 9600. |
 | `RMON.BAS` | A stand-in monitor in BASIC: answers read and write requests from the PC over COM0 at 4800 baud. |
 | `rmon.py` | The PC side: `status` (RAMTOP, MEMEN, IOBF, program table, markers), `peek`, `poke`, `quit`. |
-| `MON.S` | The monitor (machine code, version 26): the low part from &HEC00 (the clock, the time and date, the desk clock, the countdown; its address set by build.ts), the main part at &HF400. |
+| `MON.S` | The monitor (machine code, version 27): the low part from &HEC00 (the clock, the time and date, the desk clock, the countdown; its address set by build.ts), the main part at &HF400. |
 | `build.ts` | Assembles it, stamps the build id, writes the installer `MONINST.BAS` and the launcher `MON.BAS`. |
 | `MONINST.BAS` | The installer: lowers RAMTOP to &HEBFF, POKEs the monitor in, beeps, starts it. |
 | `MONUPG.BIN`, `MONUPG.json` | The upgrade over the link (`vx4mon.py upgrade`): a copier at &H1D00 and the monitor. |

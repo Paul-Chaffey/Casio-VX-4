@@ -123,6 +123,19 @@ PCACT:	PRE	ix,IDLES
 	ST	$30,(ix-&H1E)	;DIRTY (IX on CLOCK): the status screen comes back with this request
 	RTN
 
+; STRAY: a byte that isn't a request: noise (pulling the cable out makes
+; some), the PC's wake-up byte, or what is left of a request lost at 1/16
+; speed. The desk clock stays, but at full speed for 6 s, so a request now
+; is caught. (Until v26 this called PCACT, and with no request after it the
+; clock stayed on the screen but stopped.)
+STRAY:	PRE	ix,CLOCK
+	LD	$0,(ix+$31)
+	ANC	$0,$0
+	RTN	Z
+	LD	$0,&H07
+	ST	$0,(ix+$31)
+	RTN
+
 ; KEYACT: keys just pressed ($5). The first press only wakes the desk
 ; clock; otherwise they work the program menu (KACT).
 KEYACT:	FST			;full speed for the menu and the redraw
@@ -228,7 +241,11 @@ TK3:	PRE	ix,QUIET
 	CAL	NEWMIN
 	RTN	Z
 	JR	DTUPD
-TK4:	CAL	NEWMIN
+TK4:	SBC	$0,$30		;after a stray byte: down to 1 again, a second a time
+	JR	Z,TK5
+	SB	$0,$30
+	ST	$0,(ix+$31)
+TK5:	CAL	NEWMIN
 	RTN	Z
 	ANC	$0,$0		;$0 = the minute: on the hour the wipe goes first
 	JR	NZ,CLKDRAW
@@ -799,7 +816,7 @@ DIGKEYS:PRE	ix,CDS
 DK1:	LDI	$2,(ix+$31)
 	LDI	$3,(ix+$31)
 	CAL	KROW
-	RTN	NZ
+	RTN	Z
 	ANC	$0,$3
 	JR	NZ,DK2
 	AD	$5,$30
@@ -846,7 +863,7 @@ LOWEND:
 
 	JP	MAIN		;&HF400
 SIG:	DB	&H56,&H58,&H4D,&H4F,&H4E	;&HF403 "VXMON"
-VER:	DB	26		;&HF408 version
+VER:	DB	27		;&HF408 version
 BUILD:	DB	0,0		;&HF409 build id, filled in by build.ts
 SAVEIE:	DB	0		;&HF40B IE before MODE110 cleared it
 SCRFLAG:DB	0		;1 = the screen changed since the PC last read it
@@ -882,7 +899,7 @@ TVALID:	DB	0		;1 = the PC has set the time since the start
 LASTTM:	DB	0		;TM's seconds when last counted
 IDLES:	DB	0		;seconds without keys or the PC (up to 255)
 QUIET:	DB	0		;seconds since the PC's last request (up to 255)
-CLOCK:	DB	0		;1 = the desk clock is showing
+CLOCK:	DB	0		;1 = the desk clock is showing; 2-7: and at full speed (STRAY)
 SHOWNM:	DB	0		;the minute the screen shows
 WIPEX:	DB	0		;the wipe's column
 ; The countdown (in this order: IX on CDS reaches them all)
@@ -1459,10 +1476,10 @@ GETCK:	CAL	GETB
 WAITA5:	CAL	STAT
 	ANC	$0,&H02
 	JR	NZ,WA2
-	PRE	ix,CLOCK	;the desk clock waits at 1/16 speed (SLW), the rest at
-	LD	$0,(ix+$31)	;full speed, and so does a key being pressed or let go
-	ANC	$0,$0
-	JR	Z,WA0
+	PRE	ix,CLOCK	;the desk clock (CLOCK = 1) waits at 1/16 speed (SLW), the
+	LD	$0,(ix+$31)	;rest at full speed, and so does a key being pressed or let go
+	SBC	$0,$30
+	JR	NZ,WA0
 	PRE	ix,KRAW
 	LD	$0,(ix+$31)	;KRAW
 	LD	$1,(ix+$30)	;KCNT
@@ -1477,7 +1494,7 @@ WA1:	CAL	STAT
 	CAL	TICK		;the clock
 	LD	$2,$30		;key line 1, BRK = bit 7 (KROW checks the UART
 	CAL	KROW		;first: TICK to KEYS is otherwise too long)
-	JR	NZ,WA2
+	JR	Z,WA2
 	ANC	$0,&H80
 	JP	NZ,BRKX
 	CAL	KEYS		;$4 <- the menu keys held
@@ -1514,8 +1531,8 @@ WA2:	FST			;a byte: full speed for the request
 WA3:	LD	$0,(iz+$31)
 	SBC	$0,&HA5
 	RTN	Z
-WA5:	CAL	PCACT		;a stray byte: the PC is there, so the desk clock gives
-	JR	WAITA5		;way (an A5 caught at 1/16 speed is lost; the retry works)
+WA5:	CAL	STRAY		;a stray byte: full speed for a while (an A5 caught at
+	JR	WAITA5		;1/16 speed is lost; the retry works)
 
 ;---------------------------------------------------------------
 ; KEYS: $4 <- the menu keys held: bit 0 <- (line 3, &H10), bit 1 ->
@@ -1530,7 +1547,7 @@ KEYS:	LD	$15,$31
 	LD	$4,$31
 	LD	$2,&H03
 	CAL	KROW
-	RTN	NZ		;a byte is waiting
+	RTN	Z		;a byte is waiting
 	ANC	$0,&H10
 	JR	Z,KS0
 	OR	$4,&H01
@@ -1539,7 +1556,7 @@ KS0:	ANC	$0,&H20		;up
 	OR	$4,&H10
 KS1:	LD	$2,&H02
 	CAL	KROW
-	RTN	NZ
+	RTN	Z
 	ANC	$0,&H08
 	JR	Z,KS1A
 	OR	$4,&H02
@@ -1548,22 +1565,24 @@ KS1A:	ANC	$0,&H10		;down
 	OR	$4,&H20
 KS2:	LD	$2,&H09
 	CAL	KROW
-	RTN	NZ
+	RTN	Z
 	ANC	$1,&H40
 	JR	Z,KS3
 	OR	$4,&H04
 KS3:	LD	$2,&H06
 	CAL	KROW
-	RTN	NZ
+	RTN	Z
 	ANC	$1,&H80
 	JR	Z,KS4
 	OR	$4,&H08
 KS4:	JP	DIGKEYS		;and the digits, for the countdown
-; KROW: $0,$1 <- KY with key line $2 driven (Z set), unless a byte is
-; waiting: then NZ, $15 = 1 and $0 = the UART status
+; KROW: $0,$1 <- KY with key line $2 driven (NZ), unless a good byte is
+; waiting: then Z, $15 = 1 and $0 = the UART status. (A bad byte can wait:
+; noise without end must not lock the keys out.)
 KROW:	CAL	STAT
-	ANC	$0,&H02
-	JR	Z,KR1
+	AN	$0,&H3A
+	SBC	$0,&H02
+	JR	NZ,KR1
 	LD	$15,$30
 	RTN
 KR1:	PST	ia,$2

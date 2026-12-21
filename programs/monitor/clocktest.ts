@@ -4,7 +4,7 @@
 //
 //   bun clocktest.ts
 
-import { startMonitor, def, emuDir } from './emu.ts';
+import { startMonitor, def, port, emuDir } from './emu.ts';
 import { buildMonitor } from './build.ts';
 
 const kb = await import(`${emuDir}/src/emulator/keyboard.ts`);
@@ -163,8 +163,34 @@ check('a key ending the desk clock tells the PC (event 00)', JSON.stringify(even
 run(ms(65000));
 check('idle again: the desk clock again', v('CLOCK') === 1);
 check('idle again: event 01 again', JSON.stringify(events()) === '[1,0,1]', `events ${JSON.stringify(events())}`);
+{ // a stray byte and no request after it, as when the cable is pulled out (v26: the clock stopped on the screen)
+  const m0 = v('TMIN');
+  toCalc.push(0x00); run(ms(3500));
+  check('a stray byte: the desk clock stays, at full speed for the PC\'s retry (after 3 s)', v('CLOCK') > 1 && def.speed === 0, `CLOCK ${v('CLOCK')}, speed ${def.speed}`);
+  run(ms(4500));
+  check('...then back at 1/16 speed', v('CLOCK') === 1 && def.speed === 4, `CLOCK ${v('CLOCK')}, speed ${def.speed}`);
+  run(ms(120000));
+  check('...and it still follows the minutes', v('TMIN') === m0 + 2 && line() === `TUESDAY 15:0${m0 + 2}` && pcFrame(15, m0 + 2, 1, 12, 2026, 1) === lcdHex(), `"${line()}", ${now()}`);
+}
+{ // the line held low, as an unplugged adapter without power may leave it: 00s without end, each a framing error
+  const noise = (n: number) => step(ms(n), () => {
+    if (!toCalc.length) toCalc.push(0x00);
+    const st = port.getUartRegs().rd[3]!;
+    if (st & 0x02) port.writeGaRd45(3, st | 0x20);
+    return false;
+  });
+  const m0 = v('TMIN');
+  noise(120000);
+  check('noise without end: the desk clock still follows the minutes', v('TMIN') === m0 + 2 && line() === `TUESDAY 15:0${m0 + 2}` && pcFrame(15, m0 + 2, 1, 12, 2026, 1) === lcdHex(), `"${line()}", ${now()}`);
+  kb.setKeyCode1(LEFT); noise(300); kb.setKeyCode1(0); noise(300);
+  check('noise without end: a key still wakes it', v('CLOCK') === 0 && lit(2) > 20, `CLOCK ${v('CLOCK')}`);
+  noise(65000);
+  check('noise without end: the desk clock comes back after a minute', v('CLOCK') > 0, `CLOCK ${v('CLOCK')}, idle ${v('IDLES')} s`);
+  toCalc.length = 0; run(ms(65000));
+  check('the noise over: 1/16 speed again', v('CLOCK') === 1 && def.speed === 4, `CLOCK ${v('CLOCK')}, speed ${def.speed}`);
+}
 toCalc.push(0x00); run(ms(150));   // the PC's wake-up byte (vx4mon does this when it knows the clock is showing)
-check('a single byte wakes the desk clock to full speed', def.speed === 0 && v('CLOCK') === 0, `speed ${def.speed}, CLOCK ${v('CLOCK')}`);
+check('a single byte wakes the desk clock to full speed', def.speed === 0 && v('CLOCK') > 1, `speed ${def.speed}, CLOCK ${v('CLOCK')}`);
 runTo('WAITA5');   // the request then starts in the idle loop, not in a moment it is busy (TICK, the keys):
                    // one landing there can lose its first bytes at any speed, and the PC's retry gets it
 r = transact(0x01);
@@ -202,6 +228,8 @@ check('30-day months', short() === '01/05/27 00:00' && v('TWDAY') === 5, `"${sho
 fromCalc.length = 0;
 check('INTOP, the request buffer, kept by the screen copies, the font, the desk clock and the wipe',
   Array.from(sess.getMemory(0x1080, 128)).every((x: number, k: number) => x === MARK[k]));
+{ // noise again, on the status screen: BRK must still get out (below, with the noise going on)
+  toCalc.push(...new Array(3000).fill(0x00)); }
 kb.setKeyCode1(BRK); run(ms(100)); kb.setKeyCode1(0); run(ms(500));
 check('BRK tells the PC (event 02) and leaves', JSON.stringify(events()) === '[2]' && state.exited, `events ${JSON.stringify(events())}, exited ${state.exited}`);
 

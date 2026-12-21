@@ -576,6 +576,32 @@ Expected speed at 9600, at about 900 bytes/s after protocol overhead: Wumpus
   beep (which also sets the clock), the Casio logo and the credits, then
   reads the program areas and the screen again.
 
+## Version 27 (2026-12-21): the desk clock outlives the cable
+
+- **What Paul saw:** with the cable pulled out, the desk clock stopped at the
+  minute it showed. The time itself was still counted; only the screen
+  wasn't redrawn.
+- **Why:** any byte that wasn't a request (pulling the plug can make one)
+  went through PCACT, as if the PC were there: CLOCK went to 0 and DIRTY to
+  1, for the request about to come. None came, so the old picture stayed,
+  and TICK, which leaves the screen alone while DIRTY is set, never drew
+  again. It also ran at full speed from then on. Seen in the emulator with a
+  single 00 byte; the byte from the real cable hasn't been looked at, but
+  with v27 on the VX-4 the clock carries on when the cable is pulled out.
+- **STRAY** is what such a byte does now: if the desk clock shows, CLOCK goes
+  to 7, and TICK takes it down to 1 again, a second at a time. WAITA5 only
+  slows to 1/16 when CLOCK is 1, so the monitor is at full speed for 6 s:
+  long enough for a request after the wake-up byte, and for the PC's retry
+  after 3 s. The clock stays on the screen; only a request or a key ends it.
+- **Noise without end** (the line held low: a 00 with a framing error every
+  byte time): KROW gave up the key scan whenever a byte was waiting, so the
+  keys were dead. It now does so only for a byte with no error, and says so
+  with Z, not NZ. With such noise the desk clock keeps time, but at full
+  speed.
+- **Memory:** the same addresses, so what is installed under the monitor
+  stays. The main part is full (3072 of 3072 bytes) and the low part has 2
+  bytes spare: the next addition has to make room, or move LOAD down.
+
 ## Version 26 (2026-12-19): a countdown on P9
 
 What Paul asked for, and what he chose when asked:
